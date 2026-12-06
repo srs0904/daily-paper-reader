@@ -1,0 +1,347 @@
+Title: AoGS: A Freshness Metric for Wireless View Scheduling in Dynamic 3D Gaussian Splatting
+
+URL Source: https://arxiv.org/pdf/2611.39267v1
+
+Published Time: Tue, 01 Dec 2026 03:03:35 GMT
+
+Number of Pages: 5
+
+Markdown Content:
+> 1
+
+# AoGS: A Freshness Metric for Wireless View Scheduling in Dynamic 3D Gaussian Splatting 
+
+Xu Yang, Branka Vucetic, Life Fellow, IEEE , and Yonghui Li, Fellow, IEEE 
+
+Abstract —Maintaining rendering fidelity in dynamic 3D Gaus-sian splatting (3DGS) requires timely supervision from multiple viewing directions. Limited wireless uplink resources necessitate efficient view scheduling. To address this challenge, we introduce Age of Gaussian Supervision (AoGS), a metric that tracks, for each Gaussian–direction pair, the elapsed time since the capture of the latest successfully delivered image used for supervision. Before image capture, the server selects cameras to maximize the expected reduction in opacity-weighted AoGS subject to a time-division multiple access (TDMA) airtime budget, accounting for overlapping coverage and probabilistic delivery. To reduce the objective size, we group pairs with identical supervising camera sets, yielding a compact mixed-integer linear program-ming (MILP) formulation. Under the same airtime budget, both the greedy and MILP-based AoGS schedulers consistently outperform all four baselines in held-out peak signal-to-noise ratio (PSNR) and structural similarity (SSIM) across six tested dynamic scenes. Relative to directional coverage, the MILP-based scheduler reduces mean observable AoGS by 68.5% and mean learned perceptual image patch similarity (LPIPS) by approximately 10%, while delivering 16.4% fewer views per time slot on average. 
+
+Index Terms —Age of information, dynamic scene reconstruc-tion, Gaussian splatting, multi-view scheduling, wireless sensing. 
+
+I. I NTRODUCTION 
+
+Dynamic 3D Gaussian splatting (3DGS) represents evolving scenes with Gaussian ellipsoids, enabling rapid novel-view rendering [1] for applications such as virtual reality [2] and free-view video streaming [3]. Maintaining rendering quality as the scene evolves requires timely multi-view supervision. In wireless multi-camera systems, however, limited uplink resources can prevent all cameras from delivering their images for every scene update, creating a need for dynamic multi-view scheduling. Active view selection (AVS) methods such as FisherRF [4] and its extension to dynamic 3DGS [5] evaluate candidate views using Fisher information, requiring repeated rendering and gradient computation. In wireless scene reconstruction, low-altitude Gaussian splatting [6] selects transmissions based on reconstruction losses computed from captured images, while sample-then-transmit edge Gaussian splatting [7] spends uplink airtime on pilot images to estimate transmission utilities. These approaches therefore incur addi-tional computational and communication costs. This motivates a scheduling metric that the server can evaluate before image capture without rendering candidate views. Treating each Gaussian as a virtual monitored source makes Age of Information (AoI) [8] a natural foundation for view scheduling. Sensor scheduling based on AoI has been studied 
+
+Xu Yang, Branka Vucetic, and Yonghui Li are with the School of Electrical and Computer Engineering, the University of Sydney, Sydney, Australia. Corresponding author: Xu Yang (xu.yang@sydney.edu.au). 
+
+in [9], which minimizes source AoI when one sensor can update multiple sources. Similarly, one delivered image from a view can supervise multiple Gaussians [1]. However, repeated supervision from similar directions can keep a Gaussian’s AoI low while supervision from complementary directions becomes stale as the scene evolves. The Gaussian–direction pairs covered by a view depend on the relative geometry of cameras and Gaussians and may change as either moves. This association has been investigated in [10], which evaluates how candidate views complement each Gaussian’s previously ob-served directions. Similarly, ExploreGS [11] records observed directions for each Gaussian to guide virtual camera sampling. While Gaussian-level AoI does not distinguish supervision freshness across viewing directions, directional coverage alone does not track how recently each direction was supervised. Motivated by this need, we introduce Age of Gaussian Su-pervision (AoGS), which tracks, for each Gaussian–direction pair, the time elapsed since the capture of the most recent successfully delivered image supervising that pair. We de-rive an exact expression for the expected opacity-weighted AoGS reduction, accounting for overlapping view coverage and probabilistic delivery. The server selects a subset of cameras to maximize this gain under the uplink budget using information available before image capture. We use pattern aggregation to group pairs with identical sets of supervising views, yielding a compact mixed-integer linear programming (MILP) formulation. We evaluate greedy and MILP-based AoGS schedulers on six dynamic scenes over a time-division multiple access (TDMA) uplink and compare them with four baselines based on Gaussian coverage, Gaussian AoI, Gaussian velocity, and directional coverage. Under the same airtime budget, both AoGS schedulers achieve higher held-out peak signal-to-noise ratio (PSNR) and structural similarity (SSIM) than all baselines in every scene, while delivering fewer views per slot on average. Mean learned perceptual image patch similarity (LPIPS) scores range from 0.163 to 0.168 for the baselines, compared with 0.147 for greedy AoGS and 0.146 for MILP-based AoGS. Pattern aggregation reduces the number of objective terms by a factor of 4,146 on average. II. S YSTEM MODEL 
+
+A. Overview 
+
+We consider N wireless robots, each equipped with acalibrated camera, observing a dynamic physical scene as illustrated in Fig. 1. Time is divided into slots. At each slot t,the cameras, indexed by C = {1, . . . , N }, transmit images to an edge server to supervise updates of a scene representation model St with K dynamic 3DGS ellipsoids Gk,t with fixed identities and number as in [12]. The server schedules camera arXiv:2611.39267v1 [cs.IT] 29 Nov 2026 2         
+
+> Edge Server
+> View Scheduling Camera Poses
+> Virtual Scene Model
+> Sensing System
+> TDMA Uplink Camera Robots
+> Dynamic Physical Scene
+> 123123
+> At, R n,t
+> Dt123
+> γn,t ≥θ(ηn,t ),
+> X
+> n∈A t
+> τn,t ≤TUL
+> Fig. 1. Illustration of the system model with three camera views. Each view is represented by its camera pose (left block), which is matched to the corresponding real-world camera carried by a robot (right block). The server schedules all three cameras under the TDMA airtime budget and assigns their transmission rates. Only cameras 1 and 2 deliver their images.
+
+capture and transmission to maintain rendering fidelity under wireless resource constraints, with quality evaluated at held-out viewpoints. 
+
+B. Network Model for View Scheduling 
+
+Transmission is over a TDMA uplink. At the start of slot 
+
+t, the server adapts camera transmission rates from chan-nel estimates and schedules views using the current scene state, camera poses, and uplink budget. Scheduled cameras synchronously capture L-bit images and transmit sequentially using the full bandwidth B. Camera poses are available before scheduling, while metadata overhead and operation delays are neglected. Assume constant channels within each slot. Let γn,t and 
+
+ˆγn,t denote the actual SNR and the server’s estimate, re-spectively, both in dB. The conditional SNR model is γn,t |
+
+ˆγn,t ∼ N (ˆ γn,t , ϵ 2), where ϵ is the standard deviation of the residual estimation error. Following Gudmundson’s shadow-fading correlation model [13], each camera’s SNR estimates evolve across slots according to a stationary first-order Gauss– Markov process with mean ¯γ, standard deviation ζ, and lag-one correlation ρ. Under an ideal outage model, a complete image upload at spectral efficiency η succeeds when γn,t ≥
+
+10 log 10 (2 η − 1) , giving the conditional delivery probability 
+
+pn,t (η) = Pr( γn,t ≥ θ(η) | ˆγn,t ) = Φ 
+
+ ˆγn,t − θ(η)
+
+ϵ
+
+
+
+, (1) where θ(η) = 10 log 10 (2 η − 1) and Φ is the standard normal cumulative distribution function. Given a finite set M of supported spectral efficiencies and reliability target pmin , the server selects ηn,t = max {η ∈ M : pn,t (η) ≥ pmin } for each slot t. Cameras without a qualifying rate are ineligible for transmission. With rate Rn,t = Bη n,t and airtime τn,t = L/R n,t ,the server schedules eligible cameras At ⊆ C satisfying P 
+
+> n∈A t
+
+τn,t ≤ TUL , where TUL is the per-slot uplink budget. Each upload is attempted once and consumes its allocated airtime regardless of outcome. Conditional on the channel estimates, uploads succeed independently across cameras with probabilities pn,t = pn,t (ηn,t ). At slot end, received images indexed by Dt ⊆ A t supervise the scene update. 
+
+C. Scene Representation and Updating 
+
+The server maintains a scene representation model St =
+
+{G k,t }Kk=1 , where Gk,t = (μk,t , qk,t , sk, o k, ck) comprises                     
+
+> Bin 1 Bin 2 Bin 3 View 1 View 2 View 3 TDMA Uplink 1234Frames
+> 123123123
+> Bin 1 Bin 2 Bin 3 0123456AoGS 1234Time Slots (a) Direction bins (b) AoGS evolution
+> Fig. 2. Illustration of AoGS for one Gaussian using eight Fibonacci bins. (a) Camera views provide supervision through distinct direction bins. (b) AoGS evolution based on TDMA delivery, with all three views scheduled in each slot. Different initial ages are used for clarity.
+
+the center μk,t , rotation quaternion qk,t , scales sk, opacity logit ok, and RGB color ck. Gaussian identities, K, sk,
+
+ok, and ck remain fixed after initialization, with opacity 
+
+σ(ok) = (1+ e−ok )−1. Rendering uses differentiable Gaussian projection and compositing. μk,t and qk,t are parameters to be optimized during each slot t.Gaussian parameters and camera poses determine super-vision coverage before scheduling. Delivered images Irx  
+
+> t
+
+=
+
+{In,t : n ∈ D t} then update the model: 
+
+S+ 
+
+> t
+
+= Ψ( St, Irx  
+
+> t
+
+), (2) where Ψ optimizes centers and rotations using reconstruction losses and temporal regularization from [12]. If Dt = ∅,optimization is skipped and S+ 
+
+> t
+
+= St. The resulting model is used in the next slot. Thus, the reconstruction benefit of a candidate schedule depends on delivered images unavailable at scheduling time, motivating a surrogate that can be evaluated before capture. III. A GE OF GAUSSIAN SUPERVISION 
+
+The proposed Age of Gaussian Supervision (AoGS) tracks supervision freshness for each Gaussian–direction pair. The server computes the expected aggregate AoGS reduction from view coverage, supervision history, and channel estimates before image capture. We use this quantity as a scheduling surrogate under the TDMA airtime constraint. 
+
+A. Directional Supervision Coverage 
+
+At the beginning of slot t, the server computes directional coverage from the current scene model and camera poses before scheduling. To distinguish supervision from different viewing directions, we partition each Gaussian’s viewing directions into |B| non-overlapping bins {Ωb}b∈B . The bins are defined using fixed coordinate axes shared by the entire scene, so their orientations do not change when the Gaussian rotates. We generate approximately uniform bin centers using spherical Fibonacci sampling [14] and assign each direction to its nearest center, as illustrated in Fig. 2 (a). Let νn,t denote the center of camera n. The unit direction from camera n to Gaussian k is dnk,t = μk,t −νn,t  
+
+> ∥μk,t −νn,t ∥2
+
+.Let vnk,t ∈ { 0, 1} indicate the visibility of Gaussian k from camera n. Under our projection-based approximation, vnk,t =1 if and only if the Gaussian center lies within the camera’s 3
+
+viewing frustum and the Gaussian’s opacity satisfies σ(ok) ≥
+
+αmin . The directional coverage indicator for camera n and Gaussian–direction pair (k, b ) is 
+
+hnkb,t = vnk,t 1{dnk,t ∈ Ωb}. (3) Thus, each camera can cover many Gaussian–direction pairs but at most one direction bin per Gaussian. Different cameras may cover the same pair or observe the same Gaussian from different bins. The pairs covered by each camera can change across slots as the Gaussians or cameras move. After transmission, the server uses the images received from cameras in Dt to update the scene model. Under this coverage model, a Gaussian–direction pair (k, b ) receives supervision in slot t if and only if hnkb,t =1 for at least one camera n ∈ D t.
+
+B. AoGS Evolution 
+
+For each Gaussian–direction pair, AoGS measures the time elapsed since capture of the most recent image used to supervise that pair. For a pair (k, b ) with prior supervision, let 
+
+ukb (t) denote the capture slot of its most recent successfully delivered supervising image as of the beginning of slot t. Its AoGS at that time is 
+
+∆kb (t) = t − ukb (t). (4) Scheduling begins at t = 1 , with ∆kb (1) = 1 for pairs super-vised during initialization. For pairs with no prior supervision, we assign an initial age of ∆kb (1) = 2 .After transmission in slot t, the server uses the directional coverage indicators in (3) and the set of cameras with success-ful deliveries, Dt, to determine whether pair (k, b ) received supervision: 
+
+Ukb,t = 1
+
+( X
+
+> n∈D t
+
+hnkb,t > 0
+
+)
+
+. (5) Thus, Ukb,t = 1 if and only if at least one camera in Dt covers the pair. The AoGS at the beginning of slot t + 1 is 
+
+∆kb (t + 1) = 1 +  1 − Ukb,t 
+
+∆kb (t). (6) A pair supervised in slot t starts slot t + 1 with age one. Otherwise, its age increases by one. Multiple delivered images covering the same pair produce a single age update. AoGS therefore preserves the directional distinction between recent and stale supervision while accounting for overlapping camera coverage. An example of AoGS evolution is in Fig. 2 (b). IV. P ROBLEM FORMULATION 
+
+A. AoGS-Based View Scheduling 
+
+At the beginning of slot t, the server evaluates candidate camera subsets using the current AoGS values ∆kb (t), direc-tional coverage indicators hnkb,t , and channel estimates ˆγn,t .Consider a candidate schedule A ⊆ C containing only cameras with a qualifying rate under the rule in Section II-B. Given the channel estimates, uploads succeed independently with probabilities pn,t obtained from (1) at the selected spectral ef-ficiencies ηn,t . Hence, the probability that Gaussian–direction pair (k, b ) receives supervision under A is 
+
+qkb,t (A) = 1 − Y
+
+> n∈A
+
+ 1 − pn,t hnkb,t 
+
+, (7) where the product term accounts for the case where no scheduled camera successfully delivers an image covering the pair. Scheduling an additional camera that covers the pair can increase the supervision probability, while multiple successful deliveries still produce a single freshness update. By (6), the next-slot age is ∆kb (t) + 1 when Ukb,t = 0 and one when Ukb,t = 1 . We weight Gaussian k by its opacity 
+
+σ(ok) and define the expected aggregate AoGS reduction relative to receiving no supervision as 
+
+Gt(A) = X
+
+> k,b
+
+σ(ok)
+
+h
+
+∆kb (t) + 1 − E
+
+
+
+∆kb (t + 1) A, ∆kb (t),
+
+> {hnkb,t }n,
+> {ˆγn,t }n
+
+i
+
+= X
+
+> k,b
+
+σ(ok)∆ kb (t)E
+
+
+
+Ukb,t  
+
+> A,∆kb (t),
+> {hnkb,t }n,
+> {ˆγn,t }n
+
+
+
+= X
+
+> k,b
+
+σ(ok)∆ kb (t)qkb,t (A)= X
+
+> k,b
+
+σ(ok)∆ kb (t)
+
+h
+
+1 − Y
+
+> n∈A
+
+ 1 − pn,t hnkb,t 
+
+i
+
+.
+
+(8) Since Ukb,t is a binary indicator, its conditional expectation equals qkb,t (A). Linearity of expectation allows the con-tributions to be summed even when different pairs receive supervision from the same image. The server selects the schedule At by maximizing this expected reduction under the TDMA airtime budget 
+
+maximize  
+
+> A⊆C
+
+Gt(A)subject to X
+
+> n∈A
+
+τn,t ≤ TUL . (9) Since the current ages and opacity weights are fixed when scheduling, maximizing Gt(A) is equivalent to minimizing the expected opacity-weighted aggregate AoGS at the beginning of slot t + 1 . The objective balances supervision freshness, directional coverage, and delivery reliability, while the TDMA constraint determines which combinations of camera uploads are feasible. 
+
+B. Supervision-Pattern Aggregation 
+
+The objective in (8) can easily involve millions of Gaussian– direction contributions in real-world scenes, resulting in a large optimization formulation. However, for any candidate schedule A, pairs covered by the same set of cameras have the same probability of receiving supervision. Motivated by the aggregation of demand points with identical facility coverage in maximal covering formulations [15], we propose a pattern aggregation algorithm to group Gaussian–direction pairs by their covering cameras to obtain a compact objective. For each pair (k, b ), define its supervision pattern as the set of cameras that cover it at slot t,
+
+Vkb,t = {n ∈ C : hnkb,t = 1 }. (10) Let Vt denote the set of distinct nonempty patterns. For each 
+
+V ∈ Vt, the pairs in EV,t = {(k, b ) : Vkb,t = V} have total weight 
+
+WV,t = X
+
+> (k,b )∈E V,t
+
+σ(ok)∆ kb (t). (11) 4
+
+Factoring out their common supervision probability gives the gain for any candidate schedule A,
+
+Gt(A) = X
+
+> V∈ Vt
+
+WV,t 
+
+"
+
+1 − Y
+
+> n∈A∩V
+
+(1 − pn,t )
+
+#
+
+. (12) Pairs with empty patterns contribute zero. Thus, (12) equals (8) for every feasible schedule and therefore preserves the optimal value and all optimal schedules. To linearize the products in (12), let xn ∈ { 0, 1} indicate whether camera n is scheduled. For each pattern V, let ni
+
+denote the ith camera in an arbitrary ordering of its cameras. Let rV,i denote the probability that none of the first i cameras successfully delivers an image. Under the TDMA airtime budget, the equivalent MILP is 
+
+max 
+
+> x,r
+
+X
+
+> V∈ Vt
+
+WV,t (1 − rV,|V| )s.t. X
+
+> n∈C
+
+τn,t xn ≤ TUL ,
+
+(1 − pni,t )rV,i −1 ≤ rV,i ≤ rV,i −1,rV,i ≥ rV,i −1 − pni,t xni ,rV,i ≤ (1 − pni,t )rV,i −1 + pni,t (1 − xni ),
+
+0 ≤ rV,i ≤ 1,rV,0 = 1 , xn ∈ { 0, 1}.
+
+(13) Here, n ∈ C , V ∈ Vt, and i = 1 , . . . , |V| . Since xni is binary, the constraints enforce rV,i = rV,i −1(1 − pni,t xni ). Hence, 
+
+1 − rV,|V| equals the supervision probability for pattern V
+
+in (12). The aggregated objective has one term per distinct nonempty pattern, with |Vt| ≤ min {K|B| , 2N −1}. The server updates pattern membership when changes in scene geometry or camera poses alter coverage. At each slot, it computes the pattern weights from the current pair ages, which evolve individually according to (6). V. N UMERICAL RESULTS 
+
+A. Simulation Setup 
+
+We conduct simulations on six scenes from the Panoptic-Sports dataset [12]. Each scene contains 150 frames, with 27 candidate and 4 held-out views. Each frame corresponds to a simulated time slot. The first slot t = 0 initializes the model using all candidate views in C and runs Jinit = 10 ,000 
+
+optimization iterations without imposing TDMA budget. In each of the remaining 149 slots t, we schedule camera uploads and update the model for Jupd = 500 iterations using only the delivered images in Irx  
+
+> t
+
+. If no image is delivered, we skip the update. We use |B| = 32 direction bins and αmin = 0 .01 . For the SNR model, we set ¯γ = 18 dB, ζ = 5 dB, ϵ = 2 dB, and ρ = 0 .9. The uplink parameters are B = 4 MHz, L =180 kbit, TUL = 50 ms, and pmin = 0 .95 , with supported spec-tral efficiencies M = {0.25 , 0.5, 1, 1.5, 2, 3, 4, 5, 6} bit/s/Hz. Our proposed scheduler, AoGS-E, uses HiGHS to solve the MILP in (13) for the aggregated expected AoGS gain. We compare it with four greedy baselines. Gaussian coverage (GC) uses opacity-weighted Gaussian coverage without distin-guishing viewing directions. Gaussian age (GA) additionally weights each Gaussian by its AoI [8], measured as the time GT AoGS-E VEL GA GC  
+
+> Fig. 3. Rendering comparison for the same frame and held-out view in the Juggle scene. GT denotes ground truth.
+
+since capture of the latest delivered image used to supervise it. Velocity (VEL) replaces the age weight with the Gaussian’s estimated speed. Directional coverage (DC), inspired by [10], uses opacity-weighted Gaussian–direction coverage without age weighting. To assess the effect of greedy selection, we also evaluate AoGS-G, which applies the greedy rule to the same expected gain, expressed before aggregation in (8). All five greedy methods use the same selection rule. At each slot, they consider cameras with positive delivery probability whose uploads fit within the remaining airtime budget. They select the camera with the largest expected marginal gain per unit airtime. If all eligible cameras have zero marginal gain, they select the one requiring the least airtime. Selection continues until no eligible camera remains. Within each scene, all methods use the same initialized model, candidate views, channel traces, random draws for delivery outcomes, airtime budget, and number of optimization iterations per update. After each scene update, we evaluate reconstruction quality on the four held-out views using peak signal-to-noise ratio (PSNR) for RGB intensities normalized to [0 , 1] , structural similarity index (SSIM) [16], and learned perceptual image patch similarity (LPIPS) [17] with an AlexNet backbone. Higher PSNR and SSIM values and lower LPIPS values indicate better reconstruction. We also report mean observable AoGS, computed for slot t as the opacity-weighted mean of the next-slot ages ∆kb (t + 1) over Gaussian–direction pairs covered by at least one candidate camera before scheduling. Reconstruction scores are averaged over four held-out views, and all metrics are averaged equally over time slots and scenes. 
+
+B. Performance Results 1) Per-Scene Reconstruction: Table I compares reconstruc-tion quality across six scenes under the same uplink airtime budget. AoGS-E achieves the best or tied-best PSNR and SSIM in every scene. Compared with DC, it improves the mean PSNR from 27 .76 to 27 .97 dB and mean SSIM from 
+
+0.886 to 0.894 . AoGS-G also outperforms all four baselines on both metrics in every scene, supporting the benefit of incorporating directional freshness into view selection even with a greedy scheduler. AoGS-E further increases the mean PSNR by 0.06 dB over AoGS-G. Fig. 3 compares the images rendered by AoGS-E, VEL, GA, and GC with the ground-truth image for the Juggle scene. In the enlarged regions, AoGS-E most clearly preserves the outlines of the yellow ball and the hand holding the second ball. The other methods show more color noise and jagged edges that distort the shapes of the ball and hand. 
+
+2) AoGS-Fidelity Relationship: Table II shows that AoGS-E and AoGS-G achieve both lower mean observable AoGS and lower held-out LPIPS than all four baselines under the same airtime budget. Compared with DC, AoGS-E reduces 5
+
+TABLE I PER -SCENE RECONSTRUCTION QUALITY : PSNR ↑ / SSIM ↑.
+
+Method Basketball Boxes Football Juggle Softball Tennis Mean 
+
+GC 27.22 / 0.866 27.59 / 0.882 27.06 / 0.875 28.50 / 0.894 27.05 / 0.886 28.04 / 0.890 27.58 / 0.882 GA 27.30 / 0.868 27.68 / 0.883 27.24 / 0.879 28.53 / 0.895 27.10 / 0.887 28.09 / 0.892 27.66 / 0.884 VEL 27.39 / 0.870 27.62 / 0.884 27.19 / 0.880 28.54 / 0.894 27.09 / 0.887 28.13 / 0.892 27.66 / 0.885 DC 27.41 / 0.870 27.85 / 0.887 27.30 / 0.880 28.62 / 0.897 27.18 / 0.889 28.18 / 0.894 27.76 / 0.886 AoGS-G 27.55 / 0.877 28.02 / 0.894 27.51 / 0.889 28.73 / 0.904 27.32 / 0.896 28.32 / 0.900 27.91 / 0.893 AoGS-E 27.68 / 0.879 28.06 / 0.894 27.59 / 0.890 28.80 / 0.905 27.34 / 0.897 28.32 / 0.900 27.97 / 0.894 
+
+TABLE II MEAN LPIPS, O BSERVABLE AOGS, G AUSSIAN AOI, AND NUMBERS OF SCHEDULED AND DELIVERED VIEWS PER TIME SLOT ACROSS SIX SCENES .
+
+Method LPIPS ↓ AoGS ↓ AoI ↓ Scheduled Delivered 
+
+GC 0.168 12.85 1.33 4.72 4.64 GA 0.165 11.94 1.17 4.57 4.49 VEL 0.163 11.01 1.46 4.83 4.76 DC 0.163 11.60 1.83 4.93 4.83 AoGS-G 0.147 3.77 1.36 4.06 3.98 AoGS-E 0.146 3.65 1.35 4.12 4.04 TABLE III NUMBER OF OBJECTIVE TERMS PER TIME SLOT BEFORE AND AFTER PATTERN AGGREGATION .
+
+Scene Covered pairs Aggregated patterns Reduction 
+
+Basketball 2,247,015 450.7 4,986 ×
+
+Boxes 1,796,848 456.4 3,937 ×
+
+Football 1,835,170 448.6 4,091 ×
+
+Juggle 1,908,375 454.3 4,201 ×
+
+Softball 1,755,324 450.8 3,894 ×
+
+Tennis 1,697,262 450.3 3,769 ×
+
+mean observable AoGS from 11 .60 to 3.65 and held-out LPIPS from 0.163 to 0.146 , while delivering fewer views per time slot ( 4.04 versus 4.83 ). AoGS-G achieves similar fidelity, with a mean observable AoGS of 3.77 and an LPIPS of 0.147 . GA achieves the lowest mean Gaussian AoI ( 1.17 ), yet its mean observable AoGS is 11 .94 . A new image from a recently supervised direction can reset a Gaussian’s AoI even as supervision from other directions grows stale. 
+
+3) Effect of Pattern Aggregation: Table III compares the number of Gaussian–direction pairs with nonempty coverage and the number of objective terms before and after aggregation for the same AoGS-E inputs in each time slot. The counts are averaged over the 149 time slots in each scene. Across the six scenes, approximately 1.87 million covered pairs are represented by 452 distinct supervision patterns on average. The mean reduction factor ranges from 3,769 × to 4,986 ×,with an overall mean of 4,146 ×. This reduction preserves the objective in (12) because all pairs in a pattern share the same supervision probability under any schedule, allowing their opacity-weighted ages to be summed. VI. C ONCLUSION 
+
+This paper proposed AoGS-based scheduling for wireless dynamic 3DGS reconstruction, using the supervision age of each Gaussian–direction pair to allocate limited uplink airtime. Pattern aggregation preserves the scheduling objective while enabling a compact MILP formulation. Across six scenes, AoGS-E reduced mean observable AoGS by 68 .5% and LPIPS by approximately 10% relative to directional coverage (DC), while delivering 4.04 views per time slot on average com-pared with 4.83 for DC. Aggregation reduced the number of objective terms by a factor of 4,146 on average. REFERENCES [1] B. Kerbl, G. Kopanas, T. Leimk¨ uhler, and G. Drettakis, “3D Gaussian Splatting for Real-Time Radiance Field Rendering,” ACM Trans. Graph. ,vol. 42, no. 4, Jul. 2023. [2] R. Fan, J. Wu, X. Shi, L. Zhao, Q. Ma, and L. Wang, “Fov-GS: Foveated 3D Gaussian Splatting for Dynamic Scenes,” IEEE Trans. Vis. Comput. Graphics , vol. 31, no. 5, pp. 2975–2985, 2025. [3] Z. Ke, X. Zhou, Y. Liu, Z. Pang, and T. Qiu, “EdgeGaussian: Real-time Free-Viewpoint Video for Mobile VR via Edge-Client Collaborative Neural Rendering,” in Proc. ACM MobiCom , 2025. [4] W. Jiang, B. Lei, and K. Daniilidis, “FisherRF: Active View Selection and Mapping with Radiance Fields Using Fisher Information,” in Proc. ECCV , 2024, pp. 422–440. [5] Y. Li, W. Jiang, and K. Daniilidis, “Next Best View Selections for Semantic and Dynamic 3D Gaussian Splatting,” in Proc. 3DV , 2026. [6] Y. Wang, Y. Wan, W. Zuo, S. Wang, Y.-C. Wu, C. Xu, and H. Arslan, “LAGS: Low-Altitude Gaussian Splatting with Groupwise Heteroge-neous Graph Learning,” IEEE Trans. Veh. Technol. , pp. 1–6, 2026. [7] Z. Li, X. Jin, G. Li, S. Wang, M. Wen, H. Arslan, D. Wing Kwan Ng, and C. Xu, “STT-GS: Sample-Then-Transmit Edge Gaussian Splatting With Joint Client Selection and Power Control,” IEEE Trans. Cogn. Commun. Netw. , vol. 12, pp. 4417–4432, 2026. [8] R. D. Yates, Y. Sun, D. R. Brown, S. K. Kaul, E. Modiano, and S. Ulukus, “Age of Information: An Introduction and Survey,” IEEE J. Sel. Areas Commun. , vol. 39, no. 5, pp. 1183–1210, 2021. [9] A. E. Kalør and P. Popovski, “Timely Monitoring of Dynamic Sources With Observations From Multiple Wireless Sensors,” IEEE/ACM Trans. Netw. , vol. 31, no. 3, pp. 1263–1276, 2023. [10] T. Chen, A. Dai, M. Adang, G. Gao, and M. Schwager, “Coverage Optimization for Camera View Selection,” in Proc. IEEE/CVF CVPR ,2026. [11] M. Kim, S. Jeon, I. Cho, M. Yoo, and S. J. Kim, “ExploreGS: Explorable 3D Scene Reconstruction with Virtual Camera Samplings and Diffusion Priors,” in Proc. IEEE/CVF ICCV , 2025. [12] J. Luiten, G. Kopanas, B. Leibe, and D. Ramanan, “Dynamic 3D Gaussians: Tracking by Persistent Dynamic View Synthesis,” in Proc. 3DV , 2024. [13] M. Gudmundson, “Correlation model for shadow fading in mobile radio systems,” Electron. Lett. , vol. 27, no. 23, pp. 2145–2146, 1991. [14] B. Keinert, M. Innmann, M. S¨ anger, and M. Stamminger, “Spherical Fibonacci mapping,” ACM Trans. Graph. , vol. 34, no. 6, Nov. 2015. [15] W. Lv, C.-Y. Yu, J. Liang, W.-K. Chen, and Y.-H. Dai, “Presolving and cutting planes for the generalized maximal covering location problem,” 
+
+Eur. J. Oper. Res. , vol. 327, no. 2, pp. 394–406, 2025. [16] Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli, “Image quality assessment: from error visibility to structural similarity,” IEEE Trans. Image Process. , vol. 13, no. 4, pp. 600–612, 2004. [17] R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang, “The Unreasonable Effectiveness of Deep Features as a Perceptual Metric,” in Proc. IEEE/CVF CVPR , 2018.

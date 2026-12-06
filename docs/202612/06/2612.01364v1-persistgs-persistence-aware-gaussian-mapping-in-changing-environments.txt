@@ -1,0 +1,432 @@
+Title: PersistGS: Persistence-Aware Gaussian Mapping in Changing Environments
+
+URL Source: https://arxiv.org/pdf/2612.01364v1
+
+Published Time: Wed, 02 Dec 2026 03:17:17 GMT
+
+Number of Pages: 15
+
+Markdown Content:
+# PersistGS: Persistence-Aware Gaussian Mapping in Changing Environments 
+
+## Fan Guo 1,2 Yuhang Lin 1 Xingyu Zeng 2,∗ Xinzhu Ma 1,∗
+
+> 1
+
+## Beihang University 
+
+> 2
+
+## Shenzhen University of Advanced Technology   
+
+> guoffan@buaa.edu.cn, yuhanglin35@163.com zengxingyu@suat-sz.edu.cn, xinzhuma@buaa.edu.cn
+
+## Abstract 
+
+Recent 3D Gaussian Splatting methods have begun to re-construct dynamic environments, but they still struggle with transient dynamic disturbances and persistent scene changes. To address this gap, we propose PersistGS , the first unified Gaussian mapping framework that jointly han-dles both types of scene variations via variation-aware adaptive Gaussian updates. PersistGS detects change and motion from continuous RGB-D frames to distinguish tran-sient disturbances from persistent scene changes. Guided by the detection results, it adaptively updates the Gaussian map by replacing outdated Gaussians in persistent change areas. An offline refinement further fuses valid multi-frame observations to improve reconstruction quality. Further-more, we introduce FluxScene, a dataset for 3D mapping in complex dynamic environments. Unlike existing datasets, it provides clean ground truth of the latest static scene for RGB-D sequences with both variation types, including syn-thetic and real-world data. Experiments show that Per-sistGS achieves state-of-the-art accuracy and mapping effi-ciency while maintaining an up-to-date Gaussian map. The project page is available at https://github.com/ guofan98/PersistGS .
+
+## 1. Introduction 
+
+Accurate and high quality 3D scene representations are fun-damental to robot navigation and embodied interaction with real-world environments [5, 8, 34]. 3D Gaussian Splatting (3DGS) [10] has emerged as a promising approach for 3D scene reconstruction, owing to its high rendering capability and efficient explicit scene representation. While traditional 3DGS approaches rely on static scenes, recent studies have extended 3DGS to dynamic environ-ments to enable more robust reconstruction and mapping in real-world scenarios [7, 9, 12, 14, 17, 21, 28, 30, 32, 35]. 
+
+> *Corresponding authors.
+
+Specifically, existing approaches have explored various as-pects of dynamic scene reconstruction, including dynamic object removal [11, 21, 25, 27], detecting and updating scene changes [1, 4, 6, 37], and modeling scene dynam-ics [15, 31, 33, 35]. However, we argue that scene variations in dynamic environments should be distinguished into two different categories: transient dynamic disturbances and 
+
+persistent scene changes . The former refer to temporary motions, such as hand movements during human-object in-teractions and passing pedestrians (red boxes in Fig. 1). In contrast, the latter correspond to lasting modifications to the scene, including changes in object relocation, insertion and removal (green boxes in Fig. 1). These two types of vari-ations require different treatments: transient disturbances should be filtered out to prevent inconsistent observations, whereas persistent scene changes should be incorporated into the map reconstructing the updated scene state. Mo-tivated by this distinction, we formulate online 3D map-ping in dynamic environments as a task that jointly filters transient dynamic disturbances and incorporates persistent scene changes, aiming to maintain an accurate and up-to-date representation of the environment. To this end, we propose Persistent-Aware 3DGS Map-ping (PersistGS) , a unified online 3DGS mapping frame-work, for the first time, that jointly handles transient dy-namic disturbances and persistent scene changes in com-plex dynamic environments. To separate the transient dy-namic disturbances from persistent scene changes, we lever-age change detection to identify changed regions and mo-tion detection to identify moving regions. We regard mo-tion regions as transient dynamic disturbances that should be filtered out, while the remaining change regions are con-sidered persistent scene changes that should be incorporated into the map. Based on the distinction, we design a change-motion-aware map updating module to suppress transient dynamic disturbance while incorporating persistent changes into the map. For persistent change updating, we leverage the geometry information to efficiently and accurately up-1arXiv:2612.01364v1 [cs.CV] 1 Dec 2026 Up-to-date static map Figure 1. Motivation illustration. Real-world observations contain two types of scene variations: transient dynamic disturbances and persistent scene changes. The top row illustrates a person placing a box, where the moving person introduces transient disturbances while the placed box represents a persistent scene change. The bottom row shows transient hand movements during object manipulation and persistent changes in object arrangement. Our goal is to filter out transient disturbances while incorporating persistent changes into the map to maintain an up-to-date static map. 
+
+date the Gaussian map while maintaining geometric con-sistency. After online mapping, we perform offline refine-ment by selecting valid supervision consistent with the lat-est scene state to further improve reconstruction quality. Furthermore, we introduce FluxScene, a new dataset con-taining both types of scene variations with synthetic and real-world RGB-D sequences, and with clean ground truth (GT) that reflect the latest static scene state without the tran-sient dynamic disturbances. Extensive experiments on FluxScene demonstrate that PersistGS outperforms existing methods in rendering qual-ity and geometric consistency. In particular, compared with the strongest competitor, our online mapping achieves 4.10dB improvement in PSNR and 46.0% reduction in Depth L1 error with 30 .5× faster. Our contributions are summarized as follows: • PersistGS: The first 3DGS mapping framework jointly handles transient dynamic disturbances and persistent scene changes, achieving accurate and efficient 3D recon-struction. • FluxScene: The first 3D mapping dataset with transient dynamic disturbances and persistent scene changes, with clean GT that reflect the latest static scene state. • Superior Performance: Experiment results demonstrate our state-of-the-art performance in rendering quality, ge-ometric consistency and efficiency. 
+
+## 2. Related Work 
+
+2.1. Online Gaussian Mapping 
+
+Benefiting from its efficient rendering and explicit scene representation, 3DGS [10] has emerged as a promising ap-proach for online dense mapping. Existing methods pri-marily focus on estimating camera poses and incrementally constructing and optimizing Gaussian maps from sequential RGB-D observations. Early representative works, such as MonoGS [17], SplaTAM [9], and GS-SLAM [32], progres-sively expand the map by initializing new Gaussians while optimizing existing ones to improve rendering quality and maintain multi-view consistency. However, most of these methods rely on the assumption of static scenes. In the pres-ence of moving objects or transient disturbances, dynamic content may be incorrectly incorporated into the Gaussian map, leading to geometric artifacts and rendering inconsis-tencies. 
+
+2.2. Dynamic Object Filtering 3D Reconstruction 
+
+Recovering consistent static 3D scenes from visual obser-vations containing dynamic objects has become an active research field. Existing approaches primarily address this challenge by identifying and suppressing dynamic object or explicitly separating dynamic and static scene represen-tations. Specifically, WildGS [11] learns pixel-wise un-certainty to generate binary masks that suppress the in-fluence of dynamic regions during reconstruction. De-Splat [27] employs separate Gaussian representations to model the multi-view consistent static background and view-dependent transient disturbances. DeGauss [25] fur-ther introduces separate static background and dynamic foreground branches, enabling self-supervised dynamic-static decomposition through learned probabilistic masks. Although these methods have achieved significant progress in distractor-free 3D reconstruction, they primarily focus on recovering consistent static scenes rather than continuously maintaining maps in changing environments. When persis-tent scene changes occur, simply filtering dynamic distur-bances is insufficient, the existing map must also be updated to accurately reflect the changed scene state. 
+
+2.3. 3D Change Detection and Map Updating 
+
+Beyond transient dynamic disturbances, real-world environ-ments also contain persistent changes, such as object reloca-2tion, addition, and removal. Existing studies typically for-mulate this problem as 3D scene change detection, aiming to identify changes between observations acquired at differ-ent times and update the existing 3D map accordingly. Par-ticularly, methods such as 3DGS-CD [16], CL-Splats [1], GaussianUpdate [37], and O-SCD [4] generally rely on a pre-constructed reference scene to detect changed regions by comparing new observations with the existing map and subsequently update the scene representation. These ap-proaches primarily consider separate observation sessions, where a reference map is first constructed and later updated using observations of the changed scene, typically assuming that the scene remains relatively static during each obser-vation session. In contrast, GaME [36] extends long-term scene adaptation to online incremental Gaussian mapping, enabling continuous map construction and updating from sequential RGB-D observations. However, GaME does not explicitly distinguish transient dynamic disturbances from persistent scene changes, potentially incorporating tempo-rary dynamic content into the map. Our work instead aims to jointly suppress transient disturbances and preserve per-sistent scene changes within a single mapping process. 
+
+2.4. Dynamic Gaussian Splatting 
+
+Dynamic Gaussian Splatting represents another line of re-search closely related to our work. Early methods, such as 4D Gaussian Splatting (4DGS) [31], model time-dependent Gaussian deformation fields to reconstruct and render dy-namic scenes at different timestamps. Recent studies have further extended 4DGS to SLAM systems. 4DGS-SLAM [13] separates Gaussians into static and dynamic components, modeling dynamic Gaussian motion through deformation fields supervised by optical flow for incremen-tal dynamic scene reconstruction. Flow4DGS-SLAM [26] further leverages optical flow to guide dynamic-static Gaus-sian separation and provide motion priors for dynamic Gaussians, improving reconstruction quality and efficiency. However, these methods primarily focus on learning time-varying Gaussian representations of dynamic scenes, rather than maintaining an up-to-date static map that continuously adapts to persistent environmental changes. 
+
+## 3. Problem Formulation 
+
+This work focuses on the problem of map updating from a continuous RGB-D sequence with transient dynamic distur-bances and persistent scene changes. Specifically, given a continuous RGB-D video stream with known camera poses, we define the observation at time step t as 
+
+Ot = ( It, D t, P t), (1) where It, Dt, and Pt denote the RGB image, depth map, and camera pose at time step t, respectively. Our objective is to maintain an up-to-date 3D Gaussian map Gt = {gi}Nt
+
+> i=1
+
+at each time step t, where gi denotes an individual 3D Gaus-sian and Nt is the number of Gaussians in the map. We jointly consider two types of scene variations: (i) transient dynamic disturbances , caused by moving ob-jects, which should be filtered out; and (ii) persistent scene changes , referring to lasting modifications to the scene, which should be incorporated into the map to maintain the up-to-date scene representation. Therefore, our task is to filter transient dynamic disturbances and incorporate persis-tent scene changes, while progressively expanding and up-dating the map as new observations arrive, ultimately main-taining an up-to-date 3DGS representation. 
+
+## 4. Method 
+
+4.1. Overview 
+
+As illustrated in Fig. 2, our framework consists four compo-nents: ( i) Input and Initialization. Given a continuous RGB-D sequence with camera pose, we initialize the Gaussian map from the first observation and update it with following observation. ( ii ) Change and Motion Detection. For each new observation, we render a reference image from the cur-rent Gaussian map to detect scene changes and leverage op-tical flow to infer motion area. ( iii ) Change-Motion-Aware Map Updating. We refine the change masks and motion masks to distinguish persistent scene changes from transient dynamic disturbances, and we update the 3DGS maps with these masks. ( iv ) Offline Refinement. We further refine the 3DGS map through valid supervision selection. 
+
+4.2. Change and Motion Detection 
+
+Change Detection. Following current works [3, 4], we ren-der Gt−1 from the new observation camera pose Pt to get reference image ˆIt, and compare with the new observed RGB image It to get change masks. To be specific, we use pixel-level difference to capture fine-grained appear-ance difference: 
+
+Dpixel t = (1 − λ)L1 + λL D−SSIM . (2) where λ is set to 0.2 in our experiments. To capture high-level semantic differences, we use SAM2-Tiny to extract dense features. The feature-level difference is computed as the absolute difference between the aggregated feature maps: 
+
+Df eature t = f ref t − ft , (3) where f ref  
+
+> t
+
+and ft denote the feature maps extracted from the reference image ˆIt and the observed RGB image It, re-spectively. The final difference is: 
+
+Dt = Dpixel t + Df eature t . (4) 3Depth Confliction                 
+
+> Motion
+> Propagation
+> Input
+> Camera Pose 𝑃 𝑡
+> Observation Image 𝐼 𝑡
+> Observation Depth 𝐷 𝑡
+> Full Observation
+> Depth RGB Motion Masks
+> Refined GS Map
+> Global
+> Optimization
+> Offline Refinement
+> Masked RGB
+> …
+> 𝑷 𝒕
+> 𝑰 𝒕
+> Ref Image መ𝐼 𝑡
+> Render
+> Old GS Map 𝒢 𝑡−1
+> 𝑫 𝒕 𝒑𝒊𝒙𝒆𝒍 + 𝑫 𝒕 𝒇𝒆𝒂𝒕𝒖𝒓𝒆
+> RAFT
+> Optical Flow Motion Mask ℳ𝑡 𝑚𝑜𝑡𝑖𝑜𝑛
+> Static
+> Filter
+> 𝑰 𝒕
+> Change & Motion Detection
+> Change Mask ℳ𝑡 𝑐ℎ𝑎𝑛𝑔𝑒
+> Refined Change
+> Mask ℳ𝑡
+> 𝑐ℎ𝑎𝑛𝑔𝑒∗
+> Valid Image 𝐼 𝑡 𝑚𝑎𝑠𝑘
+> & Depth 𝐷 𝑡
+> 𝑚𝑎𝑠𝑘 Refined Motion Mask ℳ𝑡 𝑚𝑜𝑡𝑖𝑜𝑛∗
+> SAM2
+> 𝑰 𝒕 & 𝑫 𝒕
+> Updated GS Map
+> Optimize
+> Optimized GS Map
+> Add/Remove
+> GS
+> Change-Motion-Aware Map Updating
+
+Figure 2. Overview of PersistGS. Given a posed RGB-D video, we first render a reference image from the old 3DGS map with pose, and compare with the observation image to extract change mask. Then we feed the current and the last images to RAFT to estimate optical flow and extract the motion mask. Change and motion masks are refined, and used to update persistent change and optimize the 3DGS map. Finally, we select valid supervision from full observation to refine the 3DGS map further. 
+
+We then apply a predefined threshold τchange to obtain the binary change mask Mchange t :
+
+Mchange t (u, v ) = I [Dt(u, v ) > τ change ] . (5) 
+
+Motion Detection. We leverage optical flow and camera pose to identify motion regions. Specifically, we first com-pute the optical flow of static 3D point caused by the camera motion: 
+
+Fstatic (u, v ) = Jξ, (6) where ξ = vx vy vz ωx ωy ωz
+
+⊤ is the 6-DoF velocity of camera, and J is image Jacobian matrix. Be-sides, we also feed It and It−1 to RAFT [23] to get opti-cal flow F(u, v ) between two observation images. And we compute the L2 norm between the two optical flows: 
+
+Dflow (u, v ) = ∥F(u, v ) − Fstatic (u, v )∥2 . (7) We then apply an adaptive threshold based on the median absolute deviation (MAD) of the optical flow residuals to obtain the binary motion mask: 
+
+Mmotion t (u, v ) = I [Dflow (u, v ) > τ motion ] , (8) 
+
+τmotion = median( Dflow ) + k MAD( Dflow ). (9) 
+
+4.3. Change-Motion-Aware Map Updating 
+
+Motion Mask Refinement. After obtaining the motion and change masks, we further decouple transient dynamic disturbances from persistent scene changes. Specifically, when motion is detected between two consecutive frames, we consider the corresponding regions as transient dynamic disturbances and exclude them from the current static map Initial motion mask Final motion mask SAM mask 
+
+Figure 3. Motion mask refinement. SAM-generated object masks are kept (green contours) or discarded (red contours) based on their overlap ratio with the initial motion mask, producing the final refined motion mask. Best viewed in color. 
+
+update. We employ SAM2 [20] to obtain complete object motion masks. As shown in Fig. 3, we only retain the com-plete object mask when its overlap ratio with the initial mo-tion mask exceeds a threshold τsam :
+
+Mmotion ∗
+
+t,j =
+
+
+
+St,j , | ˆMmotion t,j ∩ S t,j ||S t,j | > τ sam ,
+
+∅, otherwise .
+
+(10) where St,j and τsam denote the object mask and predefined threshold. The final motion mask is merged by: 
+
+Mmotion ∗
+
+t = [
+
+j
+
+Mmotion ∗
+
+t,j . (11) Regions within the final motion mask are considered tran-sient dynamic disturbances. 
+
+Change Mask Refinement. Change detection captures both transient dynamic disturbances caused by object mo-tion and persistent scene changes, such as object additions, removals and moving out of the camera’s view. To retain only persistent scene changes for online map updates, we 4exclude these motion regions from the original change mask to obtain the final change mask: 
+
+Mchange ∗ 
+
+> t
+
+= Mchange t \ M motion ∗ 
+
+> t
+
+. (12) Regions within the final change mask are considered persis-tent scene changes. 
+
+Persistent Change Update. We regard the regions within the final change mask as persistent scene changes and im-mediately update the Gaussian map based on the latest ob-servations. We update these regions by removing outdated Gaussians and initializing new Gaussians through back-projecting the observed depth into world coordinates. How-ever, directly removing all Gaussians within the change re-gions may eliminate background Gaussians that are tem-porarily occluded. To address this issue, we perform selec-tive Gaussian removal based on depth constraint to preserve the occluded background geometry. Specifically, we remove Gaussians lying near to the pre-viously visible surface and satisfying the depth constraint imposed by the current observation: 
+
+Gremove t =
+
+gi ∈ G t−1
+
+pi ∈ M change ∗
+
+> t
+
+|zi − ˆDt(pi)| ≤ τd
+
+zi − Dt(pi) ≤ τd
+
+ , (13) where pi and zi denote the projected pixel coordinates and camera-coordinate depth of Gaussian gi, respectively. ˆDt
+
+denotes the depth rendered from the previous Gaussian map 
+
+Gt−1 at the current camera pose Pt, Dt denotes the observed depth, and τd is a predefined depth threshold. We restrict Gaussian removal within the change masks lying near the previously visible map surface, preventing the incorrect removal of Gaussians behind it. Furthermore, we impose a depth constraint based on the current observation, removing only Gaussians lying in front of or close to the newly observed surface. This prevents the incorrect removal of valid background Gaussians when newly appearing fore-ground objects temporarily occlude the previous surface. 
+
+Motion Aware Online Optimization. After updating Gaussians in the persistent change area, we optimize the full Gaussian map with the new observation. To prevent transient dynamic regions from interfering with map opti-mization, we exclude motion mask area from supervision and retain the remaining area as valid supervision: 
+
+Imask t = It ∩ (1 − M motion ∗ 
+
+> t
+
+), (14) 
+
+Dmask t = Dt ∩ (1 − M motion ∗ 
+
+> t
+
+). (15) During online optimization, we optimize the 3DGS param-eters by minimizing the loss: 
+
+L = Lcolor ( ˆIt, I mask t ) + Ldepth ( ˆDt, D mask t ), (16) where ˆIt and ˆDt are the rendered and reconstructed depth maps. And the Lcolor and Ldepth are:           
+
+> Lcolor = (1 −λ)L1( ˆIt, I mask t) + λ(1 −SSIM ( ˆIt, I mask t)) ,
+
+(17) 
+
+Ldepth = L1( ˆDt, D mask t ). (18) Furthermore, to prevent incorrect optimization of occluded area, we introduce a Gaussian freezing strategy. Specif-ically, Gaussians whose center depths are significantly deeper than the visible surface depths are considered oc-cluded. During online optimization, we freeze the parame-ters of these Gaussians, preserving historical geometry that is not visible in the current observation. 
+
+4.4. Offline Map Refinement 
+
+Online optimization updates the Gaussian map using the new observation, without considering historical informa-tion. To further improve the map quality, we perform offline refinement by using all of historical observations. However, historical frames contain outdated states resulting from per-sistent changes and transient dynamic disturbances. Using all historical observations directly will introduce inconsis-tent supervision. To address this issue, after online opti-mization, we select valid supervision area from historical frames to refine the Gaussian map. 
+
+Motion Mask Propagation. Specifically, for the observa-tion at frame t, we exclude the motion mask area as de-scribed previously. However, some objects may remain static in earlier frames, resulting in inconsistent supervision from these historical observations. Therefore, when motion is detected at frame t, we use SAM2 to propagate the corre-sponding object masks backward to earlier frames, identi-fying and excluding these area from historical supervision. 
+
+Depth Conflict Filtering. Furthermore, to address incon-sistent observation caused by persistent scene changes, we identify depth conflicts between historical and subsequent observations, and exclude the outdated area from historical frames. By excluding these invalid observations, we ob-tain valid supervision area for each frame that are consistent with the latest map state. The final map is refined by Eq. 16 with all frames. 
+
+## 5. Experiments 
+
+5.1. Dataset 
+
+FluxScene. To our knowledge, no publicly available dataset is currently suitable for our task. Although some existing datasets [2, 18, 19, 22, 24] contain both transient dynamic disturbances and persistent changes within a continuous se-quence, they lack clean GT that reflect the latest static scene state without the dynamic disturbances. This makes it diffi-cult to evaluate the reconstruction quality of the up-to-date static map. To address these requirements, we construct a challenging dataset, FluxScene , containing synthetic and 5Table 1. Reconstruction quality comparison on FluxScene. The best, second-best, and third-best are highlighted in different colors.                                                                                                                                                                                  
+
+> Subset Metric SplaTAM
+> [9]
+> MonoGS
+> [17]
+> DeSplat
+> [27]
+> DeGauss
+> [25]
+> WildGS
+> [11]
+> GaME
+> [36]
+> O-SCD
+> [4]
+> Flow4DGS
+> [26]
+> 4DGS
+> [13]
+> Ours (Online) Ours (Offline) ADT-based Synthetic
+> PSNR ↑22.12 20.75 23.70 19.20 25.12 17.51 22.04 20.05 19.69 27.24 31.32 SSIM ↑0.88 0.89 0.93 0.80 0.94 0.67 0.91 0.78 0.79 0.92 0.96 LPIPS ↓0.17 0.15 0.10 0.27 0.10 0.34 0.14 0.24 0.24 0.11 0.07 Depth L1 ↓66.73 26.77 26.37 53.69 5.45 68.44 59.20 43.56 45.12 4.50 2.20
+> Blender-based Synthetic
+> PSNR ↑19.92 18.67 18.94 15.40 19.43 17.44 20.00 22.24 22.56 26.97 28.04 SSIM ↑0.84 0.83 0.87 0.58 0.87 0.76 0.86 0.89 0.89 0.90 0.94 LPIPS ↓0.26 0.22 0.19 0.53 0.19 0.26 0.23 0.13 0.15 0.11 0.08 Depth L1 ↓68.17 57.50 79.74 148.09 44.46 73.41 127.50 22.83 21.67 16.39 11.74
+> Real-world Captures
+> PSNR ↑17.56 14.94 16.62 13.27 16.90 17.32 14.82 18.43 19.14 21.01 21.84 SSIM ↑0.62 0.56 0.61 0.22 0.63 0.57 0.52 0.61 0.63 0.64 0.67 LPIPS ↓0.38 0.46 0.33 0.67 0.38 0.35 0.47 0.39 0.41 0.29 0.26 Depth L1 ↓16.91 45.10 45.80 102.66 13.24 35.24 144.81 26.09 22.94 16.99 15.00
+> Average
+> PSNR ↑20.74 19.21 21.15 17.12 22.10 17.46 20.30 20.48 20.49 26.20 28.85 SSIM ↑0.83 0.82 0.86 0.64 0.87 0.68 0.83 0.79 0.80 0.87 0.91 LPIPS ↓0.23 0.22 0.16 0.41 0.17 0.32 0.22 0.23 0.24 0.14 0.10 Depth L1 ↓59.51 39.05 45.78 90.27 18.65 64.86 93.39 34.49 34.19 10.08 7.10
+
+real-world data with transient dynamic disturbances and persistent scene changes. Our benchmark comprises 26 se-quences across six scenes. According to the data sources, we divide FluxScene into three parts: ADT-based, Blender-based and real-world data. Specifically, for the ADT-based data, we leverage the publicly available 3D assets from Aria Digital Twin (ADT) [19] to reconstruct and re-render 14 se-quences containing both transient dynamic disturbances and persistent scene changes in the Apartment scene. To ensure accurate evaluation, we render clean images of the updated static scenes, with transient disturbances removed, using the same camera poses as GT. Furthermore, we construct 8 ad-ditional synthetic sequences and their corresponding GT us-ing Blender and publicly available scene assets from Class-room, Barbershop, Living and Kitchen scenes. To further evaluate the generalization capability of our method in real-world environments, we capture 4 RGB-D sequences using an iPhone over across one indoor scene: Office, and one outdoor scene: Garden. 
+
+5.2. Metrics 
+
+For quantitative evaluation, we assess the rendering quality with PSNR, SSIM [29], and LPIPS [38]. To further evaluate the geometric consistency of reconstruction, we assess the depth error using the L1 norm in centimeters. 
+
+5.3. Baselines 
+
+To the best of our knowledge, no existing method directly addresses our task. Therefore, we compare our method with representative approaches from four related categories: ( i)Online Gaussian Mapping: SplaTAM [9] and MonoGS [17] incrementally construct Gaussian maps from sequen-tial RGB-D observations, typically assuming static scenes. (ii ) Dynamic Filtering 3D Reconstruction: DeSplat [27], DeGauss [25], and WildGS [11] aim to reconstruct clean static scenes by removing transient dynamic disturbances. (iii ) 3D Change Detection and Map Updating: GaME [36] continuously updates Gaussian maps to accommodate changes in the scene. O-SCD [4] detects changes and updates the scene by comparing new observations with a reference map. (iv ) Dynamic Gaussian Splatting: 4DGS-SLAM [13] and Flow4DGS-SLAM [26] reconstruct dy-namic scenes at different time steps. For fair comparison, we adapt these baselines to our set-ting while preserving their original modeling strategies. De-tailed adaptation settings are provided in the supplementary material. Notably, for baselines with both online and offline versions, we report their offline results for comparison. 
+
+5.4. Main Results 
+
+Photometric Renderings. Table 1 reports the rendering re-sults on FluxScene. Our method achieves the best render-ing performance, and offline refinement further improves the reconstruction quality. Different categories of base-lines exhibit varying reconstruction performance across dif-ferent data subsets. Specifically, disturbance filtering 3D reconstruction methods outperform others on ADT-based synthetic data. In contrast, dynamic Gaussian Splatting methods achieve better performance on Blender-based and real-world data, where disturbance-filtering methods suf-fer from significant performance degradation. In contrast, our method consistently outperforms all baselines across all data subsets, demonstrating stronger robustness and gener-alization capabilities. These results also demonstrate the di-versity and varying challenges of FluxScene. Due to space limitations, detailed per-sequence quantitative results are provided in the supplementary material. 
+
+Geometric Consistency. To further evaluate the recon-6w/o CMR  w/o OGF w/o DC w/o MAO w/o MMR  w/o DCF w/o MP Figure 4. Qualitative ablation results. Left : Online mapping ablation on an egocentric sequence where a person approaches the table, picks up the kettle, pours water into a cup held in the left hand, takes a drink, and places the kettle back on the table. Right : Offline refinement ablation on a sequence where a person picks up a snack box, holds it close to the camera on the right side of the view, and then places it on the table. The top row shows the results without individual components, while the bottom row is the corresponding results of our full method. Red boxes highlight incorrectly reconstructed regions. 
+
+struction quality, we assess geometric consistency using the depth L1 error, as shown in Table 1. Our method achieves the lowest depth error across the dataset, significantly out-performing existing methods. Our online results achieve a 46.0% reduction in average Depth L1 error compared to the strongest competitor, WildGS [11], demonstrating superior geometric consistency. Offline refinement further achieves a 61.9% reduction compared to WildGS. These results fur-ther demonstrate that our method not only improves render-ing quality but also accurately preserves the scene geometry in the presence of both transient dynamic disturbances and persistent scene changes. 
+
+5.5. Ablation Studies 
+
+Online Mapping Ablation. We evaluate the effectiveness of the change-motion-aware (CMA) online mapping strat-egy and its components, as shown in Table 2. Compared with the variant without CMA, our full online method im-proves PSNR by 6.27 dB and reduces the Depth L1 error by 61.2%, demonstrating the effectiveness of CMA in im-proving rendering quality and geometric consistency. We further conduct more ablation studies to analyze the contri-bution of each component. Specifically, MAO directly de-termines the supervision of online updating, making it sub-stantially critical to reconstruction quality. As illustrated in Fig. 4, without MAO, inconsistent supervision accumulates throughout online updating, resulting in widespread ghost-ing artifacts across the reconstructed scene. CMR provides a reliable Gaussian removal and initialization in persistent change areas. Without CMR, incorrect Gaussian updates are hard to correct within the limited online optimization, leading to severe reconstruction artifact. In contrast, MMR is used to complete motion masks, mitigating ghosting ar-tifacts caused by partially detected object motion. Depth constraint (DC) and occluded Gaussian freezing (OGF) im-prove geometric consistency in scenes with significant oc-clusions. As illustrated in Fig. 4, without DC, the Gaus-sians behind newly placed objects, such as the kettle, are incorrectly removed. Without OGF, the Gaussians in oc-cluded regions, such as the area beneath the table, are in-correctly optimized due to the lack of valid supervision in later frames. 
+
+Offline Refinement Ablation. We further evaluate the con-tribution of valid supervision selection (VSS) offline re-finement and its components, as shown in Table 3. Re-moving VSS decreases PSNR by 4.41 dB and increases Depth L1 error by 7.38 cm, demonstrating the importance of consistent supervision during offline refinement. Specif-ically, motion propagation (MP) is used to exclude objects that were previously static but later moved. Without MP, these outdated observation introduce artifacts, as shown in Fig. 4. Meanwhile, depth conflict filtering (DCF) excludes outdated regions where the depth conflict with the latest state. Without DCF, outdated observations remain in the optimization, resulting in incorrect reconstruction from pre-vious scene states. 
+
+5.6. Latency Analysis. 
+
+Table 4 reports the computational efficiency and GPU mem-ory consumption of baselines and our method. Our on-line method achieves 0.61 FPS, maintaining a low GPU memory consumption of 1.84 GB. Notably, compared to WildGS [11], our method achieves 30.5 × higher FPS with 84.3% lower GPU memory, while also achieving supe-rior rendering quality and geometric consistency. Although SplaTAM [9] achieves higher FPS, its reconstruction qual-ity is much lower than ours. Furthermore, our offline refine-ment further improves reconstruction quality while main-7ADT-skeleton 133 81-87 
+
+# 67帧 
+
+Ours Input WildGS 4DGS GT SplaTAM GaME 
+
+> ADT-meal 138
+
+# 15帧 
+
+> decoration 132
+
+Figure 5. Qualitative comparison on FluxScene. Red, green, and blue circles highlight dynamic regions, the final static scene state, and incorrect reconstruction of baselines, respectively. Compared with other baselines, our method can correctly removes transient dynamic disturbances and updates persistent scene changes. Please refer to the supplementary video for more qualitative results. Table 2. Ablation study of the online updating strategy and its individual components. 
+
+Method PSNR ↑ SSIM ↑ LPIPS ↓ Depth L1 ↓
+
+w/o CMA 19.93 0.77 0.26 25.96 w/o MMR 25.56 0.86 0.15 10.77 w/o CMR 22.80 0.84 0.18 16.99 w/o MAO 21.99 0.83 0.20 18.07 w/o DC 25.35 0.86 0.14 12.09 w/o OGF 25.53 0.86 0.15 10.16 
+
+Ours (Online) 26.20 0.87 0.14 10.08 
+
+Table 3. Ablation study of the offline refinement and its individual components. 
+
+Method PSNR ↑ SSIM ↑ LPIPS ↓ Depth L1 ↓
+
+w/o VSS 24.44 0.89 0.14 14.48 w/o MP 25.35 0.88 0.14 14.05 w/o DCF 25.77 0.90 0.12 11.81 
+
+Ours (Offline) 28.85 0.91 0.10 7.10 
+
+taining low runtime GPU memory consumption. These re-sults demonstrate that our method achieves superior recon-struction quality while maintaining high computational ef-ficiency and low GPU memory consumption. 
+
+Table 4. Latency comparison. 
+
+Method FPS ↑ GPU Mem. (GB) ↓
+
+SplaTAM [9] 0.76 1.70 MonoGS [17] 0.23 1.16 DeSplat [27] 0.15 3.68 DeGauss [25] 0.02 11.67 WildGS [11] 0.02 11.73 GaME [36] 0.09 3.69 O-SCD [4] 0.37 3.39 Flow4DGS [26] 0.16 3.43 4DGS [13] 0.05 4.57 
+
+Ours (Online/Offline) 0.61/0.13 1.84/1.51 
+
+5.7. Qualitative Comparisons 
+
+Fig. 5 presents qualitative results on FluxScene. Existing methods exhibit different limitation for transient dynamic disturbances and persistent scene changes. WildGS [11] can filter some dynamic disturbances but tends to produce blurry area and floats. SplaTAM [9] suffers from incom-plete geometry and floats. 4DGS [13] and GaME [36] retain dynamic parts that should be excluded from the latest static map. In contrast, our method correctly removes transient dynamic disturbances and update persistent scene changes, maintaining a clean and complete latest map. 86. Conclusion 
+
+In this paper, we proposed PersistGS, the first Gaussian mapping framework jointly handles transient dynamic dis-turbances and persistent scene updates. By distinguishing between different scene variations, PersistGS effectively filters out transient disturbances while update persistent changes to maintain the up-to-date static map. Furthermore, offline refinement improves reconstruction quality by lever-aging valid observations across frames. We also proposed FluxScene, a dataset containing synthetic and real-world se-quences with both types of scene variations. Experimental results demonstrate that PersistGS achieves superior render-ing quality, geometric consistency, and training efficiency in changing environments. 
+
+LLM use statement 
+
+ChatGPT was used for language polishing and grammar checking, assisting with code debugging and optimization. In addition, generative AI were used to create illustrative figures for visual presentation in Fig. 1, but not represent experimental results. All AI-assisted edits were reviewed, verified, and revised by the authors, who take full responsi-bility for all technical claims and experimental results. 
+
+## References 
+
+[1] Jan Ackermann, Jonas Kulhanek, Shengqu Cai, Haofei Xu, Marc Pollefeys, Gordon Wetzstein, Leonidas J Guibas, and Songyou Peng. Cl-splats: Continual learning of gaussian splatting with local optimization. In 2025 IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , pages 7808–7817. IEEE, 2025. 1, 3 [2] Chamuditha Jayanga Galappaththige, Jason Lai, Lloyd Win-drim, Donald Dansereau, Niko Sunderhauf, and Dimity Miller. Multi-view pose-agnostic change localization with zero labels. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 11600– 11610, 2025. 5, 2 [3] Chamuditha Jayanga Galappaththige, Jason Lai, Lloyd Win-drim, Donald Dansereau, Niko Sunderhauf, and Dimity Miller. Multi-view pose-agnostic change localization with zero labels. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 11600– 11610, 2025. 3 [4] Chamuditha Jayanga Galappaththige, Jason Lai, Lloyd Win-drim, Donald Dansereau, Niko Suenderhauf, and Dimity Miller. Changes in real time: Online scene change detection with multi-view fusion. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,pages 32246–32256, 2026. 1, 3, 6, 8, 2 [5] Qiao Gu, Ali Kuwajerwala, Sacha Morin, Krishna Murthy Jatavallabhula, Bipasha Sen, Aditya Agarwal, Corban Rivera, William Paul, Kirsty Ellis, Rama Chellappa, et al. Conceptgraphs: Open-vocabulary 3d scene graphs for per-ception and planning. In 2024 IEEE International Confer-ence on Robotics and Automation (ICRA) , pages 5021–5028. IEEE, 2024. 1 [6] Yicheng He, Jingwen Yu, Guangcheng Chen, and Hong Zhang. Vg-mapping: Variation-aware density control for online 3d gaussian mapping in semi-static scenes. IEEE Robotics and Automation Letters , 2026. 1 [7] Pengchong Hu and Zhizhong Han. Sgad-slam: Splatting gaussians at adjusted depth for better radiance fields in rgbd slam. In Proceedings of the IEEE/CVF conference on com-puter vision and pattern recognition , pages 18934–18945, 2026. 1 [8] Xun Huang, Shijia Zhao, Yunxiang Wang, Xin Lu, Wanfa Zhang, Rongsheng Qu, Weixin Li, Yunhong Wang, and Chenglu Wen. Msgnav: Unleashing the power of multi-modal 3d scene graph for zero-shot embodied navigation. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 37154–37163, 2026. 1 [9] Nikhil Keetha, Jay Karhade, Krishna Murthy Jatavallab-hula, Gengshan Yang, Sebastian Scherer, Deva Ramanan, and Jonathon Luiten. Splatam: Splat, track & map 3d gaus-sians for dense rgb-d slam. In 2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21357–21366. IEEE, 2024. 1, 2, 6, 7, 8 [10] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, George Drettakis, et al. 3d gaussian splatting for real-time radiance field rendering. ACM Trans. Graph. , 42(4):139:1– 139:14, 2023. 1, 2 [11] Jonas Kulhanek, Songyou Peng, Zuzana Kukelova, Marc Pollefeys, and Torsten Sattler. Wildgaussians: 3d gaussian splatting in the wild. 2024. 1, 2, 6, 7, 8 [12] Wonjoon Lee, Sungmin Woo, Donghyeong Kim, Jungho Lee, Sangheon Park, and Sangyoun Lee. Morgs: Efficient per-gaussian motion reasoning for streamable dynamic 3d scenes. pages 41044–41053, 2026. 1 [13] Yanyan Li, Youxu Fang, Zunjie Zhu, Kunyi Li, Yong Ding, and Federico Tombari. 4d gaussian splatting slam. In 2025 IEEE/CVF International Conference on Computer Vision (ICCV) , pages 25019–25028. IEEE, 2025. 3, 6, 8, 2 [14] Yang Li, Jinglu Wang, Lei Chu, Xiao Li, Shiu-hong Kao, Ying-Cong Chen, and Yan Lu. Streamgs: Online general-izable gaussian splatting reconstruction for unposed image streams. In 2025 IEEE/CVF International Conference on Computer Vision (ICCV) , pages 25841–25850. IEEE, 2025. 1[15] Zhan Li, Zhang Chen, Zhong Li, and Yi Xu. Spacetime gaus-sian feature splatting for real-time dynamic view synthesis. In 2024 IEEE/CVF Conference on Computer Vision and Pat-tern Recognition (CVPR) , pages 8508–8520. IEEE, 2024. 1 [16] Ziqi Lu, Jianbo Ye, and John Leonard. 3dgs-cd: 3d gaus-sian splatting-based change detection for physical object re-arrangement. IEEE Robotics and Automation Letters , 10(3): 2662–2669, 2025. 3 [17] Hidenobu Matsuki, Riku Murai, Paul HJ Kelly, and An-drew J Davison. Gaussian splatting slam. In 2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 18039–18048. IEEE, 2024. 1, 2, 6, 8 
+
+9[18] Emanuele Palazzolo, Jens Behley, Philipp Lottes, Philippe Giguere, and Cyrill Stachniss. Refusion: 3d reconstruction in dynamic environments for rgb-d cameras exploiting resid-uals. In 2019 IEEE/RSJ International Conference on Intel-ligent Robots and Systems (IROS) , pages 7855–7862. IEEE, 2019. 5, 2 [19] Xiaqing Pan, Nicholas Charron, Yongqian Yang, Scott Pe-ters, Thomas Whelan, Chen Kong, Omkar Parkhi, Richard Newcombe, and Yuheng Carl Ren. Aria digital twin: A new benchmark dataset for egocentric 3d machine perception. In 
+
+2023 IEEE/CVF International Conference on Computer Vi-sion (ICCV) , pages 20076–20086. IEEE, 2023. 5, 6, 2 [20] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman R¨ adle, Chloe Rolland, Laura Gustafson, et al. Sam 2: Seg-ment anything in images and videos. In International Con-ference on Learning Representations , pages 28085–28128, 2025. 4 [21] Sara Sabour, Lily Goli, George Kopanas, Mark Matthews, Dmitry Lagun, Leonidas Guibas, Alec Jacobson, David Fleet, and Andrea Tagliasacchi. Spotlesssplats: Ignoring distractors in 3d gaussian splatting. ACM Transactions on Graphics , 44(2):1–11, 2025. 1 [22] J¨ urgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram Burgard, and Daniel Cremers. A benchmark for the evalua-tion of rgb-d slam systems. In 2012 IEEE/RSJ international conference on intelligent robots and systems , pages 573–580. IEEE, 2012. 5, 2 [23] Zachary Teed and Jia Deng. Raft: Recurrent all-pairs field transforms for optical flow. In European conference on com-puter vision , pages 402–419. Springer, 2020. 4 [24] Niklas Trekel, Tiziano Guadagnino, Thomas L¨ abe, Louis Wiesmann, Perrine Aguiar, Jens Behley, and Cyrill Stach-niss. Benchmark for evaluating long-term localization in indoor environments under substantial static and dynamic scene changes. In 2025 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , pages 10770– 10777. IEEE, 2025. 5, 2 [25] Rui Wang, Quentin Lohmeyer, Mirko Meboldt, and Siyu Tang. Degauss: Dynamic-static decomposition with gaus-sian splatting for distractor-free 3d reconstruction. In 2025 IEEE/CVF International Conference on Computer Vision (ICCV) , pages 6294–6303. IEEE, 2025. 1, 2, 6, 8 [26] Yunsong Wang and Gim Hee Lee. Flow4dgs-slam: Optical flow-guided 4d gaussian splatting slam. pages 33364–33373, 2026. 3, 6, 8, 2 [27] Yihao Wang, Marcus Klasson, Matias Turkulainen, Shuzhe Wang, Juho Kannala, and Arno Solin. Desplat: Decom-posed gaussian splatting for distractor-free rendering. In 
+
+2025 IEEE/CVF Conference on Computer Vision and Pat-tern Recognition (CVPR) , pages 722–732. IEEE, 2025. 1, 2, 6, 8 [28] Yifan Wang, Peishan Yang, Zhen Xu, Jiaming Sun, Zhan-hua Zhang, Yong Chen, Hujun Bao, Sida Peng, and Xiaowei Zhou. Freetimegs: Free gaussian primitives at anytime any-where for dynamic scene reconstruction. In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21750–21760. IEEE, 2025. 1 [29] Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Simoncelli. Image quality assessment: from error visibility to structural similarity. IEEE TIP , 13(4):600–612, 2004. 6 [30] Jiaxin Wei and Stefan Leutenegger. Gsfusion: Online rgb-d mapping where gaussian splatting meets tsdf fusion. IEEE Robotics and Automation Letters , 9(12):11865–11872, 2024. 1[31] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang. 4d gaussian splatting for real-time dynamic scene rendering. In 2024 IEEE/CVF Conference on Computer Vision and Pat-tern Recognition (CVPR) , pages 20310–20320. IEEE, 2024. 1, 3 [32] Chi Yan, Delin Qu, Dan Xu, Bin Zhao, Zhigang Wang, Dong Wang, and Xuelong Li. Gs-slam: Dense visual slam with 3d gaussian splatting. In 2024 IEEE/CVF Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 19595– 19604. IEEE, 2024. 1, 2 [33] Yunzhi Yan, Haotong Lin, Chenxu Zhou, Weijie Wang, Haiyang Sun, Kun Zhan, Xianpeng Lang, Xiaowei Zhou, and Sida Peng. Street gaussians: Modeling dynamic urban scenes with gaussian splatting. In European Conference on Computer Vision , pages 156–173. Springer, 2024. 1 [34] Yuncong Yang, Han Yang, Jiachen Zhou, Peihao Chen, Hongxin Zhang, Yilun Du, and Chuang Gan. 3d-mem: 3d scene memory for embodied exploration and reasoning. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 17294–17303, 2025. 1 [35] Ziyi Yang, Xinyu Gao, Wen Zhou, Shaohui Jiao, Yuqing Zhang, and Xiaogang Jin. Deformable 3d gaussians for high-fidelity monocular dynamic scene reconstruction. In 
+
+2024 IEEE/CVF Conference on Computer Vision and Pat-tern Recognition (CVPR) , pages 20331–20341. IEEE, 2024. 1[36] Vladimir Yugay, Thies Kersten, Luca Carlone, Theo Gevers, Martin R Oswald, and Lukas Schmid. Gaussian mapping for evolving scenes. In Proceedings of the IEEE/CVF Con-ference on Computer Vision and Pattern Recognition , pages 18903–18912, 2026. 3, 6, 8, 2 [37] Lin Zeng, Boming Zhao, Jiarui Hu, Xujie Shen, Ziqiang Dang, Hujun Bao, and Zhaopeng Cui. Gaussianupdate: Continual 3d gaussian splatting update for changing envi-ronments. In 2025 IEEE/CVF International Conference on Computer Vision (ICCV) , pages 25800–25809. IEEE, 2025. 1, 3 [38] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang. The unreasonable effectiveness of deep features as a perceptual metric. In 2018 IEEE/CVF confer-ence on computer vision and pattern recognition , pages 586– 595. IEEE, 2018. 6 
+
+10 PersistGS: Persistence-Aware Gaussian Mapping in Changing Environments 
+
+# Supplementary Material Input Video  GT 
+
+Figure S1. Visualization of representative sequences in FluxScene. The left shows the input videos, while the right shows the clean GT. The GT excludes transient dynamic disturbances and preserves persistent scene changes, representing the latest static scene state. Human faces in the real-world sequences are obscured to preserve anonymity during review. 
+
+In this supplementary material, we provide additional dataset details (Sec. A), implementation and evaluation set-tings (Sec. B), additional ablation studies (Sec. C), and more quantitative results (Sec. D). We also provide supplemen-tary videos to further demonstrate the effectiveness of Per-sistGS. 
+
+## A. Additional FluxScene Details 
+
+FluxScene Composition. As shown in Tab. S1, FluxScene comprises 26 sequences across seven scenes. According to the sources, we divide FluxScene into three parts: ADT-based, Blender-based and real-world data. Fig. S1 shows several representative examples from FluxScene. For ADT-based and Blender-based synthetic data, we use same cam-era poses to render ground truth images without transient dynamic disturbances of the updated static scene. For real-world sequences, it is impractical to capture ground truth observations at exactly the same camera poses as the orig-inal input sequences. Therefore, we separately capture the updated static scenes from camera poses close to the origi-nal trajectories. 
+
+Comparison with Existing Datasets. As shown in Tab. S2, existing datasets focus on dynamic scene reconstruction, scene change detection, or long-term scene localization. Al-though some datasets contain both transient dynamic dis-turbances and persistent scene changes in continuous ob-servation sequences, they lack clean ground truth that re-flects the latest static scene state without transient dynamic disturbances. Consequently, existing datasets make it dif-ficult to evaluate both the ability to filter out dynamic dis-1Table S1. Overview of the FluxScene dataset.                                        
+
+> Data Source Scene Sequences Type Total Frames
+> ADT-based Apartment 14 Synthetic 1400 Blender-based Classroom, Barbershop, Living, Kitchen 8Synthetic 800 Real-world Office (Indoor), Garden (Outdoor) 4Real-world 155
+> Total 7 Scenes 26 22 Synthetic + 4 Real 2355
+> Table S2. Comparison of datasets in changing environments. Transient disturbances and persistent changes are considered within a continuous sequence.
+> Dataset Dynamic Disturbances Persistent Changes Clean Static GT
+> TUM RGB-D [22] ✓✓×
+> Bonn RGB-D [18] ✓✓×
+> ADT [19] ✓✓×
+> LILocBench [24] ✓××
+> PASLCD [2] ×××
+> FluxScene (Ours) ✓✓✓
+
+turbances and incorporate persistent scene changes into the map under a changing environment. To satisfy these re-quirements, we construct FluxScene, a dataset designed for online 3D scene mapping in changing environment. Un-like existing dataset, FluxScene contain both types of scene variations. In designing FluxScene, we consider the fol-lowing requirements: (i) Joint Scene Variations. Include both transient dynamic disturbances and persistent scene changes, enabling the evaluation of the ability to handle both types of variations within the same sequence. (ii) 
+
+Clean Ground Truth. Provide clean ground truth that ex-cludes transient dynamic disturbances while preserving per-sistent scene changes, enabling accurate evaluation of re-construction quality. (iii) Continuous RGB-D Observa-tions. Provide continuous RGB-D video sequences with ongoing scene variations to evaluate the ability of methods to incrementally update the map during online mapping. 
+
+## B. Implementation Details 
+
+Baseline Adaption. For fair comparison, we adapt all base-lines to our setting while preserving their original model-ing strategies. Specifically, all baselines are provided with the given camera poses as input, without performing addi-tional pose estimation. For methods that involve both on-line mapping and offline refinement, such as MonoGS [17], GaME [36], WildGS [11], Flow4DGS [26] and 4DGS [13], we report the runtime of the online stage to evaluate on-                                                
+
+> Table S3. Parameter settings and their corresponding equations. Parameter Value Equation
+> λ0.2 Eq. 2, Eq. 17
+> τchange 0.5 Eq. 5
+> k5.0 Eq. 9
+> τsam 0.5 Eq. 10
+> τd0.08 Eq. 13 Table S4. Effects of historical supervision.
+> Method Offline PSNR ↑SSIM ↑LPIPS ↓Depth L1 ↓FPS ↑
+> CFO ×26.20 0.87 0.14 10.08 0.61 CFO ✓28.85 0.91 0.10 7.10 0.13 HS ×29.00 0.91 0.09 6.71 0.08 HS ✓29.14 0.91 0.09 6.57 0.05 AHF ×28.43 0.90 0.10 7.72 0.08
+
+line efficiency, while reporting the reconstruction metrics obtained after offline refinement to reflect the final recon-struction quality. For O-SCD [4], we first provide all observations to pre-construct a Gaussian map, serving as the reference map. We then feed the observations frame by frame to detect changes relative to the reference map and update the map. The rendering performance is evaluated using the final up-dated Gaussian map. The reported runtime includes both the initial map construction and the online change detection and reconstruction. For Flow4DGS [26] and 4DGS [13], we use the Gaussian representation at the final timestamp to render the evaluation views. 
+
+Parameter Settings. We initialize PersistGS from an empty Gaussian map and optimize the first frame for 200 iterations. During online mapping, each subsequent frame is optimized for 30 iterations. After processing the entire sequence, we further perform offline refinement for 30 it-erations. We summarize the key parameter settings of Per-sistGS in Tab. S3. All experiments are conducted on a single NVIDIA GeForce RTX 3080 Ti. 2Table S5. Quantitative comparison on Real data. 
+
+Sequence Metric SplaTAM MonoGS DeSplat DeGauss WildGS GaME O-SCD Flow4DGS 4DGS Ours (Online) Ours (Offline) 
+
+garden-move PSNR ↑ 16.74 15.19 16.10 13.24 15.45 16.82 12.56 17.74 18.22 20.36 20.75 SSIM ↑ 0.50 0.46 0.46 0.16 0.51 0.43 0.28 0.48 0.51 0.49 0.50 LPIPS ↓ 0.36 0.48 0.39 0.66 0.37 0.33 0.57 0.43 0.47 0.28 0.27 Depth L1 ↓ 12.73 29.81 26.97 90.38 10.97 35.61 142.54 30.17 25.76 13.15 12.37 garden-place PSNR ↑ 18.51 17.58 18.29 14.78 18.77 17.04 17.78 18.32 19.64 20.96 21.53 SSIM ↑ 0.56 0.48 0.48 0.14 0.51 0.42 0.46 0.46 0.49 0.55 0.59 LPIPS ↓ 0.35 0.41 0.31 0.66 0.36 0.42 0.39 0.46 0.41 0.25 0.24 Depth L1 ↓ 18.39 54.05 49.94 149.13 16.85 46.10 126.87 40.38 36.76 28.71 27.30 office-move PSNR ↑ 16.66 13.49 14.60 12.47 16.41 15.33 14.14 18.11 19.06 19.60 20.27 SSIM ↑ 0.69 0.60 0.69 0.21 0.74 0.63 0.63 0.70 0.76 0.73 0.76 LPIPS ↓ 0.40 0.49 0.35 0.72 0.35 0.40 0.47 0.37 0.33 0.34 0.30 Depth L1 ↓ 22.11 47.91 62.97 89.81 15.88 43.26 153.03 21.44 15.43 13.95 11.72 office-place PSNR ↑ 18.32 13.48 17.49 12.57 16.96 20.07 14.80 19.56 19.65 23.12 24.82 SSIM ↑ 0.72 0.69 0.80 0.36 0.74 0.81 0.69 0.79 0.76 0.78 0.83 LPIPS ↓ 0.41 0.46 0.29 0.63 0.44 0.23 0.44 0.29 0.43 0.28 0.23 Depth L1 ↓ 14.40 48.61 43.32 81.31 9.26 15.98 156.79 12.36 13.80 12.13 8.61 Average PSNR ↑ 17.56 14.94 16.62 13.27 16.90 17.32 14.82 18.43 19.14 21.01 21.84 SSIM ↑ 0.62 0.56 0.61 0.22 0.63 0.57 0.52 0.61 0.63 0.64 0.67 LPIPS ↓ 0.38 0.46 0.33 0.67 0.38 0.35 0.47 0.39 0.41 0.29 0.26 Depth L1 ↓ 16.91 45.10 45.80 102.66 13.24 35.24 144.81 26.09 22.94 16.99 15.00 
+
+## C. More Ablation 
+
+Tab. S4 compare different online optimization: (i) Cur-rent Frame Only (CFO), our default strategy, optimizes the 3DGS map using only the current observation. ( ii ) Histori-cal Sampling (HS), randomly samples historical frames for additional supervision. ( iii ) All Historical Frames (AHF), optimizes the map using all previous observations. Incor-porating historical frames further improve reconstruction quality, but at the cost of 7.6 × processing time. After of-fline refinement, our CFO strategy achieves comparable re-construction quality. Therefore we adopt CFO optimization for online efficiency and offline refinement improved recon-struction quality. 
+
+## D. Full Quantitative Results 
+
+Tab. S5, S6 and S7 report the per-sequence quantitative re-sults on the real-world, ADT-based and Blender-based sub-sets of FluxScene, respectively. The best, second-best, and third-best are highlighted in different colors in all tables. All values are rounded to two decimal places, while rank-ings are determined using the original unrounded values. On ADT-based subset, Flow4DGS [26] and 4DGS [13] fail to initialize. To account for these failures, we assign PSNR and SSIM values of 0 and an LPIPS value of 1, and for Depth L1, we assume an all-zero predicted depth map. 3Table S6. Quantitative comparison on ADT data. 
+
+Sequence Metric SplaTAM MonoGS DeSplat DeGauss WildGS GaME O-SCD Flow4DGS 4DGS Ours (Online) Ours (Offline) 
+
+meal-131 PSNR ↑ 20.06 19.79 21.22 21.21 22.72 11.97 21.35 22.20 20.10 23.73 26.27 SSIM ↑ 0.79 0.83 0.85 0.87 0.90 0.32 0.87 0.89 0.85 0.84 0.91 LPIPS ↓ 0.25 0.22 0.19 0.20 0.14 0.65 0.19 0.14 0.22 0.20 0.11 Depth L1 ↓ 160.60 47.02 61.83 51.44 10.11 165.56 80.33 10.89 31.48 14.60 5.23 meal-132 PSNR ↑ 24.62 22.33 25.46 23.17 24.51 18.57 23.51 – – 26.33 32.22 SSIM ↑ 0.93 0.92 0.95 0.91 0.94 0.77 0.92 – – 0.90 0.96 LPIPS ↓ 0.10 0.12 0.07 0.14 0.09 0.26 0.13 – – 0.11 0.06 Depth L1 ↓ 27.82 20.07 18.15 35.24 8.58 40.83 85.12 285.16 285.16 2.78 1.85 meal-138 PSNR ↑ 33.04 26.72 31.48 10.47 33.97 25.87 30.40 32.40 33.49 34.56 39.97 SSIM ↑ 0.97 0.93 0.97 0.25 0.98 0.88 0.97 0.97 0.98 0.97 0.99 LPIPS ↓ 0.04 0.09 0.05 0.82 0.03 0.11 0.07 0.05 0.04 0.04 0.02 Depth L1 ↓ 82.86 17.77 22.54 152.61 1.22 30.93 49.70 4.88 2.46 1.51 1.02 golden-skeleton PSNR ↑ 22.40 22.74 24.49 20.94 24.63 15.47 22.44 19.44 23.87 30.59 34.87 SSIM ↑ 0.86 0.92 0.93 0.86 0.94 0.67 0.90 0.83 0.92 0.95 0.98 LPIPS ↓ 0.20 0.12 0.09 0.18 0.10 0.36 0.14 0.21 0.11 0.09 0.06 Depth L1 ↓ 18.40 8.83 15.85 22.94 1.32 45.04 35.91 14.90 4.28 1.13 0.86 meal-ske-131 PSNR ↑ 21.16 20.79 27.26 23.37 28.64 12.85 24.68 21.01 20.67 29.33 33.34 SSIM ↑ 0.86 0.89 0.96 0.93 0.96 0.41 0.94 0.88 0.89 0.93 0.96 LPIPS ↓ 0.20 0.16 0.06 0.11 0.06 0.63 0.10 0.19 0.18 0.10 0.05 Depth L1 ↓ 132.59 47.97 20.93 38.89 2.79 210.50 99.11 27.32 29.10 4.86 2.39 meal-ske-133-1 PSNR ↑ 21.54 18.72 25.07 18.00 25.58 18.95 20.00 25.51 28.21 30.37 35.22 SSIM ↑ 0.83 0.82 0.93 0.79 0.93 0.77 0.85 0.93 0.95 0.94 0.98 LPIPS ↓ 0.24 0.24 0.10 0.28 0.12 0.28 0.22 0.07 0.06 0.08 0.03 Depth L1 ↓ 34.84 38.10 25.90 84.12 5.73 23.73 76.76 2.72 2.58 5.14 1.67 meal-ske-133-2 PSNR ↑ 23.67 22.62 25.79 21.06 24.74 19.56 23.44 23.14 24.59 31.35 37.22 SSIM ↑ 0.92 0.92 0.96 0.87 0.94 0.80 0.93 0.93 0.95 0.96 0.98 LPIPS ↓ 0.14 0.15 0.07 0.21 0.10 0.23 0.13 0.10 0.06 0.06 0.03 Depth L1 ↓ 37.03 34.45 24.95 84.65 15.20 39.76 64.61 5.66 2.56 3.87 1.08 meal-ske-133-3 PSNR ↑ 24.45 24.60 27.14 20.74 27.78 18.61 24.27 30.25 25.95 29.76 32.12 SSIM ↑ 0.94 0.95 0.97 0.86 0.97 0.83 0.94 0.97 0.97 0.95 0.97 LPIPS ↓ 0.10 0.07 0.05 0.25 0.05 0.22 0.11 0.05 0.05 0.06 0.04 Depth L1 ↓ 17.81 10.96 22.85 61.48 1.19 22.73 47.92 1.84 2.64 1.74 1.28 clean-134 PSNR ↑ 19.08 17.18 17.10 23.78 19.50 11.72 17.34 17.32 15.29 22.37 28.42 SSIM ↑ 0.92 0.94 0.95 0.97 0.96 0.56 0.94 0.91 0.92 0.88 0.95 LPIPS ↓ 0.12 0.09 0.08 0.05 0.06 0.43 0.09 0.12 0.12 0.16 0.06 Depth L1 ↓ 96.27 17.03 18.57 11.52 2.43 72.98 31.53 3.69 8.38 3.45 2.07 meal-133 PSNR ↑ 22.77 21.34 24.04 20.90 24.31 14.57 22.22 21.00 23.02 23.35 25.99 SSIM ↑ 0.89 0.89 0.93 0.85 0.92 0.69 0.89 0.88 0.91 0.90 0.94 LPIPS ↓ 0.12 0.11 0.07 0.18 0.08 0.32 0.13 0.12 0.10 0.13 0.07 Depth L1 ↓ 25.79 26.55 24.64 74.74 4.66 35.32 77.01 7.82 9.02 4.61 2.85 decoration-ske-131 PSNR ↑ 15.02 14.68 14.98 13.77 15.00 13.41 14.62 15.11 15.11 15.86 17.33 SSIM ↑ 0.81 0.82 0.83 0.78 0.84 0.74 0.83 0.85 0.83 0.87 0.90 LPIPS ↓ 0.31 0.29 0.27 0.36 0.25 0.27 0.28 0.23 0.27 0.21 0.16 Depth L1 ↓ 42.67 22.80 41.73 30.57 14.56 20.44 35.65 9.31 13.87 4.86 3.40 decoration-ske-132 PSNR ↑ 23.88 19.68 23.77 14.53 30.78 35.95 22.73 32.85 22.63 31.78 38.69 SSIM ↑ 0.93 0.89 0.96 0.57 0.97 0.92 0.93 0.97 0.93 0.96 0.98 LPIPS ↓ 0.13 0.17 0.07 0.61 0.05 0.08 0.11 0.05 0.11 0.07 0.03 Depth L1 ↓ 43.51 23.44 19.86 21.34 1.68 12.43 20.84 2.28 6.98 0.53 0.37 decoration-ske-134 PSNR ↑ 16.79 16.76 20.07 16.90 23.65 10.56 18.33 – – 22.01 24.52 SSIM ↑ 0.77 0.83 0.90 0.87 0.93 0.21 0.89 – – 0.88 0.92 LPIPS ↓ 0.32 0.24 0.15 0.20 0.12 0.71 0.18 – – 0.21 0.15 Depth L1 ↓ 195.69 53.12 40.82 59.00 5.22 210.72 90.02 231.21 231.21 13.06 5.95 meal-sample PSNR ↑ 21.23 22.52 23.95 20.02 25.81 17.15 23.26 20.48 22.78 29.94 32.30 SSIM ↑ 0.91 0.93 0.94 0.84 0.95 0.77 0.92 0.91 0.93 0.94 0.96 LPIPS ↓ 0.12 0.10 0.09 0.19 0.08 0.25 0.12 0.10 0.10 0.08 0.06 Depth L1 ↓ 18.28 6.70 10.60 23.05 1.66 27.23 34.34 2.10 1.89 0.81 0.75 Average PSNR ↑ 22.12 20.75 23.70 19.20 25.12 17.51 22.04 20.05 19.69 27.24 31.32 SSIM ↑ 0.88 0.89 0.93 0.80 0.94 0.67 0.91 0.78 0.79 0.92 0.96 LPIPS ↓ 0.17 0.15 0.10 0.27 0.10 0.34 0.14 0.24 0.24 0.11 0.07 Depth L1 ↓ 66.73 26.77 26.37 53.69 5.45 68.44 59.20 43.56 45.12 4.50 2.20 
+
+4Table S7. Quantitative comparison on Blender data. 
+
+Sequence Metric SplaTAM MonoGS DeSplat DeGauss WildGS GaME O-SCD Flow4DGS 4DGS Ours (Online) Ours (Offline) 
+
+kitchen-box PSNR ↑ 19.46 16.15 17.84 16.27 17.65 13.38 19.37 19.55 19.56 27.31 32.45 SSIM ↑ 0.88 0.83 0.89 0.78 0.90 0.75 0.88 0.91 0.90 0.92 0.97 LPIPS ↓ 0.15 0.22 0.16 0.27 0.15 0.28 0.18 0.10 0.11 0.08 0.03 Depth L1 ↓ 36.45 47.55 58.77 61.39 41.44 91.84 122.48 25.41 25.13 18.44 15.81 kitchen-furniture PSNR ↑ 18.25 14.45 16.52 16.41 21.41 13.80 19.20 20.65 22.74 29.75 34.66 SSIM ↑ 0.84 0.72 0.86 0.74 0.88 0.77 0.83 0.92 0.91 0.93 0.97 LPIPS ↓ 0.21 0.29 0.15 0.29 0.13 0.26 0.20 0.09 0.08 0.06 0.01 Depth L1 ↓ 52.89 65.15 80.77 82.98 39.72 83.52 166.48 22.68 20.71 18.68 16.08 living-box PSNR ↑ 20.14 18.87 18.61 15.58 19.84 17.02 20.86 21.66 21.61 25.00 26.03 SSIM ↑ 0.84 0.88 0.90 0.57 0.92 0.69 0.91 0.86 0.86 0.87 0.92 LPIPS ↓ 0.26 0.16 0.13 0.61 0.12 0.29 0.13 0.14 0.16 0.11 0.05 Depth L1 ↓ 56.31 43.31 97.39 219.86 21.05 93.16 167.84 29.97 30.71 13.76 12.20 living-furniture PSNR ↑ 21.09 21.35 21.25 17.28 21.66 17.45 22.19 22.48 22.40 23.64 26.01 SSIM ↑ 0.83 0.88 0.89 0.60 0.89 0.73 0.89 0.89 0.89 0.88 0.92 LPIPS ↓ 0.27 0.13 0.13 0.59 0.13 0.26 0.14 0.12 0.13 0.14 0.10 Depth L1 ↓ 59.71 40.07 99.42 180.00 28.83 91.11 149.20 26.96 26.56 23.79 17.51 barbershop-box PSNR ↑ 15.19 14.94 14.33 7.02 14.34 14.55 14.84 20.56 22.53 29.86 27.28 SSIM ↑ 0.76 0.79 0.77 0.11 0.78 0.69 0.79 0.88 0.91 0.93 0.95 LPIPS ↓ 0.41 0.38 0.39 0.96 0.40 0.35 0.40 0.15 0.14 0.07 0.05 Depth L1 ↓ 160.80 121.10 139.62 292.74 105.68 110.58 170.59 15.24 10.18 3.73 2.05 barbershop-furniture PSNR ↑ 22.69 23.39 21.39 19.24 19.31 23.32 21.73 25.91 25.15 29.93 28.19 SSIM ↑ 0.88 0.89 0.91 0.65 0.87 0.90 0.89 0.94 0.93 0.95 0.96 LPIPS ↓ 0.18 0.13 0.11 0.42 0.15 0.12 0.15 0.07 0.11 0.05 0.05 Depth L1 ↓ 23.05 29.37 24.26 83.88 23.88 8.13 40.72 8.00 7.63 1.84 1.77 classroom-box PSNR ↑ 19.18 18.64 17.82 10.31 17.86 14.91 18.55 19.98 20.00 21.04 23.68 SSIM ↑ 0.79 0.84 0.86 0.41 0.86 0.60 0.83 0.80 0.82 0.80 0.87 LPIPS ↓ 0.39 0.30 0.30 0.80 0.31 0.45 0.38 0.30 0.34 0.30 0.27 Depth L1 ↓ 133.66 83.97 103.58 194.21 75.31 105.62 141.02 50.93 49.22 49.45 27.37 classroom-furniture PSNR ↑ 23.32 21.58 23.78 21.12 23.34 25.08 23.29 27.14 26.45 29.25 26.04 SSIM ↑ 0.87 0.84 0.89 0.74 0.88 0.91 0.85 0.93 0.93 0.93 0.94 LPIPS ↓ 0.17 0.17 0.13 0.33 0.15 0.09 0.23 0.09 0.11 0.06 0.07 Depth L1 ↓ 22.53 29.50 34.11 69.67 19.76 3.36 61.69 3.48 3.21 1.39 1.11 Average PSNR ↑ 19.92 18.67 18.94 15.40 19.43 17.44 20.00 22.24 22.56 26.97 28.04 SSIM ↑ 0.84 0.83 0.87 0.58 0.87 0.76 0.86 0.89 0.89 0.90 0.94 LPIPS ↓ 0.26 0.22 0.19 0.53 0.19 0.26 0.23 0.13 0.15 0.11 0.08 Depth L1 ↓ 68.17 57.50 79.74 148.09 44.46 73.41 127.50 22.83 21.67 16.39 11.74 
+
+5

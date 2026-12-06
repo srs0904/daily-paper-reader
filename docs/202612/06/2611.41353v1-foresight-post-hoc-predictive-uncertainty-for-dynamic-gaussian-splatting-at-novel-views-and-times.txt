@@ -1,0 +1,995 @@
+Title: Foresight: Post-hoc Predictive Uncertainty for Dynamic Gaussian Splatting at Novel Views and Times
+
+URL Source: https://arxiv.org/pdf/2611.41353v1
+
+Published Time: Tue, 01 Dec 2026 06:25:04 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+# FORESIGHT : Post-hoc Predictive Uncertainty for Dynamic Gaussian Splatting at Novel Views and Times 
+
+## Chamuditha Jayanga Galappaththige 1,2∗ Peter Stehr 3∗ Thomas Gottwald 3 Edgar Heinert 4
+
+## Niko Suenderhauf 1,2 Matthias Rottmann 4 Dimity Miller 1,2
+
+> 1
+
+QUT Centre for Robotics 2ARIAM Hub 3University of Wuppertal 4University of Osnabr¨ uck 
+
+> ∗
+
+Equal contribution 0° 15° 30° 45° 60° 75°                      
+
+> est. PSNR 29.8 dB est. PSNR 29.1 dB est. PSNR 24.2 dB est. PSNR 17.0 dB est. PSNR 14.4 dB est. PSNR 12.7 dB
+> −1 s true PSNR 28.8 dB last seen true PSNR 24.9 dB +0.5 s true PSNR 24.9 dB +1 s true PSNR 22.7 dB +2 s true PSNR 21.9 dB +5 s true PSNR 22.2 dB
+> est. PSNR 27.3 dB est. PSNR 24.0 dB est. PSNR 23.5 dB est. PSNR 23.1 dB est. PSNR 22.5 dB est. PSNR 20.9 dB
+> Render FORESIGHT
+> New viewpoints
+> Render FORESIGHT
+> Future frames
+> high photometric uncertainty low
+
+Figure 1. F ORESIGHT estimates the per-pixel uncertainty of a frozen dynamic Gaussian splatting model’s renders at any viewpoint and time. Top: a virtual viewpoint rotated away from a test camera (N3DV [28], 4DGaussians [44]). Bottom: future frames forecast by EvoGS [3]. Renders are labeled with their true PSNR where ground truth exists, maps with the PSNR that F ORESIGHT estimates without it. Uncertainty grows where rendering degrades: across the view as the viewpoint leaves the rig, and on the moving person as the horizon grows. 
+
+## Abstract 
+
+Dynamic Gaussian splatting renders a captured event from any viewpoint at any instant, enabling free-viewpoint replay and volumetric video. Its render quality varies by several decibels across viewpoints and time, yet at novel viewpoints and times no ground truth is available to assess it, so appli-cations must estimate where, and by how much, a render is wrong before showing it. Post-hoc estimators of the render-ing error exist for static scenes, and dynamic methods use uncertainty during training to improve the reconstruction; neither estimates the error of an already trained dynamic model. We therefore present FORESIGHT , a post-hoc method that estimates the per-pixel variance of the rendering error of an already trained dynamic Gaussian splatting model at any viewpoint and time, even beyond the captured span. Inspired by regression prediction intervals, it multiplies the error observed on the training views by one plus a leverage ,a measure of how poorly those views constrain a novel ren-der, and calibrates the result on one held-out camera. In five settings, from dense and sparse rigs to monocular capture and future frames, each with a different backbone family, 
+
+FORESIGHT localizes the error with 11–35% lower AUSE than the best of three post-hoc methods for static scenes adapted to these backbones, with a better likelihood (NLL). Because the variance is calibrated, its mean over a view estimates the view’s PSNR with a mean absolute error of 0.61–2.03 dB. Project page: github.io/foresight 
+
+1arXiv:2611.41353v1 [cs.CV] 30 Nov 2026 1. Introduction 
+
+3D Gaussian Splatting (3DGS) [20] renders photorealistic novel views in real time, and recent works extend it to dy-namic scenes [8, 26, 30, 42, 44, 46, 49, 50, 54], so that a captured event can be replayed from any viewpoint at any moment, e.g . in free-viewpoint sports replays [46] and volu-metric video [19, 41], or even forecast beyond the end of the capture [3]. With few cameras per instant and surfaces that move and occlude each other, render quality varies by several decibels across viewpoints and time (Fig. 1). Novel view-points and future times were never recorded, so no ground truth reveals where a render fails, and checking every view and frame by eye does not scale. Free-viewpoint video there-fore needs an automatic estimate of where, and by how much, each render is wrong, so that failed views can be avoided. For static scenes, uncertainty estimation relies on stochas-tic training [1, 27, 31, 38], Fisher information of the prim-itives’ parameters [14, 18, 43], or post-hoc estimators of the rendering error [10, 12]. In dynamic Gaussian splatting, uncertainty serves to improve the reconstruction itself: as a training signal [13, 21, 22], or to select training views by ex-tending FisherRF [18] to dynamic scenes [29]. None of these dynamic methods estimate the predictive uncertainty of an already trained model, and most are specific to a particular model architecture. We present F ORESIGHT to answer this need. Given a trained dynamic Gaussian splatting model and its training images, it estimates post hoc the predictive uncertainty of the render at any viewpoint and time, even beyond the captured span, as the per-pixel variance of its rendering error (Fig. 1). Training residuals show where the model fails on the train-ing views, but underestimate the error at new viewpoints and times. As in a regression prediction interval, which widens the farther a new input lies from the training inputs, FORESIGHT therefore multiplies an error level by one plus a leverage (Fig. 2). First, it fits the error level to the training residuals, per primitive over viewing direction and time, and splats it to the pixels like a color. Second, it computes the 
+
+leverage , which measures how poorly the training views, weighted by this error level, constrain each primitive’s ap-pearance at the queried direction and time. The leverage is high for primitives rendered from new directions or times. Third, beyond the captured time span, it adds a time term based on the changes in the backbone’s own renders. Fourth, it caps the estimate at a ceiling , the error of an uninformed guess from the training colors, and moves pixels with little reconstructed geometry toward this ceiling. Finally, four scalars fitted on one held-out camera, used for neither train-ing nor testing, calibrate the variance, so that its mean over a view estimates the PSNR. In summary, our contributions are: • To our knowledge, F ORESIGHT is the first post-hoc esti-mator of the predictive uncertainty of dynamic Gaussian splatting: a per-pixel variance of the rendering error at any viewpoint and time that uses the backbone only through its renders and rasterizer (Sec. 3). • F ORESIGHT derives this variance as in a regression predic-tion interval: an error level fitted to the training residuals, times one plus a leverage that grows away from the train-ing views, and both come from one linear model of the rendered colors (Sec. 3). • An extensive evaluation and analysis on dense and sparse rigs, monocular capture and future frames, with five back-bone families: F ORESIGHT has 11–35% lower AUSE and a better NLL than the best of three post-hoc methods for static scenes adapted to these backbones; calibrated on one held-out camera, it estimates a view’s PSNR with a mean absolute error of 0.61–2.03 dB (Sec. 4). 
+
+## 2. Related Work 
+
+Dynamic Gaussian splatting. 3DGS [20] has been ex-tended to dynamic scenes by deforming canonical primitives with a learned field [44, 49], by native 4D primitives sliced in time [8, 50], by per-primitive temporal functions [30], and by low-dimensional motion bases or scaffolds for monocular video [26, 42]. Recent methods target four portable cam-eras [54] or long sequences [46], or render future frames using graph convolutional networks [53], latent ODEs [40], motion-aware groups of primitives [25] or continuous-time dynamical models [3], so far evaluated on synthetic scenes and handheld captures [3, 25, 40, 53] and on multi-view capture with moderate motion [3]. These methods report floaters and inconsistent motion [8], difficulties with large motion [44], and jitter where viewpoints are very sparse [46]. As such failures depend on the viewpoint and time, free-viewpoint video needs a per-pixel estimate of the rendering error of a trained model at unrecorded viewpoints and times. 
+
+Uncertainty in radiance fields. In Gaussian splatting, as earlier in neural radiance fields (NeRF) [34], uncertainty has mainly been estimated for two quantities, which we relate at the end of this section: the parameters of the representation and the photometric error of its renderings. For the param-eters, training-time methods place a variational or sampled distribution over the scene [1, 27, 31], and post-hoc methods derive it from a Laplace approximation [11], Fisher infor-mation summed per primitive [18], or per-primitive Fisher blocks [14, 43] of a trained model. Their pixel maps show how well the data constrain these parameters, as do maps of how visible each primitive is from the training views [48]. For the photometric error, training-time methods learn a vari-ance per sample [36] or per primitive [39], or evidential out-puts [7], jointly with a static NeRF or 3DGS, so they apply only to the model trained with them. Post hoc, 3DGS-U [10] fits the training residuals per primitive over viewing direction to estimate the error at novel views, and PRIMU [12] esti-mates it from per-primitive error and coverage features with 2−60° −30° 0° 30° 60°           
+
+> error variance (log)
+> error level
+> ×(1 + leverage)
+> ceiling query training views
+> (a) one primitive along an orbit of viewpoints (b) render at +30° error level 1 + leverage estimated variance
+> wrong in training seen from new directions calibrated on a held-out camera
+
+## ×
+
+> capped at the ceiling
+
+Figure 2. FORESIGHT estimates the variance of a render’s error as in a regression prediction interval: the training residuals alone underestimate the error away from the training views, and the leverage widens the estimate there. (a) One primitive as the viewpoint orbits the scene (N3DV, 4DGaussians; log scale): its error level, fitted to the training residuals (green), times one plus its leverage (cyan), low near the training views ( ▲) and growing away from them, up to the ceiling (purple). (b) The same terms per pixel at a viewpoint 30 ◦ outside the rig (no ground truth), each pixel mixing the leverages of its primitives; ◦ marks the primitive of (a). Their product, capped at the ceiling and calibrated on a held-out camera, is the estimate. Error level and estimate share one log color scale; black leverage means no increase. 
+
+a learned regressor. Both target static scenes and evaluate how well their maps correlate with the error. Across these kinds, uncertainty often serves to prune primitives [14] or to choose what to capture next [6, 9, 10, 12, 18, 36, 43, 47, 48]. In dynamic Gaussian splatting, uncertainty likewise serves the reconstruction and mostly concerns the parameters: per-Gaussian coverage weights regularizers [21], a time-varying variance from the curvature of the photometric loss guides motion [13], a Gaussian process models and extrapolates mo-tion, with its variance evaluated by sparsification on monoc-ular scenes [22], and Fisher information selects viewpoints to train on [29]. Others treat sparse views, missing frames, or unsynchronized cameras as uncertain inputs [51], or se-lect viewpoints and times by the error and sensitivity of the rendering [35]. These methods change how the model is trained, so they estimate the uncertainty of the model trained with them, not of an already trained one. The two kinds are complementary: photometric uncer-tainty measures how large the rendering error is where the training views observe it, and parameter uncertainty shows where the data constrain the model poorly, thus, where more views would help. A regression prediction interval [15] re-lates the two: the variance of the error at a new query is the noise variance, which the training residuals measure, times one plus the query’s leverage, which grows the farther the query lies from the training inputs. For a render, these inputs are the directions and times at which the training views saw each primitive, so the leverage must compare them with the query’s. Naively, one could multiply an error regression such as 3DGS-U by one plus a parameter uncertainty such as FisherRF’s; on a sparse rig, this pairing performs like 3DGS-U alone (Tab. 5), as FisherRF sums each primitive’s color information over its spherical-harmonic coefficients and the training views, so its score does not depend on the query’s direction or time. F ORESIGHT instead derives both terms from one linear color model of the frozen backbone, whose leverage is that of a correction of the rendered color over viewing direction and time, evaluated at the query, with the fitted error level as noise. It is this formulation of the leverage, not the pairing of the two kinds, that improves the estimate (Sec. 4.4). 
+
+## 3. Method 
+
+Given a frozen backbone and its training images If at times 
+
+tf ∈ [0 , 1] , F ORESIGHT estimates the expected squared error of the render ˆI at each pixel p for any viewpoint and time, 
+
+σ2(p) ≈ E 13 ∥ ˆI(p) − I(p)∥2, (1) over the unknown true image I; for a zero-mean error, this is its variance. We express the predictive uncertainty of the render by this per-pixel variance; its mean over a view estimates the view’s mean squared error and thus its PSNR. FORESIGHT derives this variance as in a regression pre-diction interval [15], σ2 = eη (1 + h) (Fig. 2): the error level eη is the size of the errors at the training views, and the leverage h widens the interval as the query moves away from them. Sections 3.2 and 3.3 derive both terms from a linear color model, and Sec. 3.4 adds a time term beyond the observed span, a ceiling , and four scalars fitted on a held-out camera (Fig. 3). 
+
+3.1. Dynamic Gaussian splatting 
+
+At each time t, a dynamic backbone is a static 3DGS [20] with primitives moved, deformed or faded by its motion model. A viewpoint is rendered by alpha-compositing them in depth order, 
+
+ˆI(p) = X
+
+> k
+
+wk(p) ck, wk(p) = αk(p) Y
+
+> j<k
+
+ 1 − αj (p),
+
+(2) with αk(p) the opacity of primitive k at pixel p and ck its color seen from the viewpoint; A(p) = P 
+
+> k
+
+wk(p) ≤ 1 is the accumulated opacity. With the geometry frozen, the weights are fixed, and the render is linear in per-primitive appearance values [10]. Besides the backbone’s own color render, F ORESIGHT therefore uses the rasterizer for two op-erations only, both available for any motion model: it splats 
+
+a per-primitive scalar ϕk in place of the color, P 
+
+> k
+
+wk(p) ϕk,which turns each per-primitive term below into a pixel map 3Frozen backbone                         
+
+> dynamic Gaussian splatting
+> training images If
+> 1Error level
+> log error level ηk(ω, t )per primitive, fitted to the squared training residuals
+> § 3.2
+> 2Leverage
+> how well the training views constrain a color correction of each primitive
+> § 3.3
+> 3Time term
+> scene change γkin the backbone’s own renders, gathered per primitive
+> § 3.4
+> 4Ceiling
+> error of an uninformed guess, from the training color statistics ¯c,ν
+> § 3.4 query high h
+> training views
+> render ˆI
+> eaη +d1 +  κh σ2time σ2ceil
+> error level ×(1 + leverage) + time term past the span, capped at the ceiling
+> 5Calibration
+> a, d, κ, λ fitted on a held-out camera
+> § 3.4
+> estimated σ2(p)
+> est. PSNR 20.4 dB (true 20.5 dB)
+> Inputs Fit once per scene Query viewpoint, time Per-pixel maps Calibrate Estimate
+
+Figure 3. Overview of F ORESIGHT . Once per scene, it fits the error level to the training residuals 1 , measures how well the training views constrain a linear color model over direction and time, with this error level as noise 2 , gathers the scene change in the backbone’s own renders 3 , and takes the training color statistics for the ceiling 4 ; at a query viewpoint and time, the per-primitive terms are splatted and the ceiling is computed from the render, giving the estimate (Eq. (8)) with four scalars fitted on a held-out camera 5 .
+
+(Fig. 3), and gathers a pixel map y onto the primitives with the backward pass of that render, P 
+
+> p
+
+wk(p) y(p).
+
+3.2. Error level 
+
+The training residuals are known only at the training views; the error level transfers them, as a variance, to any viewpoint and time. Each primitive carries its own error level, which varies with the viewing direction like a view-dependent color, as in 3DGS-U [10]; we extend it over time. Its logarithm is linear in features ψk of direction and time, and the pixel’s standard deviation is splatted like a color: 
+
+ηk = ψ⊤ 
+
+> k
+
+βk, ψk =  Y(ωk); ˜B(t),η(p) = 2 log 
+
+P 
+
+> k
+
+wk(p) eηk /2 +  1 − A(p)√b
+
+
+
++ g(t).
+
+(3) Here βk are the fitted coefficients, Y are the real spherical harmonics (SH) up to degree L = 3 of the viewing direction 
+
+ωk in the primitive’s own frame where the backbone gives it one, and ˜B = B − 112 1 are 12 clamped cubic B-splines 
+
+B in time, shifted to sum to zero rather than one, so that a primitive’s constant level sits in its SH part. The uncovered part 1 − A(p) of a pixel takes the prior level b (below), while 
+
+g(t), a scene-global offset in the same splines, shifts every pixel. 
+
+Fitting. One pixel’s squared residual 13 ∥ ˆI(p) − I(p)∥2
+
+is a variance estimate with a spread of the order of its mean, so we pool the squared training residuals of cov-ered pixels ( A(p) > 12 ) locally into targets y(p). We fit 
+
+η with the loss of Gamma generalized linear models with log link [33], ℓ(η, y ) = η + y e −η : its expectation is min-imized at eη = E[y] for any distribution of y, and for a single squared residual it is twice the Gaussian negative log-likelihood per color channel, up to a constant, with which we calibrate and evaluate. Unlike the least-squares fit of L1 and D-SSIM error in 3DGS-U, this fits a variance that Sec. 3.3 takes as noise and penalizes its relative misfit, as the targets span more than two orders of magnitude within a scene. 
+
+Prior. The residuals sample a primitive’s error level at only a few directions and times and leave it weakly de-termined at all others. A Gaussian smoothness prior with precision Π therefore pulls each primitive toward a constant prior level b, as the sparse-view prior of 3DGS-U does. We set b to a high percentile of the targets, so an unobserved primitive is assumed to be as bad as the badly reconstructed pixels. It encodes our assumption that a primitive’s error level varies smoothly with viewing direction and over time: over directions, its covariance is a heat kernel on the sphere, which is diagonal in the SH and shrinks higher degrees more strongly [4]; over time, it is a Mat´ ern-3/2 covariance be-tween the spline coefficients [37]. We minimize the mean loss over sampled training pixels plus the prior penalty with small weights, weaker on the constant level, and a ridge on 
+
+g (weights and schedule in the supplement). 
+
+3.3. Leverage 
+
+Training residuals are optimistic where the training views constrain the render poorly, e.g . on surfaces seen from new directions or at rarely observed times. In linear regression, the leverage x⊤(X⊤X)−1x of a new input x is small near many training inputs and grows away from them [15], as the cyan band in Fig. 2a shows for one primitive. We build the same quantity for a pixel by asking how precisely the training images, with the error level of Sec. 3.2 as their noise, could have pinned down a deviation in color at the query. 
+
+Linear color model. We set up this regression on the colors alone: the geometry is taken as given and the render as the fitted value; errors of geometry and motion that the training views reveal enter through the error level. Suppose each color channel of primitive k is off by its own unknown correction ψ⊤ 
+
+> k
+
+θk in the basis of the error level (Eq. (3)), so 4that pixel p is off by x(p)⊤θ = P 
+
+> k
+
+wk(p) ψ⊤ 
+
+> k
+
+θk (Eq. (2)), where θ stacks the θk. We model the residuals of each color channel as: 
+
+r(p) = x(p)⊤θ + ϵ(p), (4) with independent noise ϵ(p) ∼ N  0, e η(p) at the fitted level, which we hold fixed: we infer only the uncertainty of the cor-rection, not the error level again. On θk, we impose the prior 
+
+θk ∼ N (0, b Π−1) built from the precision Π and level b
+
+of Sec. 3.2: the correction is as smooth as the error level and, where unobserved, of the order of b. The correction is never estimated: its closed-form posterior covariance, the same for the three channels, depends on how often, from which directions and at which times each primitive was observed, weighted by the error level, and on the residuals only through this level. 
+
+Fisher blocks. As the full posterior precision (derivation in the supplement) couples all primitives, we keep a block per primitive, as PUP 3D-GS [14] and POp-GS [43] do: 
+
+Σk = ( Hk + Π/b )−1,
+
+Hk = P 
+
+> f=( c,t )
+
+ P  
+
+> p
+
+wk(p; c, t )2 e−η(p;c,t )ψkf ψ⊤ 
+
+> kf
+
+, (5) where the Fisher block Hk counts the training pixels that saw primitive k, each by its squared weight over its error level, at the direction and time ψkf of training images f ,and Π/b comes from the prior. In contrast to PUP 3D-GS and POp-GS, whose blocks are over the primitives’ own pa-rameters at constant noise, ours are over the color correction in the basis ψk of direction and time. Section 4.4 compares this leverage with one built from FisherRF’s per-primitive information on a sparse rig. For a query pixel q, we evaluate the per-primitive variances vk = ψ⊤ 
+
+> k
+
+Σkψk at the query’s direction and time and composite them with the squared weights wk(q)2, as for per-sample variances in [36]: 
+
+v(q) = P 
+
+> k
+
+wk(q)2 vk. (6) Keeping one block per primitive and treating correlated pix-els as independent leave the absolute scale of h open; calibra-tion sets it (Sec. 3.4). Both Hk and v(q) are estimated with the backbone’s own rasterizer, by gathering and splatting randomly signed probes [2, 32] (details in the supplement), and v(q) is smoothed over covered pixels like the targets. 
+
+Predictive variance. As in a prediction interval, the vari-ance of a new residual at a query pixel q adds the posterior variance v(q) of the correction to the noise: 
+
+eη(q) + v(q) = eη(q)(1 + h(q)) , h(q) = v(q) e−η(q). (7) Where the training views observe the primitives well, h(q)
+
+is small and the estimate stays at the error level; where they constrain the correction poorly, h(q) grows, where the error level alone tends to underestimate the error. 
+
+3.4. What the linear color model leaves open 
+
+Beyond the observed time span. The error level and the leverage are learned within the observed span; past it, each primitive keeps its end-of-span error level and leverage, which change with the viewpoint and the backbone’s motion, but not with the horizon δ = t − 1. A forecast frame is wrong mostly where the scene moves, and no ground truth exists there. We therefore estimate the error of the simplest forecast, holding the last frame, from the motion within the span: for each training camera, the squared change between the backbone’s renders at times s and s + l, over all such pairs, at lags l up to a quarter of the span, so that three quar-ters of it still give pairs. We gather this change onto the primitives as γk(l), the weighted mean change of the pixels each covers. We interpolate γk between the lags to δ, extend it linearly beyond them, and splat it with the weights at the end of the span, wk(p; 1) : σ2time (p, δ ) = P 
+
+> k
+
+wk(p; 1) γk(δ),bounded by the ceiling (Sec. 3.4). Like dynamical-system forecasters [3], this assumes that the scene keeps changing as it did within the span, here also in the same places. The linear extension can make the estimate pessimistic at long horizons, which we discuss in Sec. 5. The time term is zero within the span and has no fitted scale. 
+
+Know-nothing ceiling. No estimate should exceed the er-ror of knowing nothing. If the true color were an uninformed draw from the scene’s colors, with mean ¯c and variance 
+
+ν over the training images, the render’s expected squared error would be σ2ceil (p) = 13
+
+ ∥ ˆI(p) − ¯c∥2 + 1⊤ν, which caps the estimate. Where little geometry was reconstructed, 
+
+A(p) < 12 , the leverage sees few primitives and stays small although nothing there was observed; there, the estimate moves toward the ceiling (Eq. (8)). 
+
+Calibration and full estimate. We fit four scalars by the Gaussian negative log-likelihood of the residuals of one held-out camera: first a, d and κ on the uncapped estimate, then λceil :
+
+σ2cap = min 
+
+
+
+ea η +d
+
+| {z } 
+
+> error level
+
+(1 + κ h )
+
+| {z }
+
+> leverage
+
++ σ2time 
+
+| {z } 
+
+> time
+
+, σ 2ceil 
+
+|{z} 
+
+> ceiling
+
+
+
+,σ2 = (1 − λceil (p)) σ2cap + λceil (p) σ2ceil ,
+
+(8) with κ ≥ 0 and λceil (p) = 1A(p)< 12 · ˆλceil , where ˆλceil ∈
+
+[0 , 1] . With a = κ = 1 , d = 0 , no time term and no ceiling (ˆλceil = 0 , no minimum), Eq. (8) reduces to the prediction interval eη (1 + h) of Eq. (7). The held-out camera sets only these scalars; every term they scale is computed without it. 
+
+## 4. Experiments 
+
+Datasets and evaluation settings. We evaluate F ORESIGHT 
+
+on five backbones under five settings; Sec. 4.4 shows which term of F ORESIGHT carries the gain in each. For a dense multi-view rig, we evaluate on N3DV [28] following the 5Table 1. Comparison of photometric uncertainty on dense multi-view and monocular capture. FORESIGHT achieves the best error localization (AUSE), calibration (NLL) and PSNR estimate ( ∆PSNR) in all settings; second best is also highlighted. ∆PSNR is not reported for FisherRF, as its score is parameter uncertainty rather than an estimate of the photometric error. N3DV [28] (dense) VRU [45] (dense, large motion) NVIDIA [52] (monocular) Backbone 4DGaussians [44] ATGS [46] Shape of Motion [42] Method AUSE ↓ NLL ↓ ∆PSNR ↓ AUSE ↓ NLL ↓ ∆PSNR ↓ AUSE ↓ NLL ↓ ∆PSNR ↓
+
+FisherRF [18] 0.581 −2.192 – 0.576 −1.626 – 1.504 4.794 –3DGS-U [10] 0.251 −2.352 1.11 0.316 −1.835 1.23 0.161 −1.065 4.79 PRIMU [12] 0.329 −2.269 0.76 0.338 −1.647 2.26 0.626 1.669 6.76 FORESIGHT (ours) 0.224 −2.414 0.66 0.231 −1.894 1.12 0.112 −1.225 0.61 Render         
+
+> 32.4 dB
+> True error
+> 31.7 dB
+> FORESIGHT (ours)
+> 30.8 dB
+> 3DGS-U
+> 31.1 dB
+> PRIMU FisherRF
+> 29.5 dB 29.4 dB 30.8 dB 31.2 dB
+> 14.4 dB 15.0 dB 20.4 dB 28.8 dB
+> N3DV VRU NVIDIA
+
+Figure 4. Uncertainty estimated by each method and true error of the rendering on dense rigs (N3DV, VRU) and monocular capture (NVIDIA). Each map is on its own log scale (brighter is higher); labels give the true PSNR and each method’s estimate (none for FisherRF). On the dense rigs, F ORESIGHT follows the structure of the error and estimates the PSNR to within 0.7 dB. From a single camera, the baselines estimate the PSNR 6 to 14 dB too high. More views in the supplement. 
+
+protocol of 4DGaussians [44]. For a dense rig with large motion, we evaluate on VRU Basketball [45] following ATGS [46]. For a sparse rig, we follow the four-camera setting of 4C4D [54] on N3DV. For monocular capture, we evaluate on NVIDIA Dynamic Scenes [52] following Shape of Motion [42]. Finally, for future frames beyond the ob-served time span, we use the default of the official EvoGS [3] implementation on N3DV, which observes the first half of each sequence and extrapolates the second. In each setting, the method whose protocol we follow serves as the back-bone, and one camera, used for neither training nor testing, is held out for calibration (Sec. 3.4); for future frames, only its first half is used. 
+
+Baselines. Uncertainty-aware dynamic methods [13, 21, 22] estimate the uncertainty of the model trained with them, not of an already trained one, so we adopt three post-hoc methods for static 3DGS with public code and adapt them to the backbone’s primitives deformed to each frame’s time. 3DGS-U [10] and PRIMU [12] estimate the error of a ren-dering, while FisherRF [18] quantifies the uncertainty of the parameters; details of the adaptations are in the supplement. 
+
+Metrics. Following prior work [10, 12, 22], we measure how well the estimated uncertainty localizes the per-pixel squared error by the area under the sparsification error (AUSE) [17], computed per view and averaged. As F ORESIGHT estimates the variance of the rendering error itself, we also evaluate its magnitude by the Gaussian negative log-likelihood (NLL) of the residuals. For the PSNR estimated from the mean of 
+
+σ2 over a view, \PSNR = −10 log 10 σ2 (Sec. 3), we report its mean absolute error to the true PSNR ( ∆PSNR, in dB). For a fair comparison, all methods are applied to the same frozen backbone, use only its training views, learn from the squared rendering error of these views (except FisherRF, which measures parameter uncertainty), and map their scores to variances by the same log-affine calibration on the held-out camera (further metrics in the supplement). 
+
+4.1. Dense and monocular capture 
+
+Table 1 and Fig. 4 compare F ORESIGHT with the baselines on the dense rigs and on monocular capture. F ORESIGHT is best on all three metrics in all three settings. On the dense rigs, every test camera is surrounded by training cameras, 6Table 2. Sparse rig: N3DV with four training cameras, backbone 4C4D [54]. ρview : Spearman correlation of estimated and true PSNR across a scene’s test views (every camera at every frame); FisherRF ranks them by its acquisition score. F ORESIGHT achieves the best AUSE, NLL and ρview , and second-best ∆PSNR. Method AUSE ↓ NLL ↓ ∆PSNR ↓ ρview ↑
+
+FisherRF [18] 0.491 −1.184 – 0.43 3DGS-U [10] 0.358 −1.237 1.87 0.52 PRIMU [12] 0.407 −1.175 1.67 0.37 FORESIGHT (ours) 0.290 −1.270 1.73 0.69 
+
+Table 3. Comparison of photometric uncertainty on future frames: N3DV, backbone EvoGS [3] trained on the first half of each se-quence and evaluated on the second. FORESIGHT achieves the 
+
+best AUSE, NLL and ∆PSNR; second best is also highlighted. Method AUSE ↓ NLL ↓ ∆PSNR ↓
+
+FisherRF [18] 0.567 −0.696 –3DGS-U [10] 0.360 −1.029 2.48 PRIMU [12] 0.419 −0.784 3.63 FORESIGHT (ours) 0.234 −1.359 2.03 
+
+and the photometric baselines come closest. F ORESIGHT 
+
+still lowers the AUSE of the best baseline by 11% on N3DV and by 27% on VRU, whose players move fast and far, and estimates the PSNR with mean absolute errors of 0.66 dB and 1.12 dB, respectively. On monocular capture, F ORESIGHT lowers the AUSE of the best baseline, 3DGS-U, by 30% and estimates the PSNR to within 0.61 dB, whereas the baselines miss it by 4.8–6.8 dB. The gap arises in the parts of each test view that the single training camera never observed; on the pixels it also sees, 3DGS-U, PRIMU and F ORESIGHT all estimate the PSNR to within 1.1–1.3 dB (supplement). In the unob-served parts, PRIMU and FisherRF remain as confident as on the training views and underestimate the squared error by a factor of two to three even after calibration, whereas 3DGS-U, with its option that makes pixels without geome-try maximally uncertain, overestimates it by a factor of 2.5. FORESIGHT assigns these parts its ceiling (Sec. 3.4), and its leverage lowers AUSE by a further 15% (supplement). 
+
+4.2. Sparse rig and out-of-distribution views 
+
+Sparse rigs make dynamic capture affordable, but leave most novel views far from the training data. We group the test cameras into those close to a training camera, those between the training cameras, and those outside their span (definitions in the supplement). F ORESIGHT achieves the best AUSE and NLL (Tab. 2), with 19% lower AUSE than the best baseline, and remains best on both in each group (supplement). Its PSNR estimate is second to PRIMU’s (1.73 vs . 1.67 dB). 
+
+Ranking novel views. On a sparse rig, some viewpoints ren-−4 0 4−4 04estimated PSNR, rel. (dB)          
+
+> ρcam = 0.75
+> band ±0.43 dB
+> FORESIGHT (ours)
+> −4 04
+> ρcam = 0.52
+> band ±1.10 dB 3DGS-U true PSNR, rel. (dB) close between outside
+
+Figure 5. Estimating the quality of novel views on the sparse rig. Each point is one camera group of one scene: the mean true and estimated PSNR of its test cameras, relative to the scene mean. 
+
+ρcam : Spearman correlation of estimated and true PSNR over a scene’s test cameras, each averaged over its frames; mean over scenes. Band: mean absolute deviation from the diagonal. −1 s +0.5 s +2 s +5 s       
+
+> AUSE 0.272 AUSE 0.333 AUSE 0.606 AUSE 0.617
+> AUSE 0.219 AUSE 0.198 AUSE 0.343 AUSE 0.263
+> Render 3DGS-U FORESIGHT
+
+Figure 6. Future frames (N3DV, EvoGS) at the horizons of Fig. 1, with the uncertainty of 3DGS-U, the best baseline in Tab. 3, and of FORESIGHT . Each row of maps is on one log scale; labels give the view’s AUSE. 
+
+der several decibels worse than others, and without ground truth at a novel viewpoint, one cannot tell which. Across the test views of each scene, the Spearman correlation between estimated and true PSNR is 0.69 for F ORESIGHT , against 0.52 for 3DGS-U and 0.43 for the acquisition score of Fish-erRF. The estimates of F ORESIGHT lie close to the diagonal for all three groups of test cameras (Fig. 5), deviating by 0.43 dB on average, against 1.10 dB for 3DGS-U, which hardly separates close from between views and estimates those outside the span far too low. 
+
+4.3. Future frames and out-of-distribution time 
+
+Dynamic models are increasingly used to forecast upcoming frames [3], where no ground truth exists yet and the error grows with the horizon. On the future half of each sequence, FORESIGHT is best on all three metrics (Tab. 3). Its AUSE on future frames matches that on observed ones (0.234 vs .0.231), whereas that of the best baseline, 3DGS-U, grows from 0.305 to 0.360. Figure 6 shows this on one scene: over 7Table 4. Component analysis of F ORESIGHT on the settings of Tabs. 1 to 3, adding the components in turn; the last row is F ORESIGHT .Gray: identical to the row above by construction, as calibration is monotone and the time term is zero within the observed time span. On future frames, only the time term is ablated. Each component improves NLL wherever it acts, and all but calibration also improve AUSE. Within the observed time span Beyond it N3DV (dense) VRU (dense) N3DV (sparse) NVIDIA (monocular) N3DV (future) Component AUSE ↓ NLL ↓ AUSE ↓ NLL ↓ AUSE ↓ NLL ↓ AUSE ↓ NLL ↓ AUSE ↓ NLL ↓                                                         
+
+> Error level 0.231 −1.468 0.260 −1.218 0.368 17.462 0.178 31.041 + calibration ( a, d )0.231 −2.379 0.260 −1.869 0.368 −1.225 0.178 −0.187 + leverage & ceiling ( κ, λ ceil )0.224 −2.414 0.231 −1.894 0.290 −1.270 0.112 −1.225 0.271 −1.251 + time term (F ORESIGHT )0.224 −2.414 0.231 −1.894 0.290 −1.270 0.112 −1.225 0.234 −1.359 Table 5. Pairing an error level with a leverage on the sparse rig (N3DV, 4C4D), mean over six scenes (lower is better), without the ceiling. FisherRF’s parameter uncertainty leaves either error level unchanged, whereas our leverage ( h) improves both, most with the error level it is derived with, as in F ORESIGHT .no leverage ×(1+ κFisherRF) ×(1+ κ h )Error level AUSE NLL AUSE NLL AUSE NLL 3DGS-U 0.358 −1.237 0.357 −1.238 0.321 −1.258 FORESIGHT 0.368 −1.225 0.368 −1.225 0.292 −1.263
+
+five seconds, the AUSE of 3DGS-U more than doubles, from 0.272 to 0.617, whereas that of F ORESIGHT stays below 0.35, as its time term marks the moving person. 
+
+4.4. Component analysis 
+
+Table 4 adds the components of F ORESIGHT in turn, with the same hyperparameters in every setting. Calibration cor-rects the level and spread of the error level and improves NLL; being monotone, it leaves AUSE unchanged. Leverage and ceiling enter together, as the ceiling bounds the esti-mate and takes over where little geometry was reconstructed (Sec. 3.4). Together they improve AUSE and NLL in every setting within the observed time span, least where every test camera is surrounded by training cameras (AUSE lower by 3% and 11% on the dense rigs) and most where the test views lie far from them (21% on the sparse rig, 37% on monocular capture); on the sparse rig, they lower AUSE by 33% at the viewpoints outside its span, against 18% at those close to the training cameras, in all six scenes. On the dense rigs, the error level alone already has a lower AUSE than the best baseline (0.231 vs . 0.251 on N3DV, 0.260 vs . 0.316 on VRU). Zero within the observed span, the time term lowers AUSE on future frames by 14% and NLL from −1.251 to −1.359 .
+
+Pairing an error regression with parameter uncertainty. 
+
+Table 5 multiplies the error level of 3DGS-U and the error level of F ORESIGHT by one plus a leverage on the sparse rig. A leverage built from FisherRF’s per-primitive information leaves both error levels unchanged (AUSE 0.357 vs . 0.358 for 3DGS-U). Our leverage lowers the AUSE of 3DGS-U to 0.321 and that of the error level of F ORESIGHT to 0.292. Naively pairing an error regression with parameter uncer-tainty thus does not improve the estimate; our formulation of the leverage (Sec. 3.3) does. 
+
+## 5. Limitations 
+
+FORESIGHT needs one camera withheld from training to fit the scales of its terms, and the estimate can be offset for views unlike that camera. The leverage covers the appear-ance of the primitives, not their geometry, whose errors enter only through the error level; a leverage of the geometry and motion parameters from their Fisher information [14, 18] would cover them, but needs each backbone’s motion Ja-cobians. Low accumulated opacity does not always mean missing geometry, hence the fitted weight λceil ; a per-pixel test of whether training rays saw the background there could replace it. Beyond the observed span, the time term assumes, as do dynamical-system forecasters [3], that the scene keeps changing as it did within the span: where motion slows or stops, it overestimates the error, and where motion starts, it underestimates it. The linear extension is also pessimistic at long horizons (supplement); a growth fitted to the measured lags, or one that levels off, could avoid this. We leave these extensions to future work. 
+
+## 6. Conclusion 
+
+We presented F ORESIGHT , a post-hoc estimator of the per-pixel variance of the rendering error of a trained dynamic Gaussian splatting model at any viewpoint and time. As in a regression prediction interval, it multiplies the error level fit-ted to the training residuals by one plus a leverage computed with this level as noise; on a sparse rig, the gain comes from this leverage, and one built from FisherRF’s information leaves the estimate unchanged. Against three post-hoc meth-ods for static scenes adapted to these backbones, it achieves the best AUSE and NLL in five settings, each with a different 8backbone family, and estimates a view’s PSNR with a mean absolute error of 0.61–2.03 dB, so a free-viewpoint system can tell which views will render poorly before showing them. 
+
+## Acknowledgments 
+
+This work was supported by the Australian Research Council Research Hub in Intelligent Robotic Systems for Real-Time Asset Management (IH210100030) (ARIAM). We acknowledge support from the Queensland Uni-versity of Technology (QUT) through its provision of subsidised access to High Performance Computing. C.J., N.S., and D.M. also acknowledge ongoing support from the QUT Centre for Robotics. T.G., P.S., and M.R. acknowledge support by the state of North Rhine-Westphalia and the European Union within the EFRE/JTF project “Just scan it 3D”, grant no. EFRE-20800529. 
+
+## References 
+
+[1] Luca Savant Aira, Diego Valsesia, and Enrico Magli. Model-ing uncertainty for gaussian splatting. IEEE Transactions on Neural Networks and Learning Systems , 36(6):11657–11663, 2025. 2 [2] Noga Alon, Yossi Matias, and Mario Szegedy. The space complexity of approximating the frequency moments. In 
+
+ACM Symposium on Theory of Computing (STOC) , pages 20–29, 1996. 5, 14 [3] Arnold Caleb Asiimwe and Carl Vondrick. 4D Gaussian splatting as a learned dynamical system. arXiv preprint arXiv:2512.19648 , 2025. 1, 2, 5, 6, 7, 8, 17 [4] Viacheslav Borovitskiy, Alexander Terenin, Peter Mostowsky, and Marc Peter Deisenroth. Mat´ ern Gaussian processes on Riemannian manifolds. In Advances in Neural Information Processing Systems (NeurIPS) , 2020. 4, 12 [5] Feng Dai and Yuan Xu. Approximation Theory and Harmonic Analysis on Spheres and Balls . Springer, 2013. 12 [6] Hongbo Duan, Pengting Luo, Chengzhi Zhao, Yuanhao Chi-ang, Fangming Liu, and Xueqian Wang. DynActiveGS: Ac-tive Gaussian Splatting for Dynamic Scene Reconstruction. In Proceedings of the ACM International Conference on Mul-timedia (ACM MM) , 2026. 3 [7] Ruxiao Duan and Alex Wong. Evidential Neural Radiance Fields. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2 [8] Yuanxing Duan, Fangyin Wei, Qiyu Dai, Yuhang He, Wen-zheng Chen, and Baoquan Chen. 4D-Rotor Gaussian Splat-ting: Towards Efficient Novel View Synthesis for Dynamic Scenes. In ACM SIGGRAPH Conference Papers , 2024. 2 [9] Parker Ewen, Hao Chen, Seth Isaacson, Joey Wilson, Kather-ine A. Skinner, and Ram Vasudevan. These Magic Moments: Differentiable Uncertainty Quantification of Radiance Field Models. In IEEE International Conference on Robotics and Automation (ICRA) , 2026. 3 [10] Chamuditha Jayanga Galappaththige, Thomas Gottwald, Pe-ter Stehr, Edgar Heinert, Niko Suenderhauf, Dimity Miller, and Matthias Rottmann. Predictive photometric uncertainty in gaussian splatting for novel view synthesis. In European Conference on Computer Vision (ECCV) , 2026. 2, 3, 4, 6, 7, 15, 17, 18 [11] Lily Goli, Cody Reading, Silvia Sell´ an, Alec Jacobson, and Andrea Tagliasacchi. Bayes’ Rays: Uncertainty quantifica-tion for neural radiance fields. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2024. 2 [12] Thomas Gottwald, Edgar Heinert, Peter Stehr, Chamu-ditha Jayanga Galappaththige, and Matthias Rottmann. PRIMU: Uncertainty estimation for novel views in gaussian splatting from primitive-based representations of error and coverage. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 11871–11880, 2026. 2, 3, 6, 7, 15, 17, 18 [13] Fengzhi Guo, Chih-Chuan Hsu, Sihao Ding, and Cheng Zhang. Uncertainty Matters in Dynamic Gaussian Splatting for Monocular 4D Reconstruction. In International Confer-ence on Learning Representations (ICLR) , 2026. 2, 3, 6 [14] Alex Hanson, Allen Tu, Vasu Singla, Mayuka Jayaward-hana, Matthias Zwicker, and Tom Goldstein. PUP 3D-GS: Principled uncertainty pruning for 3D Gaussian splatting. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2, 3, 5, 8 [15] David C. Hoaglin and Roy E. Welsch. The hat matrix in regression and ANOVA. The American Statistician , 32(1): 17–22, 1978. 3, 4 [16] Michael F. Hutchinson. A stochastic estimator of the trace of the influence matrix for Laplacian smoothing splines. Com-munications in Statistics – Simulation and Computation , 18 (3):1059–1076, 1989. 14 [17] Eddy Ilg, ¨ Ozg¨ un C ¸ ic ¸ek, Silvio Galesso, Aaron Klein, Osama Makansi, Frank Hutter, and Thomas Brox. Uncertainty es-timates and multi-hypotheses networks for optical flow. In 
+
+European Conference on Computer Vision (ECCV) , pages 652–667, 2018. 6 [18] Wen Jiang, Boshu Lei, and Kostas Daniilidis. FisherRF: Active view selection and mapping with radiance fields using Fisher information. In European Conference on Computer Vision (ECCV) , 2024. 2, 3, 6, 7, 8, 15, 17, 18 [19] Yuheng Jiang, Zhehao Shen, Yu Hong, Chengcheng Guo, Yize Wu, Yingliang Zhang, Jingyi Yu, and Lan Xu. Ro-bust dual Gaussian splatting for immersive human-centric volumetric videos. ACM Transactions on Graphics , 43(6): 265:1–265:15, 2024. 2 [20] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D Gaussian splatting for real-time radi-ance field rendering. ACM Transactions on Graphics , 42(4): 139:1–139:14, 2023. 2, 3 [21] Mijeong Kim, Jongwoo Lim, and Bohyung Han. 4D gaus-sian splatting in the wild with uncertainty-aware regulariza-tion. In Advances in Neural Information Processing Systems (NeurIPS) , pages 129209–129226, 2024. 2, 3, 6 [22] Mijeong Kim, Jungtaek Kim, and Bohyung Han. GP-4DGS: Probabilistic 4D Gaussian Splatting from Monocular Video via Variational Gaussian Processes. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2, 3, 6 
+
+9[23] Leslie Kish. Survey Sampling . Wiley, 1965. 14 [24] Volodymyr Kuleshov, Nathan Fenner, and Stefano Ermon. Accurate uncertainties for deep learning using calibrated re-gression. In International Conference on Machine Learning (ICML) , pages 2796–2804, 2018. 15 [25] Junmyeong Lee, Hoseung Choi, and Minsu Cho. Space-time forecasting of dynamic scenes with motion-aware Gaussian grouping. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2 [26] Jiahui Lei, Yijia Weng, Adam W. Harley, Leonidas Guibas, and Kostas Daniilidis. MoSca: Dynamic Gaussian fusion from casual videos via 4D motion scaffolds. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2 [27] Ruiqi Li and Yiu-ming Cheung. Variational multi-scale rep-resentation for estimating uncertainty in 3d gaussian splat-ting. In Advances in Neural Information Processing Systems (NeurIPS) , pages 87934–87958, 2024. 2 [28] Tianye Li, Mira Slavcheva, Michael Zollh¨ ofer, Simon Green, Christoph Lassner, Changil Kim, Tanner Schmidt, Steven Lovegrove, Michael Goesele, Richard Newcombe, and Zhaoyang Lv. Neural 3D video synthesis from multi-view video. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2022. 1, 5, 6 [29] Yiqian Li, Wen Jiang, and Kostas Daniilidis. Next Best View Selections for Semantic and Dynamic 3D Gaussian Splatting. In International Conference on 3D Vision (3DV) , 2026. 2, 3 [30] Zhan Li, Zhang Chen, Zhong Li, and Yi Xu. Spacetime Gaussian Feature Splatting for Real-Time Dynamic View Synthesis. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2024. 2 [31] Linjie Lyu, Ayush Tewari, Marc Habermann, Shunsuke Saito, Michael Zollh¨ ofer, Thomas Leimk¨ uhler, and Christian Theobalt. Manifold sampling for differentiable uncertainty in radiance fields. In SIGGRAPH Asia 2024 Conference Papers ,pages 1–11, 2024. 2 [32] James Martens and Ilya Sutskever. Training deep and re-current networks with Hessian-free optimization. In Neural Networks: Tricks of the Trade , pages 479–535. Springer, 2nd edition, 2012. 5, 14 [33] Peter McCullagh and John A. Nelder. Generalized Linear Models . Chapman and Hall, 2nd edition, 1989. 4 [34] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF: Representing scenes as neural radiance fields for view syn-thesis. In European Conference on Computer Vision (ECCV) ,2020. 2 [35] Takashi Otonari and Toshihiko Yamasaki. FillGS: Filling observation gaps in 4d gaussian splatting via viewpoint-time selection and generative refinement. In European Conference on Computer Vision (ECCV) , 2026. 3 [36] Xuran Pan, Zihang Lai, Shiji Song, and Gao Huang. ActiveN-eRF: Learning where to see with uncertainty estimation. In 
+
+European Conference on Computer Vision (ECCV) , 2022. 2, 3, 5 [37] Carl Edward Rasmussen and Christopher K. I. Williams. 
+
+Gaussian Processes for Machine Learning . MIT Press, 2006. 4, 12 [38] Jianxiong Shen, Adria Ruiz, Antonio Agudo, and Francesc Moreno-Noguer. Stochastic neural radiance fields: Quanti-fying uncertainty in implicit 3D representations. In Interna-tional Conference on 3D Vision (3DV) , 2021. 2 [39] Anh Thuan Tran and Jana Kosecka. VarSplat: Uncertainty-aware 3D Gaussian Splatting for Robust RGB-D SLAM. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2 [40] Daniel Wang, Patrick Rim, Tian Tian, Dong Lao, Alex Wong, and Ganesh Sundaramoorthi. ODE-GS: Latent ODEs for dy-namic scene extrapolation with 3D Gaussian splatting. In In-ternational Conference on Learning Representations (ICLR) ,2026. 2 [41] Penghao Wang, Zhirui Zhang, Liao Wang, Kaixin Yao, Siyuan Xie, Jingyi Yu, Minye Wu, and Lan Xu. V 3: Viewing volumet-ric videos on mobiles via streamable 2D dynamic Gaussians. 
+
+ACM Transactions on Graphics , 43(6):187:1–187:13, 2024. 2[42] Qianqian Wang, Vickie Ye, Hang Gao, Weijia Zeng, Jake Austin, Zhengqi Li, and Angjoo Kanazawa. Shape of Motion: 4D Reconstruction From a Single Video. In IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , 2025. 2, 6[43] Joey Wilson, Marcelino Almeida, Sachit Mahajan, Martin Labrie, Maani Ghaffari, Omid Ghasemalizadeh, Min Sun, Cheng-Hao Kuo, and Arnab Sen. POp-GS: Next Best View in 3D-Gaussian Splatting with P-Optimality. In IEEE/CVF Con-ference on Computer Vision and Pattern Recognition (CVPR) ,pages 3646–3655, 2025. 2, 3, 5 [44] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang. 4D Gaussian splatting for real-time dynamic scene rendering. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 20310–20320, 2024. 1, 2, 6 [45] Jiahao Wu, Rui Peng, Zhiyan Wang, Lu Xiao, Luyang Tang, Jinbo Yan, Kaiqiang Xiong, and Ronggang Wang. Swift4D: Adaptive divide-and-conquer Gaussian splatting for compact and efficient reconstruction of dynamic scene. In Interna-tional Conference on Learning Representations (ICLR) , 2025. 6[46] Jiahao Wu, Jie Liang, Die Hu, Jiayu Yang, Kaiqiang Xiong, Xiang Li, Xiaoyun Zheng, Chao Wang, and Ronggang Wang. ATGS: Anchored temporal Gaussian splatting for long volu-metric video representation. ACM Transactions on Graphics ,45(4):110:1–110:13, 2026. 2, 6 [47] Yuhan Xie, Yixi Cai, Yinqiang Zhang, Lei Yang, and Jia Pan. GauSS-MI: Gaussian Splatting Shannon Mutual Information for Active 3D Reconstruction. In Robotics: Science and Systems (RSS) , 2025. 3 [48] Shangjie Xue, Jesse Dill, Dhruv Ahuja, Frank Dellaert, Pana-giotis Tsiotras, and Danfei Xu. Uncertainty-driven 3D Gaus-sian Splatting Active Mapping via Anisotropic Visibility Field. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5014–5026, 2026. 2, 3 [49] Ziyi Yang, Xinyu Gao, Wen Zhou, Shaohui Jiao, Yuqing Zhang, and Xiaogang Jin. Deformable 3D Gaussians for High-Fidelity Monocular Dynamic Scene Reconstruction. 
+
+10 In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2024. 2 [50] Zeyu Yang, Hongye Yang, Zijie Pan, and Li Zhang. Real-time Photorealistic Dynamic Scene Representation and Rendering with 4D Gaussian Splatting. In International Conference on Learning Representations (ICLR) , 2024. 2 [51] Do˘ ga Yılmaz, Jialin Zhu, Deshan Gong, and He Wang. Graph-ical X splatting (GraphiXS): A graphical model for 4D Gaus-sian splatting under uncertainty. In ACM SIGGRAPH Confer-ence Papers , 2026. 3 [52] Jae Shin Yoon, Kihwan Kim, Orazio Gallo, Hyun Soo Park, and Jan Kautz. Novel view synthesis of dynamic scenes with globally coherent depths from a monocular camera. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2020. 6 [53] Boming Zhao, Yuan Li, Ziyu Sun, Lin Zeng, Yujun Shen, Rui Ma, Yinda Zhang, Hujun Bao, and Zhaopeng Cui. Gaus-sianPrediction: Dynamic 3D Gaussian prediction for motion extrapolation and free view synthesis. In ACM SIGGRAPH 2024 Conference Papers , 2024. 2 [54] Junsheng Zhou, Zhifan Yang, Liang Han, Wenyuan Zhang, Kanle Shi, Shenkun Xu, and Yu-Shen Liu. 4C4D: 4 camera 4d gaussian splatting. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2, 6, 7 
+
+11 Supplementary Material 
+
+In this supplement, we provide methodological details, de-scribe the baselines, and report additional experiments. Sec-tion A expands on the method. Specifically, Sec. A.1 details the error-level model and its hyperparameters, while Sec. A.2 derives the posterior covariance of the color correction, in-troduces the per-primitive block approximation, bounds its overestimation, and explains its estimation using random signs. Section A.3 then describes the time term, ceiling estimation, and calibration procedure. Section B describes the three baselines and their imple-mentation, followed by additional results in Sec. C. These include further metrics (Sec. C.1), separate analyses of lever-age and ceiling effects (Sec. C.2), monocular reconstruction on pixels also visible to the training camera (Sec. C.3), more views (Sec. C.4), and the sparse rig per group of test cameras, with views close to the rig and outside its span (Sec. C.5). We further distinguish moving and static pixels in dense cap-tures (Sec. C.6), examine how rendering changes grow with temporal lag and a 75/25 split of the sequences (Sec. C.7), detail experiments swapping components with the baselines (Sec. C.8), and report runtime and memory (Sec. C.9). 
+
+## A. Method details 
+
+A.1. Error level 
+
+Basis. The log error level of primitive k at camera c and time t is ηk(c, t ) = Y(ωk)⊤βω 
+
+> k
+
++ B(t)⊤P βtk, with Y
+
+the (L+1) 2 real SH up to degree L and B the M clamped cubic B-splines on [0 , 1] . As the B-splines sum to one, part of the base level could be captured in βtk. The projection 
+
+P = I − 11 ⊤/M removes it, so a primitive’s base level is concentrated in βω
+
+> k, 0
+
+; this gives the shifted splines ˜B =
+
+PB = B − 1/M of Sec. 3.2. 
+
+Splatting. We splat the standard deviations of the prim-itives, s(p) = P 
+
+> k
+
+wk(p) eηk /2 +  1 − A(p)√b, and set 
+
+η(p) = 2 log s(p) + g(t), where g(t) = B(t)⊤βg is the scene-global, time-dependent offset. A blended pixel thus takes its standard deviation from its primitives in proportion to their weights, while compositing ηk itself would give the lower weighted geometric mean of their variances. Table S1 compares the two blends: blending the standard deviations gives the better AUSE and NLL in all settings. The differ-ences are small on N3DV and NVIDIA (at most 0.008 in AUSE and 0.007 in NLL) and large on VRU, where blending the logarithms raises AUSE from 0.231 to 0.368. 
+
+Targets. We pool the squared residuals y0(p) = 
+
+> 13
+
+∥ ˆI(p) − I(p)∥2 over covered pixels ( A(p) > 12 ) with a Gaussian kernel of standard deviation 2.5 pixels in an 11 ×11 
+
+window, renormalized over the covered pixels. We fit only covered pixels, and calibration and evaluation use unpooled residuals. We set b to the 95th percentile of the targets. Be-tween their 1st and 99th percentiles, the targets of one scene                                           
+
+> Table S1. Blending the standard deviations (SD) eηk/2of the primitives into the error level of a pixel, as in F ORESIGHT (Eq. (3)), against blending their logarithms ηk. Spearman correlation ρof the estimate with the squared error over pixels. The better value is in bold. SD (F ORESIGHT )Logarithms Setting ρ↑AUSE ↓NLL ↓ρ↑AUSE ↓NLL ↓
+> N3DV (dense) 0.324 0.224 −2.414 0.314 0.227 −2.408 VRU (dense) 0.463 0.231 −1.894 0.325 0.368 −1.731 N3DV (sparse) 0.322 0.290 −1.270 0.317 0.298 −1.264 NVIDIA (monocular) 0.514 0.112 −1.225 0.509 0.114 −1.218
+
+span 2.1 to 3.7 orders of magnitude, over 22 scenes of N3DV (dense and sparse rigs, future frames), VRU and NVIDIA. 
+
+Prior. The coefficients βk = ( βω 
+
+> k
+
+; βtk) have precision 
+
+Π = blockdiag  diag( ζ−1 
+
+> l
+
+), P⊤K−1P around the con-stant field b. For directions, the heat kernel on the sphere with bandwidth ϱω has the SH as eigenfunctions (Funk– Hecke [5, Thm. 1.2.9]), so this block is diagonal with vari-ance ζl = e−l(l+1) ϱω for degree l [4]. For time, K is the Mat´ ern-3/2 covariance between the spline coefficients, eval-uated at the Greville abscissae of the splines, with length scale ϱt [37]. Π is singular only along the constant temporal direction; we invert it on its complement. 
+
+Objective. We minimize: 
+
+L = 1
+
+|P| 
+
+X
+
+> p∈P
+
+ℓ η(p), y (p) + τg ∥βg ∥2
+
++ X
+
+> k
+
+(βk − βb)⊤Πτ (βk − βb),
+
+(S1) over sampled training pixels P, with prior mean βb, whose only nonzero entry is the degree-0 SH coefficient, set so that eηk = b at every direction and time, and Πτ =blockdiag  diag( τ0ζ−10 , τ ω ζ−11 , . . . , τ ω ζ−1 
+
+> L
+
+), τ tP⊤K−1P.The weights are small, so the prior decides only where data is scarce. The minimization is stochastic with one rasterization per image and step. We use L = 3 , M = 12 ,
+
+ϱω = 0.1, ϱt = 0.15 (in units of the observed span), 
+
+τ0 = 3 · 10 −10 , τω = τt = 10 −8 and τg = 10 −3, and 2000 Adam steps with a cosine learning rate from 0.3 to 0.03, each on 65,536 target pixels from four training images. We compute the targets on one random frame out of every four for each training camera, and on every frame for monocular captures. Apart from this, all values are shared across backbones and settings. 
+
+A.2. Leverage 
+
+The color correction from Eq. (4) reads 
+
+r(p) = x(p)⊤θ + ϵ(p) = X
+
+> k
+
+wk(p)ψ⊤ 
+
+> k
+
+θk + ϵ(p), (S2) 12 with ϵ(p) ∼ N  0, e η(p). Here and below, p runs over the pixels of all training images f = ( c, t ), and for a pixel of image f we abbreviate wk(p) = wk(p; c, t ), η(p) = 
+
+η(p; c, t ) and ψk = ψkf , the features of primitive k at the direction and time of that image. Since the model applies to each color channel independently, with identical weights, features, noise and prior, the three posteriors have the same covariance, and we consider a single channel. We assume the prior θk ∼ N (0, b Π−1) on the per-primitive parameters of the color correction θ. Π is singular along the constant temporal direction, along which ψk has no component, so neither the correction nor the training residuals depend on this component of θk. We therefore restrict each θk to the complement of this direction, on which Π is positive definite, and take all inverses below on this complement. The posterior covariance of θ is 
+
+Σ =  X⊤WX + IN ⊗ Π/b −1, (S3) where X has one row x(p)⊤ per training pixel, W =diag  e−η(p) is diagonal over the same pixels, IN is the identity matrix with N the number of primitives, and ⊗ is the Kronecker product. We now derive Σ. The probability of the residuals r of all training pixels under θ, assuming independence of pixels, is: 
+
+p(r|θ) = Y
+
+> p
+
+1
+
+√2πe η(p) exp 
+
+
+
+− (r(p) − x(p)⊤θ)2
+
+2eη(p)
+
+
+
+, (S4) which gives the negative log-likelihood 
+
+− log p(r|θ) = 12 (r − Xθ)⊤W(r − Xθ) + C, (S5) where C is a constant independent of θ. The prior on θ is, up to a normalization that does not depend on θ,
+
+p(θ) ∝ Y
+
+> k
+
+exp 
+
+
+
+− 12 θ⊤
+
+> k
+
+Π
+
+b θk
+
+
+
+, (S6) with negative logarithm 
+
+− log p(θ) = 12
+
+X
+
+> k
+
+θ⊤
+
+> k
+
+Π
+
+b θk + C
+
+= 12 θ⊤
+
+
+
+IN ⊗ Π
+
+b
+
+
+
+θ + C. 
+
+(S7) By Bayes’ rule, the posterior p(θ|r) is proportional to 
+
+p(r|θ) · p(θ), since p(r) does not depend on θ. With 
+
+A := X⊤WX + IN ⊗ Π/b , this gives: 
+
+− log p(θ|r) = − log p(r|θ) − log p(θ) + C
+
+= 12 θ⊤A θ − θ⊤X⊤Wr + C. (S8) This is quadratic in θ, so the posterior is Gaussian. To read off its covariance, we complete the square with μ := 
+
+A−1X⊤Wr , which yields 
+
+− log p(θ|r) = 12 (θ − μ)⊤A(θ − μ) + C. (S9) Thus θ|r ∼ N (μ, A−1), i.e . the posterior is Gaussian with covariance Σ = A−1.
+
+Block structure. The variance of the correction at a query pixel q is x(q)⊤Σ x (q), which needs the inverse of A.
+
+A consists of N × N blocks Akj of size D × D, one per pair of primitives, with D = ( L + 1) 2 + M − 1 coefficients per primitive on the complement of the constant temporal direction. To compute them, we write X⊤WX as a sum over the rows of X:
+
+X⊤WX = X
+
+> p
+
+e−η(p) x(p) x(p)⊤. (S10) For a pixel p of image f , x(p) stacks the vectors wk(p) ψkf 
+
+of all primitives, so the block of x(p) x(p)⊤ for primitives k
+
+and j is wk(p) wj (p) ψkf ψ⊤ 
+
+> jf
+
+. Collecting the pixels p ∈ f
+
+of each image gives the block of X⊤WX ,
+
+ X⊤WX  
+
+> kj
+
+= X
+
+> f
+
+Skjf ψkf ψ⊤ 
+
+> jf
+
+,Skjf = X
+
+> p∈f
+
+wk(p) wj (p) e−η(p).
+
+(S11) The prior term IN ⊗ Π/b adds Π/b to each diagonal block and nothing to the others, so Akj is the block of Eq. (S11) for 
+
+k̸ = j, and that block plus Π/b for k = j. An off-diagonal block is nonzero as soon as two primitives share one training pixel, so A couples all primitives along every viewing ray, and its DN × DN inverse cannot be computed for a full scene. 
+
+Block approximation. We therefore keep only the di-agonal blocks. For k = j, Eq. (S11) and the prior term give 
+
+Akk = Hk + Π/b, 
+
+Hk = X
+
+> f
+
+X 
+
+> p∈f
+
+wk(p)2 e−η(p)
+
+ψkf ψ⊤ 
+
+> kf
+
+, (S12) with Hk the Fisher block of Sec. 3.3. We replace A
+
+by its block diagonal ˜A = blockdiag( A11 , . . . , AN N ),whose inverse is blockdiag( Σ1, . . . , ΣN ) with Σk = ( Hk +
+
+Π/b )−1. As x(q) stacks the vectors wk(q) ψk, with ψk at the direction and time of the query, the query variance be-comes 
+
+x(q)⊤ ˜A−1x(q) = X
+
+> k
+
+wk(q)2 ψ⊤ 
+
+> k
+
+Σkψk = v(q), (S13) which is Eq. (6). 13 Error of the block approximation. The blocks drop the posterior correlations between primitives that share a training pixel, which observes only the blend of their colors, not each color on its own. The variance of a blend seen in training is thereby overestimated, by a bounded factor; that of a blend never seen can be underestimated without bound. Let m
+
+be the largest number of primitives with nonzero weight at one training pixel. For any coefficient vector θ and training pixel p, x(p)⊤θ = P 
+
+> k
+
+wk(p) ψ⊤ 
+
+> k
+
+θk has at most m nonzero terms, so by the Cauchy–Schwarz inequality 
+
+ x(p)⊤θ2 ≤ m X
+
+> k
+
+ wk(p) ψ⊤ 
+
+> k
+
+θk
+
+2. (S14) Multiplying by e−η(p) and summing over p gives, with Eq. (S10), θ⊤X⊤WX θ ≤ m P 
+
+> k
+
+θ⊤ 
+
+> k
+
+Hkθk. The prior term is the same in A and ˜A, and m ≥ 1, so θ⊤A θ ≤
+
+m θ⊤ ˜A θ for every θ, i.e . A ⪯ m ˜A. Inversion reverses this order between positive definite matrices, so ˜A−1 ⪯ m A−1,and for every query pixel 
+
+v(q) ≤ m x(q)⊤A−1x(q). (S15) The blocks thus overestimate the variance of the full model by at most the factor m. This bound is tight. Consider one coefficient per primitive and a query that blends m primitives with the same weights as n training pixels at the error level 
+
+eη . These pixels determine only the blend, not the individual coefficients, so as n grows the full variance decays as eη /n ,whereas the block variance decays as m e η /n , and their ratio tends to m. No such bound holds in the other direction. At a query that separates primitives always seen together, 
+
+e.g . after an occlusion change, the full variance remains on the order of the prior level, because the training pixels never distinguished these primitives. The blocks, in contrast, credit every such pixel to each primitive separately and therefore underestimate the variance. A second approximation is shared with the full model: treating the correlated pixels of a camera, across neighbors and frames, as independent (Eq. (S4)) overcounts the ev-idence and shrinks h where the data dominate. The cali-brated scale κ absorbs the typical size of both effects: since 
+
+κ(Hk + Π/b )−1 =  Hk/κ + Π/(κb )−1, n correlated pix-els count as n/κ where the data dominate, as with the design effect of clustered samples [23]. 
+
+Estimation with random signs. The inner sum of Hk,
+
+Skf = Skkf = P 
+
+> p
+
+wk(p; c, t )2e−η(p;c,t ) for training image 
+
+f = ( c, t ), and v(q) = P 
+
+> k
+
+wk(q)2 vk are sums of squared weights, but the rasterizer does not expose wk or w2
+
+> k
+
+. Ran-dom signs solve both: for independent signs ξi ∈ {± 1} and any coefficients ai,
+
+E(P 
+
+> i
+
+aiξi)2 = P 
+
+> i
+
+a2 
+
+> i
+
+, (S16) as the cross terms vanish in expectation. For Skf , the signs go on the pixels. We assign every primitive a scalar and render these scalars from f . Backpropagating a Rademacher image ξ(p), scaled by e−η(p;c,t )/2, through this render gives the gradient with respect to the scalar of primitive k,
+
+uk = P 
+
+> p
+
+wk(p; c, t ) e−η(p;c,t )/2 ξ(p), (S17) with Eξ [u2
+
+> k
+
+] = Skf by Eq. (S16), the randomized Gauss– Newton diagonal estimator [32]; independent probes per color channel and the sum over training images reduce its noise. For v(q), the signs go on the primitives: we splat 
+
+√vk zk with zk ∈ {± 1} and square the image, which equals 
+
+v(q) in expectation [2, 16]. We average several such renders to ¯v, pool it like the targets of the error level, and set h(q) = ¯v(q) e−η(q). We use three probes for Skf , one per color channel, on every training image, and 24 for v.
+
+A.3. Time term, ceiling and calibration 
+
+Time term. We measure γk(l) at five lags, l ∈{ 132 , 116 , 18 , 316 , 14 } of the observed span. For each lag and each training camera c, we render all pairs of times (s, s + l)
+
+within [0 , 1] , with s on a grid of step 132 , and take the squared change ∆2
+
+> csl
+
+(p) of the render between the two times, aver-aged over the color channels. We gather this change onto the primitives with the weights at s:
+
+γk(l) = 
+
+P
+
+> c,s
+
+P 
+
+> p
+
+wk(p; c, s ) ∆ 2
+
+> csl
+
+(p) + ¯∆2
+
+> l
+
+P
+
+> c,s
+
+P 
+
+> p
+
+wk(p; c, s ) + 1 . (S18) The added terms act as one more pixel at the mean change 
+
+¯∆2 
+
+> l
+
+of all pairs, which pulls barely seen primitives toward this mean. For a horizon δ ≤ 14 , we interpolate γk linearly between the neighboring lags, 
+
+γk(δ) = γk(l−) + γk(l+) − γk(l−)
+
+l+ − l−
+
+(δ − l−), (S19) with l− the largest lag not exceeding δ and l+ the smallest lag above it; below the first lag, l− = 0 and γk(0) = 0 .Beyond the observed lags ( δ > 14 ), we assume linear growth with the horizon, γk(δ) = 4 δ γ k( 14 ), capped by the error ceiling. As the measured change grows less than linearly, this extension overestimates the change at long horizons (Sec. C.7). 
+
+Ceiling. The per-channel mean ¯c and variance ν of the scene’s colors are estimated from a subset of the training images, which we choose in two steps. First, we divide the frames of each training camera into consecutive groups of 30 and draw one frame at random from each group, which spreads the samples evenly over time. Second, we list these frames camera by camera and keep every fifth of the list. 
+
+Calibration. We fit the four scalars in two steps on the residuals of the held-out camera, with the three color channels of a pixel sharing one variance. First, we fit a, d
+
+and κ with L-BFGS, minimizing the Gaussian negative log-likelihood of the uncapped estimate eaη +d(1 + κh ) on up to 14 Table S2. Ranking and calibration on the settings of Tabs. 1 to 3: Spearman correlation ρ of the estimated variance with the squared error, and expected calibration error (ECE) of the Gaussian intervals [24]. F ORESIGHT has the best ρ in all settings and the best ECE in all but future frames; second best is also highlighted. N3DV (dense) VRU (dense) NVIDIA (monocular) N3DV (sparse) N3DV (future) Method ρ ↑ ECE ↓ ρ ↑ ECE ↓ ρ ↑ ECE ↓ ρ ↑ ECE ↓ ρ ↑ ECE ↓                                         
+
+> FisherRF [18] 0.106 0.057 0.142 0.052 0.102 0.082 0.133 0.055 0.075 0.082 3DGS-U [10] 0.316 0.055 0.387 0.048 0.414 0.066 0.304 0.065 0.394 0.043
+> PRIMU [12] 0.221 0.059 0.374 0.044 0.307 0.081 0.264 0.065 0.279 0.069 FORESIGHT (ours) 0.324 0.027 0.463 0.038 0.514 0.050 0.322 0.049 0.403 0.051
+
+20,000 random pixels per frame, from every second frame of the held-out camera. These frames lie within the span, where the time term is zero. Second, we choose ˆλceil on a grid of step 0.05 over [0 , 1] , minimizing the same likelihood for the full estimate (Eq. (8)) on the same pixels. We fit ˆλceil 
+
+because low opacity does not translate to missing geometry on every backbone. 
+
+## B. Baselines 
+
+Shared protocol. For a fair comparison, all baselines run on the same frozen backbone as F ORESIGHT , with its primitives deformed to the time of each image, and use only its training images. 3DGS-U and PRIMU learn from the squared ren-dering error of these images, as F ORESIGHT does; FisherRF has no error target, as it measures parameter uncertainty. The logarithm η of each baseline’s per-pixel map gives the variance eaη +d and the PSNR estimate as for F ORESIGHT ,with a and d fitted on the same pixels of the same held-out camera (Sec. A.3). 
+
+3DGS-U. 3DGS-U [10] fits one additional SH channel per primitive, rendered like a color, by least squares to a per-pixel error score of the training images. We run its released code with two changes, for a fair comparison. To give it the same error target as F ORESIGHT , the channel is fitted to the square root of our targets y (Sec. 3.2) instead of its 
+
+L1 and D-SSIM score. To give it the same image budget as F ORESIGHT , it runs for 8,000 iterations of one image each instead of 3,000. The released channel depends on the viewing direction but not on time. Conditioning it on time, as the backbone conditions color, slightly improves its AUSE on the dense rig of N3DV (0.246 vs . 0.251) and worsens it on the sparse rig (0.379 vs . 0.358, in all six scenes), with NLL within 0.01; on Shape of Motion, whose colors are constant in time, the conditioned channel is the released one. We therefore keep the release. The rendered value u enters the calibration as η = log( u + 1 /255) .
+
+PRIMU. We follow the release of PRIMU [12], with two changes to its gradient-boosted regressor, for a fair compari-son. To give it the same training information as F ORESIGHT 
+
+and the other baselines, we fit the regressor on training im-ages; the held-out camera then only sets the shared calibra-tion, as for every method. To give it the same error target as F ORESIGHT , the regressor fits the per-pixel squared error instead of the L1 error. Its prediction ˆy enters the calibration as η = log max(ˆ y, 10 −6).
+
+FisherRF. We follow the release of FisherRF [18], with its Fisher information taken over the color parameters of each backbone: SH coefficients, the color logits of Shape of Motion and ATGS, or the 4D coefficients of 4C4D. To give it the same training information as F ORESIGHT and the other baselines, we sum the information over the training images; the held-out camera only sets the shared calibration, as for every method. 
+
+## C. Additional results 
+
+C.1. Further metrics 
+
+Table S2 reports two further metrics for the settings of Tabs. 1 to 3: the Spearman correlation ρ of the estimated variance with the squared error, and the expected calibration error (ECE) of the Gaussian intervals [24]. F ORESIGHT has the highest ρ in all five settings and the lowest ECE in four. On future frames, the ECE of 3DGS-U is slightly lower (0.043 
+
+vs . 0.051): the intervals of F ORESIGHT cover more than their nominal level there, as the linear extension of the time term is pessimistic (Sec. 5). 
+
+C.2. Leverage and ceiling 
+
+Table 4 adds the leverage and the ceiling in one step, as the ceiling bounds the estimate where the leverage grows without limit. Table S3 takes them apart on the same runs. 
+
+C.3. Monocular capture on covisible pixels 
+
+Table S4 repeats the monocular results of Tab. 1 on the pixels the training camera also sees. There, 3DGS-U, PRIMU and FORESIGHT estimate the PSNR to within 1.1 to 1.3 dB; the gap on the full frame comes from the pixels the training camera never observed. On these pixels, F ORESIGHT keeps the best AUSE, NLL, ρ and ECE. 15 29.1 dB 
+
+Render 
+
+> AUSE 0.147 · NLL −2.38
+> 29.9 dB
+
+FORESIGHT (ours) 
+
+> AUSE 0.232 · NLL −2.22
+> 29.9 dB
+
+3DGS-U 
+
+> AUSE 0.263 · NLL −2.11
+> 29.9 dB
+
+PRIMU 
+
+> AUSE 0.973 · NLL −1.92
+
+FisherRF 
+
+> 28.5 dB
+> AUSE 0.140 · NLL −2.29
+> 28.9 dB
+> AUSE 0.213 · NLL −2.15
+> 28.6 dB
+> AUSE 0.239 · NLL −2.05
+> 28.1 dB
+> AUSE 0.821 · NLL −1.87
+> 30.3 dB
+> AUSE 0.160 · NLL −2.43
+> 29.6 dB
+> AUSE 0.305 · NLL −2.27
+> 31.0 dB
+> AUSE 0.196 · NLL −2.28
+> 31.3 dB
+> AUSE 0.649 · NLL −2.02
+> 30.0 dB
+> AUSE 0.162 · NLL −2.40
+> 29.6 dB
+> AUSE 0.294 · NLL −2.24
+> 31.0 dB
+> AUSE 0.196 · NLL −2.23
+> 31.2 dB
+> AUSE 0.727 · NLL −1.95
+> 23.2 dB
+> AUSE 0.229 · NLL −1.52
+> 23.2 dB
+> AUSE 0.480 · NLL −1.32
+> 22.7 dB
+> AUSE 0.385 · NLL −1.35
+> 22.6 dB
+> AUSE 0.500 · NLL −1.33
+> 16.3 dB
+> AUSE 0.047 · NLL −1.27
+> 15.6 dB
+> AUSE 0.067 · NLL −1.16
+> 11.5 dB
+> AUSE 0.295 · NLL −0.32
+> 20.5 dB
+> AUSE 2.022 · NLL 6.55
+> N3DV N3DV VRU VRU NVIDIA NVIDIA
+
+Figure S1. Additional visualizations on N3DV, VRU and NVIDIA. Labels give the true PSNR (on the render) and each method’s estimate (none for FisherRF); below each map are the view’s AUSE and NLL (lower is better). Table S3. Tab. 4 with the leverage and the ceiling taken apart. “+ leverage” omits the ceiling; “+ ceiling, no leverage” caps the calibrated error level ( κ = 0 ) at the ceiling, with its own fitted ˆλceil . On the rigs, the leverage carries the gain and the ceiling alone changes almost nothing. On monocular capture, the ceiling alone gives most of the gain, and the leverage, which needs the ceiling (without it, NLL diverges on pixels without reconstructed geometry), lowers AUSE by a further 15%. Gray: identical to the row above by construction, as calibration is monotone. N3DV (dense) VRU (dense) N3DV (sparse) NVIDIA (monocular) Component AUSE ↓ NLL ↓ AUSE ↓ NLL ↓ AUSE ↓ NLL ↓ AUSE ↓ NLL ↓
+
+Error level 0.231 −1.468 0.260 −1.218 0.368 17.462 0.178 31.041 + calibration ( a, d ) 0.231 −2.379 0.260 −1.869 0.368 −1.225 0.178 −0.187 + leverage ( κ) 0.224 −2.414 0.231 −1.888 0.292 −1.263 0.636 > 10 6
+
++ ceiling ( ˆλceil ), no leverage 0.231 −2.379 0.260 −1.871 0.368 −1.226 0.131 −1.178 + leverage & ceiling (F ORESIGHT ) 0.224 −2.414 0.231 −1.894 0.290 −1.270 0.112 −1.225 
+
+C.4. More views 
+
+Figure S1 shows two more test views in each setting of Fig. 4. 
+
+C.5. Sparse rig: camera groups and views outside the span 
+
+4C4D trains on cam01, cam10, cam13 and cam20, and we calibrate on cam18. We group the other held-out cameras 16 Table S4. Monocular capture (NVIDIA) on the full frame and on the pixels the training camera also sees; ρ and ECE as in Tab. S2. Best and second best are highlighted; ∆PSNR is not reported for FisherRF (Tab. 1). Full frame (Tab. 1) Covisible pixels Method AUSE ↓ NLL ↓ ∆PSNR ↓ ρ ↑ ECE ↓ AUSE ↓ NLL ↓ ∆PSNR ↓ ρ ↑ ECE ↓
+
+FisherRF [18] 1.504 4.794 – 0.102 0.082 0.641 −1.283 – 0.117 0.073 3DGS-U [10] 0.161 −1.065 4.79 0.414 0.066 0.459 −1.329 1.13 0.252 0.070 PRIMU [12] 0.626 1.669 6.76 0.307 0.081 0.470 −1.313 1.30 0.338 0.071 FORESIGHT (ours) 0.112 −1.225 0.61 0.514 0.050 0.326 −1.431 1.18 0.388 0.059 close     
+
+> Render
+> AUSE 0.362 · NLL −1.02
+> 3DGS-U
+> AUSE 0.343 · NLL −0.99
+> PRIMU
+> AUSE 0.179 · NLL −1.28
+> FORESIGHT
+> between
+> AUSE 0.353 · NLL −0.96 AUSE 0.356 · NLL −0.92 AUSE 0.245 · NLL −1.09
+> outside the span
+> AUSE 0.445 · NLL −0.62 AUSE 0.498 · NLL −0.68 AUSE 0.302 · NLL −0.72
+
+Figure S2. Sparse rig (N3DV, 4C4D): a close camera, one be-tween the training cameras and one outside their span (Sec. C.5) at the same frame, with the uncertainty of 3DGS-U, PRIMU and FORESIGHT . Below each map are the view’s AUSE and NLL (lower is better). 
+
+present in all six scenes by their poses in the first frame, in the units of the released camera poses of 4C4D. A camera is 
+
+close if its center lies less than 0.6 from the nearest training camera (cam02, cam09, cam14 and cam19), and outside the span of the training cameras if it lies more than 0.1 outside the convex hull of their centers in the plane of the rig (cam11 and cam12); all others lie between them (cam00, cam05, cam06, cam07, cam08 and cam16). FORESIGHT has the best AUSE and NLL in each group (Tab. S5). Its ρ is second to that of 3DGS-U on the close cameras (0.300 vs . 0.305), and its ECE second to that of FisherRF on the cameras between (0.060 vs . 0.059). Figure S2 shows a close camera, one between and one outside the span of one scene at the same frame, with the uncertainty of 3DGS-U, PRIMU and F ORESIGHT .
+
+C.6. Moving and static pixels on the dense rigs 
+
+We split the pixels of each test view by the temporal standard deviation of the ground-truth luminance at that pixel over the test camera’s video: above 0.05, the pixel counts as moving. This marks 6% of the pixels as moving on N3DV and 34% on VRU. F ORESIGHT has the best AUSE and NLL on the moving and on the static pixels of both datasets (Tab. S6). On the moving pixels, it lowers the AUSE of the best baseline by 18% on N3DV (0.162 vs . 0.198 for 3DGS-U) and by 27% on VRU (0.213 vs . 0.290 for PRIMU). 
+
+C.7. Future frames: the time term 
+
+Backbone. Of the dynamic Gaussian splatting methods that forecast future frames, EvoGS [3] is, to our knowledge, the only one evaluated on multi-view capture such as N3DV; the others are evaluated on synthetic scenes and handheld cap-tures (Sec. 2). Its forecasts are less accurate than its renders within the observed span (PSNR of cam00 22.2 vs . 25.3 dB, mean over the six scenes), so future frames test the uncer-tainty under larger rendering errors. As a post-hoc method, FORESIGHT applies unchanged to stronger forecasting back-bones as they appear. 
+
+Growth with the lag. Over the measured lags, from  
+
+> 132
+
+to 14 of the span, an eightfold range, the mean change 
+
+¯∆2 
+
+> l
+
+grows by a factor of 1.7 to 5.0 on N3DV (EvoGS and 4DGaussians), less than the eightfold growth of the linear ex-tension. Extended linearly beyond 14 , the time term therefore overestimates the change at long horizons. On the future half of each sequence, about three quarters of the frames lie beyond this lag, and with the 75/25 split of EvoGS [3], about a quarter. 
+
+The 75/25 split. Table 3 uses the default of the official EvoGS implementation, which observes the first half of each sequence. Table S7 repeats it with the 75/25 split of the EvoGS paper: EvoGS observes frames 0 to 225, with static anchors at frames 0, 75, 150 and 225, and cam00 is scored on frames 226 to 299; all methods are calibrated on the held-out camera within the observed span, as before. F ORESIGHT 
+
+has the best AUSE, NLL and ∆PSNR, as on the half split. 
+
+C.8. Swapping parts with the baselines 
+
+In Tab. 5, the error level η is that of F ORESIGHT or the channel of 3DGS-U, and each is paired with no leverage, with ours, or with a leverage of the same form built from FisherRF’s per-primitive color information: vk = ( Hk/¯s2 +1/b )−1, with Hk FisherRF’s Fisher information of the color of primitive k, its constant noise ¯s2 set to the mean of our 17 Table S5. Sparse rig (Tab. 2) per group of test cameras (Sec. C.5); ρ and ECE as in Tab. S2. Best and second best are highlighted. Close Between Outside Method AUSE ↓ NLL ↓ ρ ↑ ECE ↓ AUSE ↓ NLL ↓ ρ ↑ ECE ↓ AUSE ↓ NLL ↓ ρ ↑ ECE ↓
+
+FisherRF [18] 0.550 −1.294 0.103 0.078 0.458 −1.202 0.155 0.059 0.472 −0.910 0.127 0.031 3DGS-U [10] 0.404 −1.380 0.305 0.079 0.332 −1.249 0.328 0.061 0.344 −0.915 0.231 0.079 PRIMU [12] 0.473 −1.289 0.239 0.087 0.374 −1.184 0.292 0.067 0.372 −0.919 0.230 0.037 FORESIGHT (ours) 0.325 −1.407 0.300 0.053 0.267 −1.273 0.346 0.060 0.286 −0.984 0.292 0.029 
+
+Table S6. Dense rigs (Tab. 1) on moving and static pixels: a pixel moves if the temporal standard deviation of the ground-truth luminance at it, over the test camera’s video, exceeds 0.05. Best 
+
+and second best are highlighted per dataset. Moving pixels Static pixels Method AUSE ↓ NLL ↓ AUSE ↓ NLL ↓
+
+N3DV 
+
+FisherRF [18] 0.697 −1.567 0.594 −2.229 3DGS-U [10] 0.198 −2.006 0.269 −2.373 PRIMU [12] 0.361 −1.687 0.330 −2.305 FORESIGHT (ours) 0.162 −2.063 0.242 −2.436 
+
+VRU 
+
+FisherRF [18] 0.512 −1.691 0.610 −1.589 3DGS-U [10] 0.317 −1.880 0.309 −1.820 PRIMU [12] 0.290 −1.799 0.349 −1.569 FORESIGHT (ours) 0.213 −2.001 0.233 −1.855 
+
+Table S7. Future frames as in Tab. 3, with EvoGS trained on the first three quarters of each sequence and evaluated on the last quarter. 
+
+Best and second best are highlighted. Method AUSE ↓ NLL ↓ ∆PSNR ↓
+
+FisherRF [18] 0.538 −0.798 –3DGS-U [10] 0.313 −1.170 2.36 PRIMU [12] 0.356 −0.871 3.31 FORESIGHT (ours) 0.207 −1.472 1.52 
+
+targets, and our prior level b. As ours, vk is composited with squared weights and smoothed, and h = v e −η uses the cell’s own error level; our leverage keeps our error level as its noise in both rows. Every cell is calibrated as F ORESIGHT (a, d
+
+and κ; a and d without a leverage) and is not capped at the ceiling: the cell of 3DGS-U without a leverage reproduces its row of Tab. 2, and that of F ORESIGHT with our leverage differs from it only by the ceiling (AUSE 0.292 vs . 0.290). 
+
+C.9. Runtime and memory 
+
+Table S8 reports the runtime and the peak GPU memory of every method on one N3DV scene. After the 20 minutes 
+
+Table S8. Runtime and peak GPU memory on one N3DV scene (cook spinach: 5,700 training images, 300 test frames; backbone 4DGaussians) on one RTX 4090. Fit: one-off time per scene on the trained backbone, calibration included. Per frame: scoring one test frame. GPU: peak device memory, including the CUDA context. Fit (min) Per frame (s) GPU (GB) Backbone, training 20.0 – 7.6 FisherRF [18] 13.0 0.02 2.7 3DGS-U [10] 4.6 0.03 1.5 PRIMU [12] 7.0 0.60 2.4 FORESIGHT (ours) 6.2 0.06 3.6 
+
+of training of the backbone, F ORESIGHT takes 6.2 minutes per scene, mostly to fit the error level and to accumulate the Fisher blocks of the leverage, and 0.06 s per test frame. Its peak GPU memory, 3.6 GB, is less than half that of training the backbone. 18

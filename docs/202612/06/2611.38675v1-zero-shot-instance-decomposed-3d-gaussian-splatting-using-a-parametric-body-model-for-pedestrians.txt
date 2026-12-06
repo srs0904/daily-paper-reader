@@ -1,0 +1,2835 @@
+Zero-shot Instance-decomposed 3D Gaussian Splatting
+using a Parametric Body Model for Pedestrians
+Mahan Rafidashti1,2
+Maryam Fatemi1
+Lars Hammarstrand2
+1Zenseact
+2Chalmers University of Technology
+{firstname.lastname}@{zenseact.com, chalmers.se}
+(a) Ground-truth image and lidar
+(b) Instance-decomposed 3D Gaussians,
+trajectories, and body models
+(c) Re-posed bodies
+(d) Rendered image
+Figure 1. Given camera images and lidar point clouds (a), we reconstruct the scene as instance-decomposed 3D Gaussians with pedestrian
+body models (b), re-pose the pedestrians (c), and render the edited scene (d).
+Abstract
+The ability to realistically simulate pedestrians in diverse
+driving scenarios is key to evaluating the reliability of
+autonomous driving systems at scale.
+While recent ad-
+vances in 3D Gaussian Splatting (3DGS) have enabled
+high-fidelity reconstruction of driving scenes, accurately
+representing pedestrians remains challenging.
+Existing
+annotation-free reconstruction methods lack explicit, pos-
+able pedestrian representations, and methods that do model
+pedestrians using parametric bodies rely on precise an-
+notated 3D trajectories. Building on IDSplat, we present
+IDSplat2, a zero-shot 3DGS framework for reconstructing
+instance-decomposed dynamic driving scenes with tempo-
+rally consistent, posable pedestrian representations. For
+each detected pedestrian, we leverage SAM 3D Body to ex-
+tract per-frame initial body poses and initialize its Gaus-
+sians in the body model frame, ensuring they move nat-
+urally with body articulation.
+Through scene optimiza-
+tion, our framework jointly refines pedestrian body shapes,
+dynamic poses, and overall scene appearance. With this
+representation, we can repose pedestrians independently
+of their global trajectories and generate realistic counter-
+factual scenarios. In addition, we propose a lightweight,
+learnable pose interpolant to recover smooth and natural
+pedestrian poses at unobserved timestamps. Experiments
+on several automotive datasets show better reconstruction
+and novel view synthesis, particularly for pedestrians, than
+annotation-free baselines and even some methods using
+ground-truth 3D boxes. Code will be released.
+1. Introduction
+Recent advances in 3D Gaussian Splatting (3DGS) have en-
+abled the reconstruction and modification of driving scenes
+from collected sensor data [5, 12, 22, 27, 32, 51], enabling
+the testing of autonomous driving (AD) systems in realistic
+simulated scenarios [59]. To account for moving road users,
+scenes are represented using time-varying primitives [4, 32]
+or by having a global representation for the static environ-
+ment and separate (local) representations for individual dy-
+namic objects [22, 27, 53, 58, 60]. The latter lets objects
+move independently of the background, enabling trajectory
+modifications and the simulation of new traffic scenarios
+where road users can react to the AD system.
+Critically, the choice of object representation affects how
+we can manipulate the scene as well as how well we can re-
+construct it, especially under sparse viewpoints and without
+annotated 3D bounding boxes. For example, UnIRe [27]
+groups observations of moving objects into instances and
+learns how the Gaussians within each instance deform over
+time. This allows different parts of an object to move inde-
+pendently, but the flexibility comes at the cost of difficulty
+learning the true motion when only a few training views
+are available. IDSplat [22] instead represents each dynamic
+object using a shared set of Gaussians and learns a joint
+rigid transformation at each time step. Clearly, this provides
+a stronger geometric and appearance regularization on the
+learned representation, which suits rigid objects such as ve-
+hicles and helps learn them from sparse views. However, it
+fails for pedestrians where, e.g., arms and legs move relative
+to the torso. As a result, for moving pedestrians, only the
+upper body is reconstructed well, while the arms and legs
+1
+arXiv:2611.38675v1  [cs.CV]  28 Nov 2026
+
+
+get blurry or are simply not reconstructed at all.
+An animatable representation [8, 24, 31, 50] can instead
+model the pedestrian’s full movement and, thus, enable the
+model to represent and reconstruct both the global and local
+movement of the pedestrian. OmniRe [5] demonstrates this
+by representing pedestrians with the parametric Skinned
+Multi-Person Linear Model (SMPL) [24] and binding the
+Gaussians to the body model so they follow its pose. It
+uses ground-truth 3D tracklets to obtain pedestrian trajecto-
+ries and to associate per-frame SMPL estimates from 4D-
+Humans [10] with each pedestrian. Although this allows
+pedestrians to be reconstructed with changing body poses,
+the method depends on annotated object tracks, which lim-
+its its applicability to unannotated driving logs and its scal-
+ability to other datasets.
+In this work, we present IDSplat2, which extends the
+zero-shot reconstruction method IDSplat [22] to handle
+pedestrians with changing body poses.
+We use the pre-
+trained SAM 3D Body model [55], which predicts a
+body pose, parametrized by the Momentum Human Rig
+(MHR) [8] model, from each pedestrian detection. How-
+ever, zero-shot segmentation and tracking can produce in-
+accurate masks and inconsistent associations, which hin-
+ders reliable pedestrian modeling and reconstruction. Fur-
+thermore, body shapes and poses predicted independently
+from individual images can vary across frames, even for the
+same person. We address these challenges by refining our
+tracked instance masks, learning a consistent body shape for
+each pedestrian, and jointly refining its pose and appearance
+during scene optimization; see Fig. 1. Furthermore, to bet-
+ter reconstruct pedestrians at held-out frames, we propose
+a pose interpolation model that combines interpolation of
+joint rotations with a learned correction network. The net-
+work refines the interpolated poses to more faithfully cap-
+ture pedestrian movements, particularly at lower training
+frame rates. In experiments on two urban driving datasets
+with moving pedestrians, the Waymo Open Dataset [41]
+and PandaSet [49], IDSplat2 achieves the best novel view
+synthesis performance of all compared methods, including
+some that use annotations, with the largest gains on pedes-
+trians.
+Finally, since one use case of these reconstructions is
+testing AD systems in simulation, beyond image quality
+metrics, we evaluate the real-to-sim gap for pedestrians, i.e.,
+the difference in how perception models trained on real data
+respond to reconstructed and real images. Pretrained de-
+tection and body pose estimation models show a smaller
+gap for our method than for rigid or freely deforming in-
+stance representations. The learned pose interpolation fur-
+ther reduces this gap when training frames are sparse. These
+results indicate that modeling pedestrian body motion im-
+proves the realism of reconstructed pedestrians according
+to downstream perception models.
+In summary, our contributions are as follows.
+• A robust zero-shot method that learns a consistent posable
+body model for each pedestrian in driving scenes from
+noisy per-frame pose estimates and tracks, without anno-
+tated 3D bounding boxes.
+• A pose interpolation model with a learned correction net-
+work that generates plausible body motion at held-out
+frames, in particular when training views are sparse.
+• State-of-the-art novel view synthesis among annotation-
+free methods on Waymo and PandaSet, and a smaller real-
+to-sim gap for pedestrians in downstream pedestrian de-
+tection and pose estimation.
+2. Related Works
+Dynamic driving scene reconstruction: Neural radiance
+fields (NeRFs) [28] and 3DGS [15] have made photoreal-
+istic reconstruction of driving environments from recorded
+images [3, 5, 12, 22, 43, 45, 60] possible. To handle moving
+objects, many methods reconstruct the static background
+separately and use ground-truth 3D bounding boxes to de-
+termine the pose of each dynamic actor over time [12, 25,
+53, 58, 60]. Methods that avoid annotated boxes instead
+identify dynamic regions directly from data to learn their
+movement over time [4, 32, 48, 51, 54], but these meth-
+ods distinguish moving regions in the scene without explic-
+itly tracking individual objects. Instance-decomposed ap-
+proaches, however, provide separate instances for dynamic
+actors [22, 27, 40, 46]. These instances can be moved us-
+ing a single rigid transformation, as in IDSplat [22], or rep-
+resented with time-dependent deformation. For example,
+UnIRe [27] decomposes the scene into instances using lidar
+and learns their motion relative to a canonical representation
+from estimated scene flow. These approaches reconstruct
+moving actors without annotated boxes, but they do not rep-
+resent pedestrian motion with a parametric body model that
+allows editing individual joints.
+Human body models and mesh recovery: Parametric
+body models describe human shape and pose using a
+skeleton and a surface mesh [8, 24, 31, 50], and pre-
+trained estimators recover their parameters from single im-
+ages [10, 55]. The mesh is posed with linear blend skinning
+(LBS) [17, 26], or related skinning methods [14], which de-
+form each vertex according to a weighted combination of
+the joint transformations.
+Pedestrian modeling:
+Gaussian avatar methods attach
+Gaussians to parametric body models, placing them on or
+near the mesh surface and moving them with the body
+pose [13, 16, 29, 33, 36]. Similarly, OmniRe [5] represents
+pedestrians in driving scenes with SMPL [24] and binds
+Gaussians to the body mesh so that they follow its pose.
+IDSplat2 follows a similar approach, but instead of requir-
+ing ground-truth pedestrian tracklets, we estimate pedes-
+trian trajectories with zero-shot instance decomposition and
+2
+
+
+use SAM 3D Body [55] to estimate MHR parameters, since
+it can be conditioned on the 2D instance masks from this
+decomposition, which ties each body estimate to a single
+pedestrian. Unlike SMPL, MHR parametrizes the skele-
+ton separately from the surface shape, so each pedestrian
+keeps a single set of bone lengths across frames. We re-
+fine these bone lengths together with the body poses and
+pedestrian appearance to learn a single re-poseable repre-
+sentation. Animating a body requires interpolating between
+observed poses. Learned in-betweening methods [11, 30]
+and generative motion models [6, 34, 44] can predict in-
+termediate poses from the surrounding observed ones, but
+are trained on clean, densely sampled motion capture data,
+and most are defined on the SMPL skeleton. In driving
+logs, poses are instead single-image estimates at the sen-
+sor frame rate. We therefore learn to interpolate poses from
+single-image body estimates. Combined with the instance
+decomposition of IDSplat [22], the body model allows us
+to reconstruct and animate individual pedestrians within a
+complete driving scene, without annotations.
+3. Method
+Our goal is to reconstruct dynamic driving scenes from
+images and lidar point clouds, with independently mov-
+ing objects and temporally consistent, posable pedestrian
+representations, without 3D annotations. We begin by re-
+viewing the relevant background on 3DGS, IDSplat [22],
+and parametric human body modeling (Sec. 3.1).
+We
+then describe how we obtain and refine tracked instance
+masks (Sec. 3.2), followed by pedestrian body estimation
+(Sec. 3.3) and Gaussian initialization (Sec. 3.4). Finally, we
+explain how pedestrian Gaussians are transformed accord-
+ing to body poses and global trajectories, how body param-
+eters are refined, and how poses are interpolated at held-out
+frames (Sec. 3.5). Figure 2 provides an overview of the
+method.
+3.1. Preliminaries
+Scene representation: The scene is represented by translu-
+cent 3D Gaussians [15], each parameterized by a mean
+µ ∈R3, covariance Σ ∈R3×3, and opacity o ∈[0, 1],
+to describe its position, shape, and visibility.
+Following
+SplatAD [12] and IDSplat [22], we represent Gaussian ap-
+pearance using feature vectors for base color and view-
+dependent effects, together with lidar properties. Images
+and lidar data are rendered following these methods.
+IDSplat:
+IDSplat [22] decomposes driving scenes into
+a static background and independently moving object in-
+stances. Given tracked 2D masks from Grounded-SAM-
+2 [35], it associates lidar points with each object and es-
+timates initial trajectories from DINOv3 [38] feature cor-
+respondences. Each instance, including pedestrians, is as-
+sumed to be rigid. The trajectories are refined by iterative
+coordinated turn smoothing and further optimized through
+rendering losses. IDSplat2 follows this approach but mod-
+els pedestrians as posable bodies, adding the following
+to the pipeline (Fig. 2).
+The masks are obtained with
+SAM 3 [2] and refined (Sec. 3.2) to improve instance track-
+ing errors. Pedestrians are initialized from estimated MHR
+bodies (Secs. 3.3 and 3.4). During optimization, the skele-
+ton and per-frame poses of each pedestrian are refined with
+the rendering losses, and poses at held-out frames are pre-
+dicted by a learned interpolation (Sec. 3.5).
+MHR and SAM 3D Body: MHR [8] describes the human
+body using a skeleton with nj = 127 joints and a surface
+mesh of nv = 18, 439 vertices at the highest level of de-
+tail. The model has npose = 136 pose parameters θ con-
+trolling joint rotations, and nskel = 68 skeleton parame-
+ters σ defining bone lengths and other skeletal proportions.
+Given θ and σ, MHR computes a transformation Tj for
+each joint j, describing its position and orientation relative
+to the model’s coordinate system, which we call the body
+frame or the body coordinate system here. LBS [26] de-
+forms the surface mesh using the joint transformations Tj
+and fixed weights wij describing the influence of joint j on
+vertex i. SAM 3D Body [55] predicts the MHR parameters
+and the body translation relative to the camera from a single
+image, using a person mask as a prompt.
+3.2. Instance mask pre-processing and tracking
+We use SAM 3 [2] to detect and track 2D instance masks
+in each camera, prompted with text categories covering ve-
+hicles, cyclists, and pedestrians.
+Before associating the
+masklets with lidar points, we refine them to improve track
+consistency and resolve duplicate detections. A masklet is
+split into separate instances when the object reappears with
+an inconsistent bounding box after at least four frames. Du-
+plicate masklets are merged by overlap, keeping the most
+confident class label. Split segments of an object that no
+other masklet covers are attached to an adjacent instance
+when most of their pixels border its masklet in shared
+frames, so that associated objects such as backpacks are ren-
+dered as part of the pedestrian. We then estimate the trajec-
+tory of each object, its pose Pt at each time t, from the re-
+fined masks and lidar points, following IDSplat. IDSplat as-
+signs stationary pedestrians to the static background. How-
+ever, a pedestrian who stays in place can still move their
+limbs. We therefore keep stationary pedestrians as separate
+actors when a valid body estimate is available.
+3.3. Pedestrian body estimation
+We apply SAM 3D Body to each person in the training im-
+ages, prompted with the refined SAM 3 masklets, so each
+predicted body is associated with an instance and its lidar
+points. We align the mesh with the lidar points by a transla-
+tion estimated with ICP [1]. Since SAM 3D Body estimates
+each frame independently, body shape and bone lengths
+3
+
+
+Images and lidar
+Initial
+decomposition
+Pedestrian
+initialization
+Rigid object
+initialization
+Initial parameters
+Scene
+optimization
+Refined parameters
+Rendered
+images
+Rendered
+lidar
+Instance
+decom-
+position
+Motion
+trajectories
+Posable
+pedestrians
+Mask preprocessing
+Raw masks
+Processed masks
+Pedestrian initialization
+3D body pose est.
+Lidar alignment
+Seeded Gaussians
+Pedestrian optimization
+LBS + pose correction Δθ
+Camera and lidar rendering
+Losses
+gradients update Gaussians, trajectories and Δθ
+❄
+❄
+Figure 2. Overview of IDSplat2. Dark green marks our additions, light green the components inherited from IDSplat [22], and split boxes
+both. After mask preprocessing, instances and their trajectories are estimated from the tracked masks and lidar. For each pedestrian,
+SAM 3D Body estimates an MHR body from the training images, which is aligned with the lidar and used to initialize Gaussians. During
+scene optimization, the Gaussians move with the body through LBS, and per-frame pose corrections are refined with rendering losses.
+vary across the frames of a pedestrian. We therefore initial-
+ize one set of skeleton parameters σ0 per pedestrian as their
+median over the track. These are refined during scene op-
+timization, while the remaining pose parameters, the global
+rotation and joint angles, are optimized per frame.
+3.4. Pedestrian Gaussian representation
+Canonical frame: The canonical frame c is the frame with
+the most lidar points on the pedestrian or, if it has no valid
+body estimate, the first frame with one. SAM 3D Body
+outputs each body in a body frame with its origin near the
+pelvis and the axes of the observing camera.
+From the
+canonical instance pose Pc, the camera pose and the pre-
+dicted body translation at c, we compute a fixed transform
+M from the instance’s local frame to the body frame. The
+pedestrian Gaussians are parameterized in the instance’s lo-
+cal frame. To apply a pose, they are mapped to the body
+frame with M, deformed by LBS, and mapped back, and
+the trajectory then places the local frame in the scene.
+Gaussian initialization: For each pedestrian, we initialize
+9220 Gaussians (every second vertex of the MHR mesh) in
+the canonical frame. Their positions are transformed into
+the local frame using M−1. Each Gaussian keeps the index
+i of its source vertex, which determines its skinning weights
+wij. The estimated body mesh does not explicitly capture
+loose clothing, hair, or carried objects, and may not align
+perfectly with the pedestrian surface. To represent geom-
+etry beyond the parametric body model, we also initialize
+Gaussians from the pedestrian’s lidar points. We use only
+points from the canonical frame, since accumulating lidar
+points across frames could introduce inconsistent geometry
+due to changes in body pose. Each lidar Gaussian inherits
+the skinning weights of its nearest body Gaussian to follow
+the motion of the corresponding body part.
+3.5. Pedestrian motion
+Pedestrian motion consists of the global movement of the
+instance throughout the scene and changes in the body pose.
+Body deformation: Each pedestrian Gaussian is moved in
+three steps. Its local mean µ is first mapped to the canonical
+frame, xc = Mµ. Then, LBS moves this point from the
+canonical pose to the pose at time t,
+xt =
+ X
+j
+wij Tj
+t (Tj
+c)−1
+xc,
+(1)
+where i is the source vertex of the Gaussian and Tj
+t(Tj
+c)−1
+is the motion of joint j since the canonical frame. Finally,
+the posed point is mapped back to the instance’s local frame
+and placed in the scene, µt = ˜Pt M−1xt, where ˜Pt is the
+instance pose at time t, obtained from its trajectory Pt.
+Body refinement: Since SAM 3D Body estimates each
+frame independently, the initial body estimates may be in-
+consistent across frames and misaligned with the images
+and lidar points. We therefore refine the body parameters
+jointly with the Gaussians to obtain a consistent body rep-
+resentation for each pedestrian. Specifically, we optimize
+a shared offset to the skeleton parameters for each pedes-
+trian and per-frame offsets ∆θ to the pose parameters. All
+offsets are initialized to zero and optimized using the ren-
+dering losses. SAM 3D Body does not predict the 68 skele-
+ton parameters directly. It predicts 28 coefficients z, which
+are mapped to the skeleton parameters as σ = ¯σ + Bz,
+where the mean ¯σ ∈R68 and the matrix B ∈R68×28
+4
+
+
+are fixed parts of the model. We refine the skeleton in the
+same space: we optimize an offset ∆z to the coefficients,
+which changes the skeleton parameters by B∆z and gives
+σ = σ0 + B∆z, where σ0 is the per-pedestrian initial-
+ization from Sec. 3.3. The joint transformations Tj
+c at the
+canonical frame in Eq. (1) are computed once from the ini-
+tial body, so the deltas Tj
+t(Tj
+c)−1 include skeleton changes
+and the Gaussians follow the refined joints.
+Pose interpolation: For novel-view synthesis where we
+have held-out frames without body parameters, we esti-
+mate pedestrian poses using a learned interpolation method.
+We compute an initial pose from the two observations sur-
+rounding the target time t.
+Joint angles are interpolated
+linearly along the shortest angular path, and global rota-
+tions are interpolated using spherical linear interpolation
+(SLERP) [37]. MHR computes the joint transformations
+from these pose parameters and the pedestrian’s skeleton,
+which ensures that bone lengths remain consistent. How-
+ever, the resulting pose may not accurately reproduce realis-
+tic movements. Thus, a learned correction network adjusts
+the interpolated joint angles to better represent pedestrian
+movements between observations.
+The correction network is a multilayer perceptron (MLP)
+trained on SAM 3D Body predictions of pedestrians in driv-
+ing scenes that are excluded from the evaluation scenes. For
+each pedestrian, we withhold individual frames and train the
+network to recover them from the surrounding predictions.
+Given the four nearest observations, two before and two af-
+ter the target time t, the MLP predicts adjustments to the in-
+terpolated joint angles. Each observation is represented by
+its joint angles, its time offset relative to t, and its global ro-
+tation relative to the last observation before t. We minimize
+the mean distance between predicted and withheld joint po-
+sitions, computed by MHR.
+4. Experiments
+We evaluate whether a consistent, posable representation
+of each pedestrian improves reconstruction and novel view
+synthesis (NVS) of dynamic driving scenes without anno-
+tated 3D tracks. We also analyze the individual compo-
+nents, evaluate our learned interpolant with fewer training
+frames, and test the reconstructed pedestrians for down-
+stream perception.
+4.1. Experimental setup
+We evaluate on the Waymo Open Dataset (WOD) [41],
+whose urban scenes contain many moving pedestrians, and
+on PandaSet [49] to test other sensors and environments.
+On WOD, we follow the eight-sequence setting of Om-
+niRe [5] and UnIRe [27], with three front cameras at half
+resolution and every tenth frame held out for NVS. We also
+report results with the front camera only, for comparison
+with AD-GS [51], and at full resolution, to aid future com-
+parisons in higher-fidelity reconstructions on this dataset.
+On PandaSet, we follow IDSplat [22], with all six cam-
+eras at full resolution and every second frame held out. Im-
+age reconstruction is evaluated on the training frames. For
+held-out frames, instance trajectories are interpolated be-
+tween neighboring training frames and body poses are esti-
+mated with the learned interpolation of Sec. 3.5. We report
+PSNR, SSIM [47] and LPIPS [57] on the full image, and
+the PSNR in dynamic regions (DPSNR) [54] for pedestri-
+ans and vehicles. Lidar metrics follow SplatAD [12]. Our
+primary baseline is IDSplat, which we extend with pos-
+able pedestrians. IDSplat, SplatAD, DIAL-GS [40], AD-
+GS and UnIRe are reproduced with their public implemen-
+tations, and the remaining results are taken from their pub-
+lications. More information on the evaluation protocol is
+presented in Sec. B. Further evaluations on KITTI [9, 19]
+and other WOD scenes, following CoDa-4DGS [39] and
+SplatFlow [42], are given in Sec. C.
+4.2. Implementation
+Our method is built on the IDSplat [22] code. The tracked
+2D instance masks are generated with SAM 3[2] and the
+MHR bodies with SAM 3D Body[55]. Each scene is trained
+for 30,000 steps on one NVIDIA A100 GPU. Further im-
+plementation details are given in Sec. A and the runtime
+analysis is provided in Sec. H.
+4.3. Baseline comparisons
+Our experiments examine whether a consistent body model
+improves rendering at both observed and held-out frames.
+WOD: Table 1 shows that IDSplat2 achieves the best recon-
+struction and NVS among annotation-free methods, and re-
+mains competitive with methods using ground-truth boxes.
+The same holds for a single camera in the comparison
+with AD-GS. The comparison with IDSplat isolates the ef-
+fect of pedestrian body motion. Our pedestrian represen-
+tation, consistent across limb configurations, mainly im-
+proves pedestrian rendering at held-out timestamps, with
+little effect on vehicles, which keep the IDSplat represen-
+tation. UnIRe reconstructs observed frames accurately but
+degrades substantially more on held-out frames. This sug-
+gests that its flexible deformation fits observed frames well
+but generalizes poorly to unobserved poses.
+Our shared
+skeleton and Gaussians across frames instead constrain the
+appearance at unobserved poses. Figure 3 shows walking
+pedestrians at held-out frames. IDSplat and UnIRe render
+the legs smeared or broken. OmniRe, with annotated tracks
+and SMPL poses, renders separated legs, but its poses at
+held-out frames deviate from the ground truth. Our method
+renders separated legs at poses closer to the ground truth,
+which we attribute to the learned pose interpolation. More
+qualitative results are included in Sec. D.
+Lidar rendering: Table 2 evaluates whether the posable
+5
+
+
+Table 1. Reconstruction and NVS on the OmniRe split of Waymo [41]. PSNR and DPSNR in dB. The full-res row is not comparable with
+the other rows. Colors rank the annotation-free methods; the front-camera rows are ranked between themselves. First , second , third .
+Reconstruction
+Novel view synthesis
+Method
+Anno.
+free
+Inst.
+decomp. PSNR↑SSIM↑LPIPS↓DPSNR↑
+ped.
+DPSNR↑
+veh.
+PSNR↑SSIM↑LPIPS↓DPSNR↑
+ped.
+DPSNR↑
+veh.
+OmniRe [5]
+×
+✓
+34.81
+0.956
+0.054
+27.56
+28.91
+33.03
+0.944
+0.060
+24.20
+27.78
+SplatAD [12]
+×
+✓
+30.45
+0.949
+0.069
+22.41
+28.27
+29.71
+0.941
+0.073
+21.59
+27.32
+UnIRe w/ GT box [27]
+×
+✓
+36.09
+0.963
+0.053
+33.23
+29.59
+33.05
+0.943
+0.065
+24.32
+27.92
+AD-GS [51], front cam.
+✓
+×
+38.78
+0.977
+0.045
+35.03
+35.03
+33.95
+0.956
+0.060
+27.66
+29.14
+IDSplat2 (ours), front cam.
+✓
+✓
+39.33
+0.977
+0.025
+35.81
+34.69
+35.03
+0.964
+0.033
+28.32
+30.29
+EmerNeRF [54]
+✓
+×
+31.51
+0.891
+0.112
+22.73
+24.76
+29.53
+0.878
+0.139
+21.37
+21.98
+PVG [4]
+✓
+×
+32.61
+0.936
+0.103
+24.72
+24.29
+28.94
+0.881
+0.127
+21.92
+21.59
+DeSiRe-GS [32]
+✓
+×
+32.71
+0.949
+0.103
+24.87
+24.51
+30.67
+0.933
+0.118
+22.53
+22.70
+UnIRe [27]
+✓
+✓
+35.58
+0.967
+0.053
+30.44
+30.62
+31.56
+0.935
+0.074
+22.75
+24.82
+DIAL-GS [40]
+✓
+✓
+34.57
+0.954
+0.072
+30.15
+29.09
+31.85
+0.936
+0.087
+26.20
+25.42
+IDSplat [22]
+✓
+✓
+34.25
+0.963
+0.046
+27.73
+30.39
+32.46
+0.951
+0.052
+25.50
+28.26
+IDSplat2 (ours)
+✓
+✓
+36.69
+0.971
+0.035
+32.31
+31.79
+33.95
+0.957
+0.041
+27.60
+29.07
+IDSplat2 (ours) full-res
+✓
+✓
+34.62
+0.951
+0.087
+31.49
+30.49
+32.55
+0.940
+0.093
+27.26
+28.16
+GT
+Ours
+IDSplat
+UnIRe
+OmniRe
+Figure 3. NVS of pedestrians at held-out frames of the WOD OmniRe split. OmniRe uses ground-truth boxes and is shown separately.
+body also improves pedestrian geometry and lidar render-
+ing. For pedestrians, IDSplat2 outperforms IDSplat at held-
+out sweeps in all metrics, showing that the body model
+places the pedestrian surface more accurately, not only its
+appearance in the images. The selection of pedestrian boxes
+is detailed in Sec. B. On all points, our method is on par with
+SplatAD, which uses ground-truth boxes, and IDSplat, with
+which we share the background and vehicle representations.
+PandaSet: On PandaSet (Tab. 3), IDSplat2 matches ID-
+Splat on full-image metrics and improves pedestrian DP-
+SNR, consistent with the small image area that pedestrians
+occupy in these scenes.
+4.4. Pedestrian instances
+To be controllable, a pedestrian must be reconstructed as
+one instance whose shape follows its pose. Figure 4 shows
+the rendered instance masks of a walking pedestrian at a
+held-out frame and the two neighboring training frames.
+Our method renders the pedestrian as one instance whose
+legs follow the stride of the projected skeleton at the held-
+6
+
+
+Table 2.
+Lidar NVS (OmniRe split).
+Depth and CD in m2.
+SplatAD has no pedestrian actors. Colors rank the annotation-free
+methods. First , second .
+All points
+Pedestrian points
+Method
+Depth↓Int.↓Drop↑CD↓Depth↓Int.↓Drop↑CD↓
+SplatAD [12]
+0.008 0.060 90.0 1.13
+–
+–
+–
+–
+IDSplat [22]
+0.007 0.058 89.8 1.26
+0.073 0.093 97.6 0.20
+IDSplat2 (ours) 0.005 0.056 89.9 1.14
+0.010 0.079 97.9 0.10
+Table 3. NVS on PandaSet [49]. Colors rank the annotation-free
+methods. First , second , third .
+Method
+Anno.
+free
+Inst.
+decomp. PSNR↑SSIM↑LPIPS↓DPSNR↑
+ped.
+StreetGS [53]
+×
+✓
+24.73
+0.745
+0.314
+–
+SplatAD [12]
+×
+✓
+26.76
+0.815
+0.193
+–
+PVG [4]
+✓
+×
+24.01
+0.712
+0.452
+–
+IDSplat [22]
+✓
+✓
+26.78
+0.814
+0.174
+23.11
+IDSplat2 (ours)
+✓
+✓
+26.82
+0.815
+0.174
+23.46
+out frame. IDSplat also renders one instance, but its legs
+barely change across the three frames as the pedestrian
+moves forward rigidly, so it can be moved but not posed.
+UnIRe assigns part of the pedestrian to a second instance,
+so it cannot be edited as one object. This split does not pre-
+vent UnIRe from fitting the training frames, where it has
+the second highest pedestrian DPSNR among annotation-
+free methods (Tab. 1), but at held-out frames it falls below
+DIAL-GS and IDSplat, suggesting that its freely deforming
+instances overfit the observed frames. More examples of in-
+stance decomposition performance are included in Sec. D.
+4.5. Ablation study
+Table 4 removes one component at a time and evaluates
+NVS on the OmniRe split. Since our method relies on zero-
+shot masks instead of ground-truth boxes, it must be robust
+to mask errors. Without preprocessing, tracks that drift be-
+tween objects are not split and duplicate masklets are not
+resolved, so instances may mix objects or lose observations.
+These errors are not specific to pedestrians: vehicle DPSNR
+decreases even more. Removing LBS causes the largest
+drop in pedestrian DPSNR, showing the limitations of rigid
+pedestrians. Without body refinement, pedestrians keep the
+median skeleton and per-frame SAM 3D Body poses, and
+the drop shows the benefit of refining single-image body
+estimates with rendering losses. Lidar-initialized Gaussians
+give a smaller improvement. The correction network has
+no measurable effect when every tenth frame is held out,
+as most held-out frames lie between consecutive training
+frames, but its benefit grows with sparser training data. In
+Fig. 5, trained on every fourth frame (25%), linear interpo-
+lation leaves the legs together while the correction network
+recovers the stride. The downstream evaluations in Tab. 5
+and Sec. E give further results regarding the learned inter-
+GT
+Ours
+IDSplat
+UnIRe
+t −1 (observed)
+t (held out)
+t + 1 (observed)
+Figure 4. Rendered instance masks of a pedestrian at a held-out
+frame t and at the neighboring training frames (OmniRe split),
+with our projected MHR skeleton at t.
+Table 4. Ablations (NVS on the OmniRe split). Each row removes
+one component of our method.
+PSNR↑SSIM↑LPIPS↓DPSNRped↑DPSNRveh↑
+Ours
+33.95
+0.957
+0.041
+27.60
+29.07
+w/o mask preproc.
+33.23
+0.954
+0.046
+26.83
+27.82
+w/o LBS
+33.14
+0.954
+0.048
+26.30
+29.02
+w/o lidar Gaussians
+33.89
+0.957
+0.042
+27.39
+29.13
+w/o pose refinement
+33.70
+0.956
+0.043
+27.27
+28.92
+w/o learned interp.
+33.96
+0.957
+0.041
+27.60
+29.12
+polation approach.
+4.6. Downstream perception
+To test whether our pedestrians are more useful for per-
+ception beyond image reconstruction metrics, we run pre-
+trained object detectors and pose estimators on rendered
+held-out frames and compare their predictions with those
+on the corresponding real images.
+We use ViTDet [18]
+and Grounding DINO [23] for pedestrian detection and
+ViTPose [52] for keypoint estimation, without fine-tuning,
+on the OmniRe split (Tab. 5).
+We exclude SAM 3 and
+SAM 3D Body, on which our method is based.
+Detec-
+tion is measured by AP50 [7] against the WOD 2D boxes
+and by the detection agreement (DA) between rendered and
+real images [21], and keypoints by PCK [56] and OKS [20].
+Further detail is available in Sec. F.
+7
+
+
+GT
+w/o learned interp.
+with learned interp.
+t −0.2 s (observed)
+t (held out)
+t + 0.3 s (observed)
+Figure 5. Learned interpolation with 25% of the frames for train-
+ing. At held-out frame t, interpolating the observed poses leaves
+the legs together, while learned correction recovers the stride.
+At every training density, the detectors and the pose esti-
+mator respond to our renderings more as they do to real im-
+ages than to those of IDSplat and UnIRe. The gap is largest
+for pose estimation, which depends most directly on the
+limb configuration. UnIRe scores lowest on every metric,
+consistent with its degradation at held-out frames (Tab. 1).
+The correction network matters most where the gaps be-
+tween observations are longest. With training on 50% of
+the frames it has almost no effect, while with 25% it im-
+proves keypoint accuracy and detection agreement without
+changing AP50, indicating that the corrected poses are also
+more plausible to a pose estimator not involved in training.
+Still, detection and pose estimation on our rendered images
+remain below the real images at every frame density.
+4.7. Re-posing pedestrians
+Beyond reproducing the recorded scene, a posable pedes-
+trian representation allows body motion to be modified in-
+dependently of the global instance trajectory. Since each
+pedestrian has a single skeleton and its Gaussians are at-
+tached to the body, it can be re-posed without retraining.
+Figure 1 demonstrates this by transferring estimated poses
+between reconstructed pedestrians while preserving the tar-
+get’s body shape and appearance.
+4.8. Limitations
+Our method reconstructs pedestrians with high fidelity and
+allows re-posing, but some limitations remain. First, the
+body model covers the body only, and accessories are not
+modeled explicitly. Carried objects and loose clothing fol-
+Table 5. Pedestrian detection and pose estimation on rendered
+held-out frames of the OmniRe split, trained on 50%, 33% and
+25% of frames. AP50, DA, PCK in %. First , second , third .
+ViTDet
+Grounding DINO
+ViTPose
+Images
+AP50↑DA↑AP50↑
+DA↑
+PCK↑OKS↑
+50% frames
+Real
+68.4
+–
+75.1
+–
+95.4 0.882
+UnIRe [27]
+48.9
+72.7
+53.1
+77.3
+72.7 0.643
+IDSplat [22]
+51.2
+75.5
+55.7
+79.3
+74.8 0.664
+Ours w/o learned interp. 56.8
+82.5
+62.1
+86.8
+84.4 0.755
+Ours
+56.7
+82.7
+62.1
+87.2
+84.3 0.754
+33% frames
+Real
+68.3
+–
+75.1
+–
+95.2 0.880
+UnIRe [27]
+48.8
+71.7
+53.5
+76.7
+72.7 0.642
+IDSplat [22]
+51.2
+74.9
+56.3
+79.0
+74.9 0.671
+Ours w/o learned interp. 55.4
+80.3
+60.9
+83.8
+81.7 0.733
+Ours
+55.4
+81.0
+60.9
+84.9
+81.8 0.735
+25% frames
+Real
+68.4
+–
+75.0
+–
+95.3 0.882
+UnIRe [27]
+46.0
+68.2
+50.3
+73.2
+69.7 0.615
+IDSplat [22]
+50.4
+73.6
+55.4
+78.0
+74.5 0.665
+Ours w/o learned interp. 54.0
+77.6
+59.8
+81.8
+80.5 0.721
+Ours
+54.2
+79.1
+59.8
+83.7
+81.2 0.727
+low the nearest body part, so they may move unnaturally
+when the body is re-posed. Second, a pedestrian is recon-
+structed only from the observed views, so edits are limited
+to poses and positions that show only observed body parts.
+Third, shadows and reflections that move with a dynamic
+object are not modeled explicitly and may be absorbed by
+its Gaussians, so they may stay attached to the object when
+it is moved instead of following the scene lighting. Finally,
+the method depends on zero-shot models. We refine the
+SAM 3 masklets before use and the SAM 3D Body esti-
+mates during optimization, but errors may occur: a pedes-
+trian missed by SAM 3 is not reconstructed as an instance,
+and a body estimate that confuses the front and back of a
+pedestrian may produce a turn the pedestrian did not make
+unless the refinement corrects it.
+These errors are more
+likely for distant pedestrians. We discuss these limitations
+further in Sec. I.
+5. Conclusion
+We presented IDSplat2, an annotation-free method for re-
+constructing and animating pedestrians in driving scenes.
+Combining instance decomposition with pretrained human
+body estimation, we represent pedestrians with Gaussians
+initialized from the MHR mesh and lidar points, animated
+through linear blend skinning. We refine body poses dur-
+ing scene optimization and use learned interpolation to bet-
+ter predict poses at held-out frames, especially with sparse
+training views. Experiments on the OmniRe split show im-
+proved pedestrian reconstruction over both annotation-free
+methods and methods using ground-truth 3D annotations.
+Moreover, pretrained object detectors and pose estimators
+are more accurate on our renders than on those of the base-
+lines, especially for pose estimation.
+8
+
+
+Acknowledgments
+We thank Carl Lindstr¨om and Adam Lilja for valuable feed-
+back. This work was partially supported by Vinnova, the
+Swedish Innovation Agency. Computational resources were
+provided on the Berzelius system funded by the Knut and
+Alice Wallenberg foundation and operated by NAISS.
+LLM usage statement
+The Claude model from Anthropic was used to assist
+with language editing and restructuring of author-written
+text,
+refinement
+and
+optimization
+of
+author-written
+code,
+and
+preparation
+of
+figures
+and
+visualizations
+throughout the paper.
+The research ideas, methodol-
+ogy,
+experimental design,
+analysis,
+and conclusions
+were developed by the authors without LLM assis-
+tance.
+The authors reviewed and verified the final
+content and take full responsibility for the manuscript.
+References
+[1] Paul J. Besl and Neil D. McKay. A method for registration
+of 3-D shapes. IEEE Transactions on Pattern Analysis and
+Machine Intelligence, 14(2):239–256, 1992. 3, 1
+[2] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-
+hik Debnath, Ronghang Hu, Didac Suris Coll-Vinent, Chai-
+tanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, An-
+drew Huang, Jie Lei, Tengyu Ma, Baishan Guo, Arpit
+Kalla, Markus Marks, Joseph Greer, Meng Wang, Peize Sun,
+Roman R¨adle, Triantafyllos Afouras, Effrosyni Mavroudi,
+Katherine Xu, Tsung-Han Wu, Yu Zhou, Liliane Momeni,
+Rishi Hazra, Shuangrui Ding, Sagar Vaze, Francois Porcher,
+Feng Li, Siyuan Li, Aishwarya Kamath, Ho Kei Cheng, Piotr
+Dollar, Nikhila Ravi, Kate Saenko, Pengchuan Zhang, and
+Christoph Feichtenhofer. SAM 3: Segment anything with
+concepts. In International Conference on Learning Repre-
+sentations (ICLR), 2026. 3, 5, 1
+[3] Yurui Chen, Junge Zhang, Ziyang Xie, Wenye Li, Feihu
+Zhang, Jiachen Lu, and Li Zhang. S-NeRF++: Autonomous
+driving simulation via neural reconstruction and generation.
+IEEE Transactions on Pattern Analysis and Machine Intelli-
+gence, 47(6):4358–4376, 2025. 2
+[4] Yurui Chen, Chun Gu, Junzhe Jiang, Xiatian Zhu, and Li
+Zhang. Periodic Vibration Gaussian: Dynamic urban scene
+reconstruction and real-time rendering. International Jour-
+nal of Computer Vision, 134(3):83, 2026. 1, 2, 6, 7, 3, 4,
+5
+[5] Ziyu Chen, Jiawei Yang, Jiahui Huang, Riccardo de Lutio,
+Janick Martinez Esturo, Boris Ivanovic, Or Litany, Zan Go-
+jcic, Sanja Fidler, Marco Pavone, Li Song, and Yue Wang.
+OmniRe: Omni urban scene reconstruction. In International
+Conference on Learning Representations (ICLR), 2025. 1, 2,
+5, 6, 3, 4
+[6] Setareh Cohan, Guy Tevet, Daniele Reda, Xue Bin Peng, and
+Michiel van de Panne. Flexible motion in-betweening with
+diffusion models. In ACM SIGGRAPH Conference Papers,
+pages 1–9, 2024. 3, 5, 8
+[7] Mark Everingham,
+Luc Van Gool,
+Christopher K. I.
+Williams, John Winn, and Andrew Zisserman. The PASCAL
+visual object classes (VOC) challenge. International Journal
+of Computer Vision, 88(2):303–338, 2010. 7
+[8] Aaron Ferguson, Ahmed A. A. Osman, Berta Besc´os,
+Carsten Stoll, Christopher D. Twigg, Christoph Lassner,
+Dave Otte, ´Eric Vignola, Fabi´an Prada, Federica Bogo,
+Igor Santesteban, Javier Romero, J. A. Hawing Zarate,
+Jeongseok Lee, Jinhyung D. Park, Jinlong Yang, John Dou-
+blestein, Kishore Venkateshan, Kris Kitani, Ladislav Kavan,
+Marco Dal Farra, Matthew Hu, Matthew Cioffi, Michele
+Fabris, MC Ranieri, Mohammad Modarres, Petr Kadlecek,
+Rawal Khirodkar, Rinat Abdrashitov, Romain Pr´evost, Rumi
+Rajbhandari, Ronald Mallet, Russell Pearsall, Sandy Kao,
+Sanjeev Kumar, Scott Parrish, Shoou-I Yu, Shunsuke Saito,
+Takaaki Shiratori, Te-Li Wang, Tony Tung, Yi-Chen Xu,
+Yuan Dong, Yu-Hua Chen, Yuan-Lu Xu, Yuting Ye, and
+Zhongshi Jiang.
+MHR: Momentum Human Rig.
+ArXiv,
+abs/2511.15586, 2025. 2, 3
+[9] Andreas Geiger, Philip Lenz, and Raquel Urtasun. Are we
+ready for autonomous driving? The KITTI vision benchmark
+suite. In IEEE Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 3354–3361, 2012. 5, 3, 4, 6
+[10] Shubham Goel, Georgios Pavlakos, Jathushan Rajasegaran,
+Angjoo Kanazawa, and Jitendra Malik.
+Humans in 4D:
+Reconstructing and tracking humans with transformers. In
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 14783–14794, 2023. 2
+[11] F´elix G. Harvey, Mike Yurick, Derek Nowrouzezahrai, and
+Christopher Pal. Robust motion in-betweening. ACM Trans-
+actions on Graphics, 39(4), 2020. 3
+[12] Georg Hess, Carl Lindstr¨om, Maryam Fatemi, Christoffer
+Petersson, and Lennart Svensson.
+SplatAD: Real-time li-
+dar and camera rendering with 3D Gaussian splatting for au-
+tonomous driving. In Computer Vision and Pattern Recogni-
+tion Conference (CVPR), pages 11982–11992, 2025. 1, 2, 3,
+5, 6, 7, 4
+[13] Shoukang Hu, Tao Hu, and Ziwei Liu.
+GauHuman: Ar-
+ticulated Gaussian splatting from monocular human videos.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 20418–20431, 2024. 2
+[14] Ladislav Kavan, Steven Collins, Jiˇr´ı
+ˇZ´ara, and Carol
+O’Sullivan. Skinning with dual quaternions. In Symposium
+on Interactive 3D Graphics and Games (I3D), pages 39–46,
+2007. 2
+[15] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+and George Drettakis. 3D Gaussian splatting for real-time
+radiance field rendering. ACM Transactions on Graphics, 42
+(4), 2023. 2, 3, 6
+[16] Jiahui Lei, Yufu Wang, Georgios Pavlakos, Lingjie Liu, and
+Kostas Daniilidis.
+GART: Gaussian articulated template
+models. In IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 19876–19887, 2024. 2
+[17] J. P. Lewis, Matt Cordner, and Nickson Fong. Pose space
+deformation: A unified approach to shape interpolation and
+skeleton-driven deformation. In Annual Conference on Com-
+puter Graphics and Interactive Techniques (SIGGRAPH),
+pages 165–172, 2000. 2
+9
+
+
+[18] Yanghao Li, Hanzi Mao, Ross Girshick, and Kaiming He.
+Exploring plain vision transformer backbones for object
+detection.
+In European Conference on Computer Vision
+(ECCV), 2022. 7, 8
+[19] Yiyi Liao, Jun Xie, and Andreas Geiger. KITTI-360: A novel
+dataset and benchmarks for urban scene understanding in 2D
+and 3D. IEEE Transactions on Pattern Analysis and Machine
+Intelligence, 45:3292–3310, 2023. 5
+[20] Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays,
+Pietro Perona, Deva Ramanan, Piotr Doll´ar, and C. Lawrence
+Zitnick. Microsoft COCO: Common objects in context. In
+European Conference on Computer Vision (ECCV), pages
+740–755, 2014. 7, 8
+[21] Carl Lindstr¨om, Georg Hess, Adam Lilja, Maryam Fatemi,
+Lars Hammarstrand, Christoffer Petersson, and Lennart
+Svensson. Are NeRFs ready for autonomous driving? To-
+wards closing the real-to-simulation gap. In IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition Work-
+shops (CVPRW), pages 4461–4471, 2024. 7, 8
+[22] Carl Lindstr¨om, Mahan Rafidashti, Maryam Fatemi, Lars
+Hammarstrand, Martin R. Oswald, and Lennart Svensson.
+IDSplat: Instance-decomposed 3D Gaussian splatting for
+driving scenes. In IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition Findings (CVPR Findings),
+pages 316–326, 2026. 1, 2, 3, 4, 5, 6, 7, 8, 10
+[23] Shilong Liu, Zhaoyang Zeng, Tianhe Ren, Feng Li, Hao
+Zhang, Jie Yang, Qing Jiang, Chunyuan Li, Jianwei Yang,
+Hang Su, Jun Zhu, and Lei Zhang. Grounding DINO: Mar-
+rying DINO with grounded pre-training for open-set object
+detection.
+In European Conference on Computer Vision
+(ECCV), 2024. 7, 8
+[24] Matthew Loper, Naureen Mahmood, Javier Romero, Gerard
+Pons-Moll, and Michael J. Black. SMPL: A skinned multi-
+person linear model. ACM Transactions on Graphics, 34(6):
+248:1–248:16, 2015. 2
+[25] Zipei Ma, Junzhe Jiang, Yurui Chen, and Li Zhang.
+BezierGS: Dynamic urban scene reconstruction with Bezier
+curve Gaussian splatting. In IEEE/CVF International Con-
+ference on Computer Vision (ICCV), pages 25519–25528,
+2025. 2
+[26] Nadia Magnenat-Thalmann, Richard Laperri`ere, and Daniel
+Thalmann. Joint-dependent local deformations for hand an-
+imation and object grasping.
+In Graphics Interface (GI),
+pages 26–33, 1988. 2, 3
+[27] Yunxuan Mao, Rong Xiong, Yue Wang, and Yiyi Liao.
+UnIRe: Unsupervised instance decomposition for dynamic
+urban scene reconstruction. In IEEE International Confer-
+ence on Robotics and Automation (ICRA), 2026. 1, 2, 5, 6,
+8, 3, 4, 10
+[28] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view
+synthesis.
+In European Conference on Computer Vision
+(ECCV), 2020. 2
+[29] Gyeongsik Moon, Takaaki Shiratori, and Shunsuke Saito.
+Expressive whole-body 3D Gaussian avatar.
+In Euro-
+pean Conference on Computer Vision (ECCV), pages 19–35.
+Springer, 2024. 2
+[30] Boris N. Oreshkin, Antonios Valkanas, F´elix G. Har-
+vey, Louis-Simon M´enard, Florent Bocquelet, and Mark J.
+Coates. Motion in-betweening via deep δ-interpolator. IEEE
+Transactions on Visualization and Computer Graphics, 30
+(8):5693–5704, 2024. 3
+[31] Ahmed A A Osman, Timo Bolkart, and Michael J. Black.
+STAR: A sparse trained articulated human body regressor.
+In European Conference on Computer Vision (ECCV), pages
+598–613, 2020. 2
+[32] Chensheng Peng, Chengwei Zhang, Yixiao Wang, Chenfeng
+Xu, Yichen Xie, Wenzhao Zheng, Kurt Keutzer, Masayoshi
+Tomizuka, and Wei Zhan. DeSiRe-GS: 4D street Gaussians
+for static-dynamic decomposition and surface reconstruction
+for urban driving scenes. In Computer Vision and Pattern
+Recognition Conference (CVPR), pages 6782–6791, 2025. 1,
+2, 6, 5
+[33] Zhiyin Qian, Shaofei Wang, Marko Mihajlovic, Andreas
+Geiger, and Siyu Tang. 3DGS-Avatar: Animatable avatars
+via deformable 3D Gaussian splatting. In IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 5020–5030, 2024. 2
+[34] Davis Rempe, Tolga Birdal, Aaron Hertzmann, Jimei Yang,
+Srinath Sridhar, and Leonidas J. Guibas. HuMoR: 3D hu-
+man motion model for robust pose estimation. In IEEE/CVF
+International Conference on Computer Vision (ICCV), pages
+11468–11479, 2021. 3
+[35] Tianhe Ren and Shuo Shen. Grounded-SAM-2. https://
+github.com/IDEA-Research/Grounded-SAM-2,
+2024. 3, 1, 4
+[36] Zhijing Shao, Zhaolong Wang, Zhuang Li, Duotun Wang,
+Xiangru Lin, Yu Zhang, Mingming Fan, and Zeyu Wang.
+SplattingAvatar:
+Realistic real-time human avatars with
+mesh-embedded gaussian splatting. In IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+2024. 2
+[37] Ken Shoemake. Animating rotation with quaternion curves.
+In Annual Conference on Computer Graphics and Interac-
+tive Techniques (SIGGRAPH), pages 245–254, 1985. 5, 2
+[38] Oriane Sim´eoni, Huy V Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+Marc Szafraniec, Seungeun Yi, Micha¨el Ramamonjisoa,
+et al. Dinov3. arXiv preprint arXiv:2508.10104, 2025. 3
+[39] Rui Song, Chenwei Liang, Yan Xia, Walter Zimmer, Hu
+Cao, Holger Caesar, Andreas Festag, and Alois Knoll.
+CoDa-4DGS: Dynamic Gaussian splatting with context
+and deformation awareness for autonomous driving.
+In
+IEEE/CVF International Conference on Computer Vision
+(ICCV). IEEE/CVF, 2025. 5, 4
+[40] Chenpeng Su, Wenhua Wu, Chensheng Peng, Tianchen
+Deng, Zhe Liu, and Hesheng Wang. DIAL-GS: Dynamic in-
+stance aware reconstruction for label-free street scenes with
+4d gaussian splatting. In IEEE International Conference on
+Robotics and Automation (ICRA), 2026. 2, 5, 6, 4, 10
+[41] Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aurelien
+Chouard, Vijaysai Patnaik, Paul Tsui, James Guo, Yin Zhou,
+Yuning Chai, Benjamin Caine, Vijay Vasudevan, Wei Han,
+Jiquan Ngiam, Hang Zhao, Aleksei Timofeev, Scott Et-
+tinger, Maxim Krivokon, Amy Gao, Aditya Joshi, Yu Zhang,
+10
+
+
+Jonathon Shlens, Zhifeng Chen, and Dragomir Anguelov.
+Scalability in perception for autonomous driving: Waymo
+open dataset. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), 2020. 2, 5, 6, 3
+[42] Su Sun, Cheng Zhao, Zhuoyang Sun, Yingjie Victor Chen,
+and Mei Chen. SplatFlow: Self-supervised dynamic gaus-
+sian splatting in neural motion flow field for autonomous
+driving. In IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 27487–27496, 2025. 5,
+4, 6
+[43] Matthew Tancik, Vincent Casser, Xinchen Yan, Sabeek Prad-
+han, Ben Mildenhall, Pratul P. Srinivasan, Jonathan T. Bar-
+ron, and Henrik Kretzschmar. Block-NeRF: Scalable large
+scene neural view synthesis. In IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+8248–8258, 2022. 2
+[44] Guy Tevet, Sigal Raab, Brian Gordon, Yoni Shafir, Daniel
+Cohen-Or, and Amit H. Bermano. Human motion diffusion
+model. In International Conference on Learning Represen-
+tations (ICLR), 2023. 3
+[45] Adam Tonderski, Carl Lindstr¨om, Georg Hess, William
+Ljungbergh, Lennart Svensson, and Christoffer Petersson.
+NeuRAD: Neural Rendering for Autonomous Driving. In
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 14895–14904, Los Alamitos,
+CA, USA, 2024. IEEE Computer Society. 2
+[46] Siddharth Tourani, Jayaram Reddy, Akash Kumbar, Satya-
+jit Tourani, Nishant Goyal, Madhava Krishna, N. Dinesh
+Reddy, and Muhammad Haris Khan.
+Leveraging 2D pri-
+ors and SDF guidance for dynamic urban scene rendering.
+In IEEE/CVF International Conference on Computer Vision
+(ICCV), 2025. 2
+[47] Zhou Wang, A.C. Bovik, H.R. Sheikh, and E.P. Simoncelli.
+Image quality assessment: from error visibility to structural
+similarity. IEEE Transactions on Image Processing, 13(4):
+600–612, 2004. 5, 4
+[48] Xiaobao Wei, Qingpo Wuwu, Zhongyu Zhao, Zhuangzhe
+Wu, Nan Huang, Ming Lu, Ningning Ma, and Shanghang
+Zhang.
+EMD: Explicit motion modeling for high-quality
+street gaussian splatting. In IEEE/CVF International Confer-
+ence on Computer Vision (ICCV), pages 28462–28472, 2025.
+2
+[49] Pengchuan Xiao, Zhenlei Shao, Steven Hao, Zishuo Zhang,
+Xiaolin Chai, Judy Jiao, Zesong Li, Jian Wu, Kai Sun, Kun
+Jiang, Yunlong Wang, and Diange Yang.
+PandaSet: Ad-
+vanced sensor suite dataset for autonomous driving. In IEEE
+International Intelligent Transportation Systems Conference
+(ITSC), pages 3095–3101, 2021. 2, 5, 7, 3
+[50] Hongyi Xu,
+Eduard Gabriel Bazavan,
+Andrei Zanfir,
+William T. Freeman, Rahul Sukthankar, and Cristian Smin-
+chisescu. GHUM & GHUML: Generative 3d human shape
+and articulated pose models. In IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+6183–6192, 2020. 2
+[51] Jiawei Xu, Kai Deng, Zexin Fan, Shenlong Wang, Jin Xie,
+and Jian Yang.
+AD-GS: Object-aware B-Spline Gaussian
+splatting for self-supervised autonomous driving. In Inter-
+national Conference on Computer Vision (ICCV), 2025. 1,
+2, 5, 6, 3, 4, 10
+[52] Yufei Xu, Jing Zhang, Qiming Zhang, and Dacheng Tao.
+ViTPose: Simple vision transformer baselines for human
+pose estimation. In Advances in Neural Information Pro-
+cessing Systems (NeurIPS), 2022. 7, 8
+[53] Yunzhi Yan, Haotong Lin, Chenxu Zhou, Weijie Wang,
+Haiyang Sun, Kun Zhan, Xianpeng Lang, Xiaowei Zhou,
+and Sida Peng. Street Gaussians for modeling dynamic ur-
+ban scenes. In European Conference on Computer Vision
+(ECCV), 2024. 1, 2, 7, 6
+[54] Jiawei Yang, Boris Ivanovic, Or Litany, Xinshuo Weng, Se-
+ung Wook Kim, Boyi Li, Tong Che, Danfei Xu, Sanja Fidler,
+Marco Pavone, et al. EmerNeRF: Emergent spatial-temporal
+scene decomposition via self-supervision. In International
+Conference on Learning Representations (ICLR), 2024. 2, 5,
+6, 3, 4
+[55] Xitong Yang, Devansh Kukreja, Don Pinkus, Taosha Fan,
+Jinhyung Park, Soyong Shin, Jinkun Cao, Jia-Wei Liu,
+Nicol´as Ugrinovic, Anushka Sagar, Jitendra Malik, Matt
+Feiszli, Piotr Doll´ar, and Kris Kitani. SAM 3D body: Robust
+full-body human mesh recovery. In IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+7209–7219, 2026. 2, 3, 5, 1
+[56] Yi Yang and Deva Ramanan. Articulated human detection
+with flexible mixtures of parts. IEEE Transactions on Pat-
+tern Analysis and Machine Intelligence, 35(12):2878–2890,
+2013. 7, 8
+[57] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In IEEE Conference on
+Computer Vision and Pattern Recognition (CVPR), 2018. 5,
+4
+[58] Hongyu Zhou, Jiahao Shao, Lu Xu, Dongfeng Bai, We-
+ichao Qiu, Bingbing Liu, Yue Wang, Andreas Geiger, and
+Yiyi Liao. HUGS: Holistic urban 3d scene understanding
+via gaussian splatting. In IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 21336–
+21345, 2024. 1, 2, 6
+[59] Hongyu Zhou, Longzhong Lin, Jiabao Wang, Yichong Lu,
+Dongfeng Bai, Bingbing Liu, Yue Wang, Andreas Geiger,
+and Yiyi Liao. HUGSIM: A real-time, photo-realistic and
+closed-loop simulator for autonomous driving. IEEE Trans-
+actions on Pattern Analysis and Machine Intelligence, 48(4):
+4673–4691, 2026. 1
+[60] Xiaoyu Zhou, Zhiwei Lin, Xiaojun Shan, Yongtao Wang,
+Deqing Sun, and Ming-Hsuan Yang.
+DrivingGaussian:
+Composite Gaussian splatting for surrounding dynamic au-
+tonomous driving scenes. In IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 21634–
+21643, 2024. 1, 2
+11
+
+
+Zero-shot Instance-decomposed 3D Gaussian Splatting
+using a Parametric Body Model for Pedestrians
+Supplementary Material
+In this supplementary material, we provide further details
+of our implementation and evaluation, as well as additional
+quantitative and qualitative results. Section A describes the
+implementation, including the refinement of the instance
+masks, the selection of pedestrians, the body frame, the ini-
+tialization of the Gaussians, the interpolation network and
+the training settings. Section B describes the datasets, the
+evaluation settings and metrics, and the sources of the base-
+line results. Section C reports results on dynamic NOTR,
+the SplatFlow scenes and KITTI, and Sec. D shows further
+qualitative results on WOD. Section E studies the learned
+interpolation with fewer training frames, including a com-
+parison with CondMDI. Section F gives the details of the
+downstream perception evaluation, and Sec. G those of the
+re-posing. Section H reports preprocessing, optimization
+and inference times, with a breakdown over the components
+of our method. Finally, Sec. I discusses the limitations of
+our method in more detail.
+A. Implementation details
+Instance masks: We run SAM 3 [2] on the frames of each
+camera separately, with one detection and tracking pass per
+text prompt: car, truck, bus, train, human, van, cyclist,
+bicycle and pedestrian, the categories IDSplat uses with
+Grounded-SAM 2 [35]. A new object is added as a track
+if its detection score is at least 0.5 (instead of the default
+0.7), and during the hot-start period of 15 frames, a new
+track is removed only when it is not detected for 12 frames
+instead of 8. Both changes make it easier to track distant
+objects. The masklets of a camera are refined in three steps
+and then merged across cameras.
+Drift splitting: A masklet is separated into two where
+it reappears after at least four frames without a mask, with
+a box b, inconsistent with its last box b′. This is when
+IoU(b, b′) < 0.1, and either the box area changes by more
+than a factor of four or the box center moves by more than
+1.5
+p
+max(A, A′), where A and A′ are the box areas. The
+class of the separated masklets is then marked as unreliable,
+since it belongs to the object the class started on. This helps
+in cases where for example a human mask drifts onto a car
+or some stationary object in the scene.
+Merging: Duplicate masklets are merged in two passes
+over pairs of masklets that share at least half of the frames
+of the shorter one (at most 20 shared frames are compared).
+In the first pass, masklets with an IoU of at least 0.5 are
+merged into the more confident one. In the second pass, a
+masklet that lies almost entirely inside a larger one, with an
+average of at least 80% of it’s pixels covered by the larger
+masklet over the frames they share, is merged into it, since it
+is likely of the same object. A frame where only the merged
+smaller masklet exists are added to the merged track, only if
+it has overlap with its closest dilated masklets in time, from
+that track. The masklet takes the class of the most confident
+of the merged pair.
+Attachment: A piece that was split off by drift splitting
+and was not merged is joined to a reliable masklet if, on the
+frames they share, on average at least half of its pixels lie
+within 10 pixels of that masklet. This merges, for example,
+a backpack that a pedestrian is wearing.
+Cross-camera merging: Across cameras, masklets are
+associated through their lidar points as in IDSplat. Each li-
+dar point of a sweep is projected into every camera’s image
+plane and assigned to the masklet whose mask, eroded by 3
+pixels, contains it, so a point in the overlap of two camera
+views is assigned to a masklet in each. Two masklets that
+are assigned more than 50 of the same lidar points, counted
+over all sweeps, are merged as views of the same object. We
+process these pairs from the most to the fewest shared points
+and refuse a merge that would join two masklets seen by the
+same camera at the same time, since SAM 3 gives differ-
+ent objects in one image different identities. Each merged
+instance then takes the class it has in most of its frames,
+counted once per lidar frame. Instances with fewer than
+three successfully registered frames are moved to the static
+background.
+Pedestrian selection: SAM 3D Body [55] is applied to ev-
+ery masklet of the classes human, pedestrian and cyclist,
+prompted with the mask and its bounding box, using the
+camera intrinsics of the dataset and only the body decoder.
+The mesh is aligned with the lidar points of the instance in
+that frame by a translation estimated with ICP [1] from the
+half of the mesh vertices closest to the camera, which are the
+ones the lidar observes. The translation is initialized with
+the difference of the centroids and updated from nearest-
+neighbor matches until it changes by less than 0.1 mm, for
+at most 20 iterations. We then check whether the mesh is
+consistent with the lidar points. In each frame where the
+body is within 80 m of the camera, we compute the fraction
+of the lidar points of the instance that lie within 0.2 m of a
+mesh vertex. If the median fraction over these frames is at
+least 0.5, the instance is treated as a pedestrian. Otherwise,
+it is kept as a rigid object if the median number of lidar
+points per frame is at least 20 (which retains misclassified
+objects such as vehicles) and removed if it is lower. When
+1
+
+
+body estimation fails or a pedestrian is occluded, the frame
+is treated as missing and its pose is interpolated (see Inter-
+polation network below). IDSplat assigns instances whose
+trajectory barely moves to the static background. Pedestri-
+ans with a body estimate are kept as instances regardless.
+Body frame: SAM 3D Body predicts the body in cen-
+timeters, in a frame whose origin is the top-level joint of
+MHR [8] and whose axes are those of the observing cam-
+era (x right, y up, z towards the camera), together with the
+position of this origin relative to the camera. The trans-
+form from the local frame of the instance to the body frame
+(Sec. 3.4) is
+M = S D−1 C−1
+c
+Pc,
+(2)
+where Pc is the instance pose and Cc the camera-to-world
+pose of the observing camera with the axes above, both
+at the canonical frame c. D is the translation by the pre-
+dicted body position, with its y and z components negated
+to convert from the OpenCV axes of SAM 3D Body. S =
+diag(100, 100, 100, 1) converts meters to centimeters. M is
+a similarity transform with uniform scale, so M−1 maps a
+posed point back to the local frame. The joint transforma-
+tions Tj
+c are those of the SAM 3D Body estimate at c with
+the median skeleton (Sec. 3.3).
+Gaussian initialization: The 9220 body Gaussians are
+placed at every second vertex of the MHR mesh at the
+canonical frame (Sec. 3.4). Their colors are initialized to
+gray; opacities and scales are initialized as for all other
+Gaussians. Lidar Gaussians are initialized from the lidar
+points p of the pedestrian at the canonical frame, expressed
+in its local frame. Each point p is assigned the vertex i(p)
+of its nearest body Gaussian,
+i(p) = arg min
+i
+p −µi
+2 ,
+(3)
+where µi is the initial mean of the body Gaussian at vertex i.
+Points farther than 0.3 m from the body Gaussian of vertex
+i(p) are discarded, and at most 2000 points per pedestrian
+are kept, chosen at random. The Gaussian initialized from p
+takes i(p) as its source vertex i in Eq. (1), so it uses the skin-
+ning weights of that vertex and moves with the body part it
+lies on. Its color is initialized from the camera image, as for
+the other lidar points. During MCMC densification [S1], a
+Gaussian that is relocated or added copies the instance iden-
+tity and the vertex index of its source, and thus its skinning
+weights. As in IDSplat, instances without a body receive
+1000 additional Gaussians at random positions inside their
+bounding box, but pedestrians do not.
+Pedestrian heading: SAM 3D Body estimates the global
+rotation of the body relative to the observing camera, so
+the joint transformations Tj
+t already contain changes in the
+heading of the pedestrian. Applying the rotation of the tra-
+jectory Pt as well would count them twice. The pose ˜Pt in
+the body deformation (Sec. 3.5) therefore takes its rotation
+from the camera instead of the trajectory,
+˜Pt x = ˜Rt (x −o) + Pt o,
+(4)
+˜Rt = R(Ct) R(Cc)⊤R(Pc),
+(5)
+where R(·) is the rotation of a transform and Ct the pose
+of the camera that observed the pedestrian at t, interpolated
+with SLERP [37] between frames and held constant outside
+them, and o is the canonical position of the pelvis in the lo-
+cal frame. The body thus turns about its pelvis, which fol-
+lows the trajectory. Gaussians also rotate with the motion.
+A body Gaussian of vertex i is rotated by the rotation closest
+to P
+j wijR(Tj
+t) R(Tj
+c)⊤, mapped to the local frame, fol-
+lowed by ˜Rt. The Gaussians of all other dynamic instances
+are rotated with their trajectory. In IDSplat, the orientations
+of dynamic Gaussians stay fixed in the local frame and only
+their means move.
+Body refinement: The MHR model has 204 parameters:
+136 pose parameters, consisting of the global translation
+(3), the global rotation (3), the joint angles (124), and the
+translational parameters (6), followed by 68 skeleton pa-
+rameters σ. The 45 shape coefficients of SAM 3D Body
+only change the surface and are fixed to their median values
+for each track. For each pedestrian, we optimize the offset
+∆z ∈R28 to the skeleton coefficients (Sec. 3.5) and an off-
+set to the six translational pose parameters, which lengthen
+the spine, neck, clavicles, arms, hips and legs and are there-
+fore initialized with their median over the track, like the
+skeleton. For each observed frame t, we optimize the off-
+set ∆θt ∈R127 to the global rotation and the joint angles.
+The global translation is not optimized, since the trajec-
+tory places the pedestrian. The offsets are optimized with
+Adam [S2] together with all other parameters (Tab. 7).
+Interpolation network: In this work, frames in which a
+pedestrian has a body estimate are called observations, that
+is, the training frames where its masklet is tracked and
+SAM 3D Body predicts a body. Held-out frames have no
+body estimates, and neither do training frames where the
+pedestrian is fully occluded, not tracked, or does not have
+a SAM 3D Body estimate. At a time t without a body es-
+timate (i.e. at a held-out frame), let a and b be the obser-
+vations before and after t, and α ∈[0, 1] the position of t
+between them. Before the first and after the last observa-
+tion, the nearest one is used. The joint angles ϕt ∈R124,
+part of the pose parameters θt, are interpolated as follows
+ϕt = ϕa + α wrap
+ ϕb −ϕa
+
+,
+(6)
+where wrap maps angles to [−π, π). The remaining pa-
+rameters are interpolated linearly. The global rotation is
+interpolated with SLERP between the rotations it applies
+to the body about the pelvis. Since MHR maps its param-
+eters linearly to the Euler angles of the joints, this inter-
+polates every joint angle linearly. The correction network
+2
+
+
+adds ∆ϕt = 4α(1 −α) f(·) to the interpolated joint an-
+gles, so the correction vanishes at observations. It does not
+change the global rotation. Its input is a window of four
+observations k = 1, . . . , 4 in time order, a and b around
+the gap, and one more before and after them. A shared en-
+coder maps each observation to a 128-dimensional feature
+vector from the sine and cosine of its joint angles sin ϕk
+and cos ϕk, its global rotation relative to that of a as a ro-
+tation vector, its time offset tk −t, both unprocessed and
+as 32 pairs sin(2πνm(tk −t)), cos(2πνm(tk −t)) with
+periods 1/νm spaced geometrically from 0.2 s to 4 s, and
+a flag that marks whether it is a separate observation (at
+the end of a track, the outer observation repeats a or b).
+The encoder has two layers with ReLU activations.
+An
+MLP with two hidden layers of 256 units and ReLU acti-
+vations maps the four features, in time order, together with
+the joint angular velocities between consecutive observa-
+tions, wrap(ϕk+1 −ϕk)/(tk+1 −tk), to f ∈R124. Its
+last layer is initialized to zero (0.38 M parameters in total).
+Global rotations of observations from different cameras are
+first brought to a common frame by the yaw of the camera.
+The network is applied to pedestrians whose mean speed
+over the track is at least 0.5 m/s, for times more than 0.02 s
+from both observations in gaps of at most 0.65 s, and only if
+the global rotations of consecutive observations in the win-
+dow differ by at most 60°. The network is used at held-out
+frames in NVS evaluation.
+Training: The training data are the SAM 3D Body es-
+timates of the 39 NOTR [54] scenes including pedestrians
+with body estimates, none of which is one of the eight Om-
+niRe evaluation scenes, processed as in our method: tracks
+of at least nine frames with the median skeleton per track.
+Only tracks in which some joint has a standard deviation
+of at least 12 cm relative to the pelvis are used, which
+removes pedestrians whose pose barely changes, leaving
+92,787 poses. We use the 8 OmniRe scenes and the 7 NOTR
+scenes not included in NOTR dynamic for the evaluations
+on the NOTR dynamic data. A training window hides one
+frame t and takes a and b two to six frames apart around
+it, and the outer observations one to four frames beyond a
+and b, chosen independently, to cover the irregular spacing
+of observations at render time. In 10% of the windows, an
+outer observation is replaced by a or b, as at the end of a
+track. The loss is the mean distance between the joint posi-
+tions computed by MHR from the corrected and the hidden
+pose, relative to the pelvis. We train for 20,000 steps with
+batches of 512 windows, using AdamW [S3] with a learning
+rate of 10−3, cosine decay and a weight decay of 10−3.
+Scene optimization: Each scene is optimized for 30,000
+steps with the losses, weights, learning rates, resolution
+schedule, and MCMC densification of IDSplat. No loss is
+added for pedestrians. Table 7 lists the learning rates of the
+body parameters.
+Table 6.
+Loss weights, shared with IDSplat [22], which takes
+the losses from SplatAD [12].
+The MCMC regularization fol-
+lows [S1].
+Loss
+Weight
+Image L1
+0.8
+Image D-SSIM
+0.2
+Lidar depth
+0.1
+Lidar intensity
+1.0
+Lidar ray drop
+0.1
+Lidar line of sight
+0.1
+MCMC opacity regularization
+0.005
+MCMC scale regularization
+0.001
+Table 7. Learning rates of the body parameters, in addition to those
+of IDSplat [22]. Adam [S2]; after a warm-up from 10−8 over the
+given number of steps, the learning rate decays exponentially to its
+final value at the last step.
+Parameters
+Initial LR
+Final LR
+Warm-up
+Skeleton offsets ∆z,
+and translational pose
+10−3
+10−4
+1500
+Pose offsets ∆θt
+10−4
+2 × 10−5
+1500
+B. Datasets and evaluation
+Table 8 summarizes the settings. Reconstruction is evalu-
+ated on all training frames and NVS on the held-out frames,
+with the cameras and lidar sweeps of those frames held out.
+At held-out frames, instance trajectories are interpolated be-
+tween the neighboring training frames, and pedestrian poses
+as described in Sec. A.
+OmniRe setting (WOD): The eight Waymo [41] scenes
+of OmniRe [5] and UnIRe [27] are listed in Tab. 9. NVS
+holds out the frames at positions 10, 20, 30, .. .
+of each
+range, counted from its first frame, for all three cameras
+and the lidar. For the sparse settings (Sec. E), every sec-
+ond frame (50%), every third frame (33%), or every fourth
+frame (25%) are used for training and all other frames are
+held out.
+Single camera (WOD): AD-GS [51] supports only the
+front camera, so we compare with it on the OmniRe split
+with the front camera alone, with the same frames and held-
+out frames.
+Full resolution (WOD): We also evaluate our method at
+full resolution (1920×1280) to support future comparisons
+at higher fidelity.
+PandaSet: We follow the protocol of IDSplat and use the
+PandaSet [49] sequences 001, 011, 016, 028, 053, 063, 084,
+106, 123 and 158, with all six cameras at full resolution
+(1920×1080) and every second frame held out.
+KITTI: We evaluate on KITTI with two protocols. The
+protocol of PVG [4] uses the KITTI-MOT [9] sequences
+0001 (frames 380–431), 0002 (140–224) and 0006 (65–
+120) with both cameras at full resolution and holds out ev-
+3
+
+
+Table 8. Evaluation settings. Cameras: F front, FL front left, FR front right, L and R the left and right KITTI cameras. Frame ranges
+include both the first and the last frame.
+Setting
+Data
+Scenes
+Cameras
+Resolution
+Held out for NVS
+Results
+OmniRe split [5]
+WOD
+8
+F, FL, FR
+960×640
+every 10th frame
+Tabs. 1, 2 and 4
+front camera
+WOD
+8
+F
+960×640
+every 10th frame
+Tab. 1
+full resolution
+WOD
+8
+F, FL, FR
+1920×1280
+every 10th frame
+Tab. 1
+sparse
+WOD
+8
+F, FL, FR
+960×640
+50, 67 or 75% of frames (evenly spaced)
+Tabs. 5 and 13
+PandaSet [22]
+PandaSet
+10
+all six
+1920×1080
+every 2nd frame
+Tab. 3
+KITTI PVG [4]
+KITTI-MOT
+3
+L, R
+1242×375
+every 4th frame
+Tab. 12
+KITTI UnIRe [27]
+KITTI Raw
+4
+L, R
+621×187
+every 10th frame
+Tab. 12
+CoDa-4DGS [39]
+WOD, dynamic NOTR
+32
+F, FL, FR
+960×640
+– (reconstruction)
+Tab. 10
+SplatFlow [42]
+WOD, PVG split
+4
+F, FL, FR
+960×640
+every 4th frame
+Tab. 11
+Table 9. The eight Waymo scenes of the OmniRe split. Frame
+ranges include both the first and the last frame.
+Scene Segment
+Frames
+23 10455472356147194054 1560 000 1580 000
+0–149
+114 12505030131868863688 1740 000 1760 000
+0–149
+172 1382515516588059826 780 000 800 000
+30–179
+327 16951470340360921766 2840 000 2860 000
+0–149
+552 4487677815262010875 4940 000 4960 000
+0–139
+621 5846229052615948000 2120 000 2140 000
+0–139
+703 7761658966964621355 1000 000 1020 000
+0–169
+788 9653249092275997647 980 000 1000 000
+130–198
+ery fourth frame, starting from the fourth (positions 3, 7,
+11, . . .
+of each range, PVG’s testhold of 4).
+The pro-
+tocol of UnIRe [27] uses the KITTI Raw [9] drives 0001
+(all 108 frames), 0018, 0059 and 0091 (frames 0–199) of
+2011 09 26, taken from UnIRe’s released configuration,
+with both cameras at half resolution (621×187), and holds
+out the frames at positions 10, 20, 30, .... Moving pedes-
+trians appear only in drives 0059 and 0091.
+CoDa setting (dynamic NOTR): As in the released code
+of CoDa-4DGS [39], we use frames 0–49 of the 32 dy-
+namic scenes of NOTR [54], with the three front cameras
+at 960×640, and evaluate reconstruction only.
+SplatFlow setting (WOD): SplatFlow [42] uses four of the
+Waymo scenes of PVG [4]: 17 (frames 61–108), 22 (26–
+73), 50 (6–53) and 81 (26–73). We use them with the three
+front cameras at 960×640 and hold out every fourth frame.
+Pedestrians move in scenes 50 and 81.
+Metrics: PSNR and SSIM [47] are computed on the full
+image, and LPIPS [57] with AlexNet [S4] features, except
+on KITTI and in the CoDa and SplatFlow settings, where
+our rows and those of IDSplat use VGG features, as the
+evaluation code of PVG [4]. DPSNR is the PSNR com-
+puted only within the image regions of moving objects,
+as in EmerNeRF [54]. We compute it separately for each
+class. On Waymo, the region of a ground-truth 3D box
+is the 2D rectangle that bounds its eight projected corners,
+clipped to the image. Boxes with a horizontal speed of at
+most 1 m/s, without lidar points (likely occluded), or with a
+corner that cannot be projected are skipped. On PandaSet
+and KITTI, we compute the same regions from the boxes of
+each dataset, at the image time, and skip a box if a corner
+lies behind the camera or no lidar point of the nearest sweep
+falls inside it. For each class, DPSNR is averaged over the
+images in which it occurs and then over the scenes. The
+CoDa setting only reports DPSNR over all moving objects.
+The boxes are used only for evaluation.
+The lidar metrics follow SplatAD [12]. The metrics con-
+sist of the median squared depth error and the RMSE of the
+intensity over returned rays, the accuracy of the predicted
+ray drop over all rays, and the Chamfer distance, the sum of
+the squared distances from each point to the nearest point of
+the other point cloud in both directions, divided by the num-
+ber of measured points. All are computed on the held-out
+sweeps and averaged over the sweeps and then the scenes.
+Pedestrian points: For the pedestrian columns of Tab. 2,
+we evaluate the lidar rays that hit pedestrians, which are de-
+fined as the rays whose measured point lies inside a ground-
+truth pedestrian box of the sweep, enlarged by 0.1 m. We
+evaluate only the pedestrians that our method reconstructs.
+At each held-out frame, every track present at that time is
+matched one-to-one to the nearest bounding box whose cen-
+ter is within 1 m of it. The Chamfer distance is computed
+separately for each box and averaged over the boxes with
+rendered points. The metric is thus averaged per pedestrian
+rather than per sweep.
+Baselines: We provide more detail about the baselines used
+in this work.
+OmniRe Setting: The rows of OmniRe, UnIRe with and
+without ground-truth boxes, EmerNeRF, PVG and DeSiRe-
+GS are from UnIRe [27].
+SplatAD [12] is trained with
+ground-truth boxes in its published configuration, in which
+pedestrians are not modeled as actors. DIAL-GS [40] is
+trained with the authors’ Waymo configuration, and ID-
+Splat [22] with its released code and Grounded-SAM 2 [35]
+masks. AD-GS [51] is trained with its released code on the
+front camera. These runs are scored by us with the same
+images, regions and metrics as our method. For the qualita-
+tive comparisons (Sec. D), the instance decomposition and
+4
+
+
+Table 10.
+Reconstruction in the CoDa setting [39] (dynamic
+NOTR, three front cameras, frames 0–49). DPSNR over all mov-
+ing objects; PSNR and DPSNR in dB. We use VGG for LPIPS
+here. All methods are annotation-free. First , second , third .
+Method
+PSNR↑SSIM↑LPIPS↓DPSNR↑
+EmerNeRF [54]
+28.16
+0.806
+0.228
+24.32
+4DGS [S5]
+31.04
+0.908
+0.124
+26.88
+S3Gaussian [S6]
+32.39
+0.920
+0.097
+28.39
+CoDa-4DGS [39]
+32.86
+0.927
+0.086
+29.25
+IDSplat (rigid) [22]
+36.11
+0.964
+0.098
+34.53
+IDSplat2 (ours)
+36.33
+0.965
+0.096
+35.03
+the downstream evaluation, which need rendered images,
+we run UnIRe with its released code, without ground-truth
+boxes; over the eight scenes, our runs reach an NVS PSNR
+of 30.29 dB, against 31.56 dB in its paper, with scene 114
+the furthest below (26.65 dB).
+PandaSet: The baseline rows are from IDSplat. We reran
+the IDSplat experiments with its released code and only
+added the pedestrian DPSNR calculation.
+KITTI: The rows of the PVG protocol are from DIAL-
+GS [40], which repeats those of DeSiRe-GS [32] and
+PVG [4]. AD-GS results are from its paper. The rows of
+the UnIRe protocol are from UnIRe. The released IDSplat
+code has no KITTI loader, so the IDSplat rows are using
+the IDSplat model but the KITTI dataloading and prepro-
+cessing is our implementation. We use SAM 3 masks for
+both IDSplat and our method in this table.
+CoDa and SplatFlow Settings: The baseline rows in
+Tab. 10 and Tab. 11 are from CoDa-4DGS [39] and from
+SplatFlow [42], respectively; IDSplat is run by us with its
+released code and Grounded-SAM 2 masks.
+C. Additional results
+Tables 10 to 12 give the results in the further settings of
+Sec. B. In these tables, only metrics reported by the base-
+lines are given.
+Since the background and the vehicles
+keep the representation of IDSplat, the posable bodies can
+change the results only where pedestrians move. The Om-
+niRe scenes were selected since they include many pedes-
+trians. The settings in this section include fewer, and thus
+we expect full-image metrics closer to those of IDSplat and
+smaller gains on pedestrian-specific metrics than in Tab. 1.
+CoDa setting (Dynamic NOTR): Our method and IDSplat
+reconstruct these scenes with higher image quality than the
+methods that model dynamic objects without instances, in-
+cluding CoDa-4DGS, and this difference is larger in the dy-
+namic regions of the images. Our method is slightly ahead
+of IDSplat over all moving objects, likely due to the pedes-
+trians in the scenes, though in NOTR the pedestrians are
+often a small part of the images.
+SplatFlow setting (PVG scenes):
+In Tab. 11, our full-
+image metrics match those of IDSplat, so adding posable
+pedestrians does not degrade the rest of the scene. As ex-
+plained in Sec. B, there are not many moving pedestrians in
+these scenes.
+KITTI: Moving pedestrians are rare on KITTI. The three
+KITTI-MOT sequences contain a single standing pedes-
+trian, and of the four KITTI Raw drives only 0059 and 0091
+contain moving pedestrians.
+The comparison (Tab. 12)
+therefore mainly tests whether the extended representation
+affects the reconstruction of the rest of the scene. In both
+protocols, our results are on par with IDSplat, and both are
+ahead of the other annotation-free methods in PSNR and
+SSIM.
+D. Qualitative results
+Figure
+6
+shows
+further
+qualitative
+results
+on
+WOD.
+We
+also
+present
+more
+examples
+of
+in-
+stance decomposition in Fig. 7 and in a video up-
+loaded
+together
+with
+this
+supplementary
+material
+(instance decomposition all scenes.mp4).
+The video shows the reconstructed images and instance
+decomposed 3D Gaussians of all 8 scenes in the OmniRe
+subset.
+E. Learned interpolation
+We investigate how the reconstructed pedestrians behave
+when fewer training frames are available.
+Although the
+shared skeleton keeps the body geometry consistent across
+time, the poses between observations must be inferred, and
+the gaps between observations grow as frames are removed.
+We therefore train on 50%, 33% and 25% of the frames of
+the OmniRe split (Sec. B) and render the same models at
+the held-out frames with interpolation alone, with the cor-
+rection network (Sec. A) and with CondMDI [6] in its place
+(Tab. 13). Besides the rendering metrics, we measure the
+distance between the joints of the rendered pose and those
+of the pose that SAM 3D Body estimates independently at
+the held-out frame, relative to the pelvis.
+With half of the frames, most gaps last one frame, lin-
+ear interpolation already approximates the intermediate mo-
+tion well, and the correction network changes the render-
+ing metrics little. As the gaps grow, interpolation increas-
+ingly misses the motion between observations, most visibly
+as legs that stay together within a step, and the correction
+network recovers part of it: with a third and a quarter of
+the frames, it improves pedestrian DPSNR and lowers the
+joint errors, most for the feet. The joint errors are measured
+against independent SAM 3D Body estimates, not against
+ground-truth poses, so they show how close the poses are to
+those of the estimator rather than to the true motion. That
+the rendering metrics, which compare with the images, im-
+prove consistently in the same settings indicates that the cor-
+5
+
+
+Table 11. Reconstruction and NVS in the SplatFlow setting [42] (the 4 Waymo scenes of PVG [4], three front cameras, every 4th frame
+held out). PSNR in dB. We use VGG for LPIPS here. First , second , third .
+Reconstruction
+NVS
+Method
+Anno.
+free
+Inst.
+decomp.
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+EmerNeRF [54]
+✓
+×
+28.11
+0.786
+0.373
+25.92
+0.763
+0.384
+PVG [4]
+✓
+×
+32.46
+0.910
+0.229
+28.11
+0.849
+0.279
+DeSiRe-GS [32]
+✓
+×
+33.61
+0.919
+0.204
+29.75
+0.878
+0.213
+SplatFlow [42]
+✓
+×
+33.64
+0.951
+0.198
+28.71
+0.874
+0.239
+IDSplat [22]
+✓
+✓
+35.94
+0.955
+0.109
+30.06
+0.879
+0.181
+IDSplat2 (ours)
+✓
+✓
+35.99
+0.956
+0.107
+30.04
+0.878
+0.181
+Table 12. Reconstruction and NVS on KITTI [9]. PSNR in dB; our rows use LPIPS with VGG. AD-GS holds out every 4th frame from
+the 4th frame on and uses LPIPS with AlexNet. Colors rank the annotation-free methods. First , second , third .
+Reconstruction
+NVS
+Method
+Anno.
+free
+Inst.
+decomp.
+PSNR↑
+SSIM↑
+LPIPS↓PSNR↑
+SSIM↑
+LPIPS↓
+KITTI-MOT, PVG protocol
+NSG [S7]
+×
+✓
+19.19
+0.683
+0.189
+17.78
+0.645
+0.312
+MARS [S8]
+×
+✓
+27.96
+0.900
+0.185
+24.31
+0.845
+0.160
+S-NeRF [S9]
+✓
+✓
+19.23
+0.664
+0.193
+18.71
+0.606
+0.352
+StreetSurf [S10]
+✓
+×
+24.14
+0.819
+0.257
+22.48
+0.763
+0.304
+3DGS [15]
+✓
+×
+21.02
+0.811
+0.202
+19.54
+0.776
+0.224
+SUDS [S11]
+✓
+×
+28.83
+0.917
+0.147
+26.07
+0.797
+0.131
+EmerNeRF [54]
+✓
+×
+26.95
+0.828
+0.218
+25.24
+0.801
+0.237
+PVG [4]
+✓
+×
+32.83
+0.937
+0.070
+27.43
+0.896
+0.114
+DeSiRe-GS [32]
+✓
+×
+33.94
+0.949
+0.040
+28.87
+0.901
+0.106
+DIAL-GS [40]
+✓
+✓
+34.23
+0.954
+0.039
+28.34
+0.911
+0.084
+AD-GS [51]
+✓
+×
+–
+–
+–
+29.16
+0.920
+0.033
+IDSplat [22]
+✓
+✓
+34.35
+0.959
+0.056
+29.82
+0.922
+0.094
+IDSplat2 (ours)
+✓
+✓
+34.31
+0.959
+0.057
+29.79
+0.922
+0.095
+KITTI Raw, UnIRe protocol
+HUGS [58]
+×
+✓
+27.14
+0.908
+0.082
+23.91
+0.750
+0.094
+StreetGS [53]
+×
+✓
+27.59
+0.910
+0.065
+24.15
+0.793
+0.084
+OmniRe [5]
+×
+✓
+28.22
+0.916
+0.072
+26.52
+0.881
+0.081
+EmerNeRF [54]
+✓
+×
+26.95
+0.831
+0.197
+25.11
+0.801
+0.227
+PVG [4]
+✓
+×
+27.40
+0.895
+0.097
+24.34
+0.819
+0.121
+DeSiRe-GS [32]
+✓
+×
+28.62
+0.921
+0.085
+25.32
+0.846
+0.096
+UnIRe [27]
+✓
+✓
+28.92
+0.929
+0.064
+26.10
+0.884
+0.079
+IDSplat [22]
+✓
+✓
+33.98
+0.971
+0.043
+29.04
+0.924
+0.078
+IDSplat2 (ours)
+✓
+✓
+34.08
+0.971
+0.044
+29.14
+0.924
+0.078
+rection moves the poses towards the observed motion. The
+comparison therefore favors the correction network, which
+is trained to reproduce SAM 3D Body estimates.
+CondMDI is a pretrained diffusion model for motion in-
+betweening, which we apply zero-shot. For each gap, a
+2 s window of the observed poses around it is converted
+to the HumanML3D representation of CondMDI at 20 fps,
+with all observations as keyframes, and one sample is gen-
+erated. Its correction at the held-out time is its own pose
+there minus the linear interpolation of its output between the
+two surrounding observations, computed for the 22 joints
+matched by name to those of SMPL; every other MHR joint
+takes the correction of the nearest matched joint, and it is
+applied to the joint positions for the same gaps and pedes-
+trians as our correction network. At every density, Cond-
+MDI changes the results much less than our correction net-
+work. A likely reason is that a model trained on clean mo-
+tion capture stays close to the given keyframes and does not
+complete the steps that noisy 10 Hz observations miss. The
+matching between the MHR and SMPL skeletons may also
+introduce errors.
+In Figs. 8 to 11, we provide more qualitative examples
+of the effect of our learned interpolation approach.
+6
+
+
+GT
+Ours
+IDSplat
+UnIRe
+OmniRe
+Figure 6. NVS of pedestrians at held-out frames of the WOD OmniRe split, as in Fig. 3. OmniRe uses ground-truth boxes.
+F. Downstream perception
+The downstream evaluation (Tab. 5) uses every held-out
+frame of the three cameras in each sparse split of the Om-
+niRe scenes (Sec. B): 1,656 images with 22,931 Waymo 2D
+pedestrian boxes at 50% of the frames, 2,235 images with
+30,939 boxes at 33%, and 2,508 images with 34,695 boxes
+at 25%. Our renderings use the correction network (Sec. A),
+and the row without the learned interpolation renders the
+same models with interpolation alone. IDSplat uses its re-
+leased code and Grounded-SAM 2 masks, and UnIRe its
+released code without ground-truth boxes, both trained by
+7
+
+
+GT
+Ours
+IDSplat
+UnIRe
+t −1 (observed)
+t (held out)
+t + 1 (observed)
+GT
+Ours
+IDSplat
+UnIRe
+t −1 (observed)
+t (held out)
+t + 1 (observed)
+Figure 7. Rendered instance masks at a held-out frame t and at the neighboring training frames, with our projected MHR skeleton at t, as
+in Fig. 4. Left: scene 23, front camera. Right: scene 788, front camera.
+Table 13. Novel view synthesis on the OmniRe split with fewer
+training frames. Each group of rows renders the same models, with
+poses between observations interpolated, corrected by our correc-
+tion network, or corrected by CondMDI [6]. PSNR and DPSNR
+in dB. Joint error is measured on walking pedestrians at held-out
+frames, against the body estimated in that frame, for the feet, the
+knees, the hands and the mean over all 127 joints.
+Joint error (cm)↓
+Frames Pose origin
+PSNR↑DPSNR↑
+ped.
+Feet Knees Hands All
+50%
+Interpolation
+33.69
+27.35
+10.57 7.36
+9.73 8.59
++ correction network 33.68
+27.37
+10.00 7.06
+9.64 8.46
++ CondMDI
+33.71
+27.38
+10.52 7.33
+9.76 8.61
+33%
+Interpolation
+32.29
+25.54
+12.16 8.16 10.28 9.17
++ correction network 32.48
+25.87
+10.54 7.36 10.06 8.80
++ CondMDI
+32.32
+25.58
+12.16 8.16 10.31 9.19
+25%
+Interpolation
+31.30
+24.52
+13.93 9.04 11.06 9.89
++ correction network 31.61
+25.03
+11.12 7.68 10.73 9.27
++ CondMDI
+31.31
+24.53
+14.03 9.09 11.13 9.94
+us on the same frames. The real images are resized to the
+render resolution of 960×640 before inference.
+Detection: ViTDet [18] is the Cascade Mask R-CNN with
+a ViT-H backbone trained on COCO [20], of which we
+keep the person class, and Grounding DINO [23] is the base
+model with the text prompt “pedestrian.”. AP50 is the all-
+point average precision against the Waymo 2D pedestrian
+boxes at an IoU of 0.5, over the detections with a score of at
+least 0.05. DA follows [21]. The detections with a score of
+at least 0.5 in the rendered and in the real image are matched
+greedily at an IoU of 0.5, and each match is weighted by the
+ratio of the smaller to the larger box area. The weighted re-
+call is computed in both directions, once with the real and
+once with the rendered detections as reference, and DA is
+the mean of the two, averaged over frames. A frame with-
+out detections in either image counts as full agreement.
+Pose estimation: ViTPose [52] is ViTPose+ huge with its
+COCO head, applied to crops of the labeled Waymo 2D
+boxes of the pedestrians with keypoint labels for 3,732,
+5,152 and 5,556 pedestrians at 50, 33 and 25% of the
+frames. The 13 COCO keypoints with a Waymo counter-
+part are scored where Waymo marks them as not occluded.
+PCK [56] counts a keypoint as correct within 0.1 of the box
+height, and OKS [20] uses the COCO keypoint constants
+with the box area as the object scale.
+8
+
+
+GT
+w/o learned interp.
+with learned interp.
+t −0.2 s (observed)
+t (held out)
+t + 0.2 s (observed)
+Figure 8. Scene 23, front camera, 25% of training frames.
+GT
+w/o learned interp.
+with learned interp.
+t −0.2 s (observed)
+t (held out)
+t + 0.2 s (observed)
+Figure 9. Scene 788, front camera, 25% of training frames.
+G. Re-posing
+To re-pose a pedestrian, we use the pose of another
+pedestrian in the scene.
+A target pedestrian takes the
+124 joint angles of a source pedestrian frame by frame,
+and keeps its global translation and rotation, its transla-
+tional parameters, its skeleton and its Gaussians, so the
+re-posed body has the bone lengths, position and head-
+GT
+w/o learned interp.
+with learned interp.
+t −0.2 s (observed)
+t (held out)
+t + 0.2 s (observed)
+Figure 10. Scene 23, front right camera, 25% of training frames.
+GT
+w/o learned interp.
+with learned interp.
+t −0.3 s (observed)
+t (held out)
+t + 0.1 s (observed)
+Figure 11. Scene 788, front left camera, 33% of training frames.
+ing of the target.
+We include more examples of repos-
+ing in two videos included in the supplementary material
+(reposing scene621 62 takes 71 pose.mp4 and
+reposing scene788 42 takes 12 pose.mp4).
+9
+
+
+Table 14. Runtime on the OmniRe split (NVS) on one NVIDIA
+A100 GPU, median over the eight scenes. Preprocessing and op-
+timization in minutes per scene; inference rate in megapixels per
+second. †AD-GS supports only the front camera and is run on it
+alone; the other methods use the three front cameras.
+Method
+Preproc.
+Optim.
+Total
+MP/s
+UnIRe [27]
+44.1
+47.2
+91.2
+14.5
+AD-GS† [51]
+40.2
+85.6
+128.1
+29.9
+DIAL-GS [40]
+212.8
+131.5
+344.5
+36.3
+IDSplat [22]
+17.1
+59.0
+75.4
+27.7
+IDSplat2 (ours)
+46.7
+75.8
+122.9
+11.7
+H. Runtime analysis
+We measure the runtime on the OmniRe split in the NVS
+setting (Tab. 8), with one NVIDIA A100 GPU per scene,
+and report the median over the eight scenes (Tab. 14). Pre-
+processing covers everything before the scene optimization:
+for our method and IDSplat the instance masks, the body
+estimates and the initialization of instances and Gaussians,
+and for the other methods their own inputs, such as opti-
+cal flow, depth and semantic maps, camera tracking or, for
+DIAL-GS, its two first-stage optimizations. Evaluation dur-
+ing training and the conversion of the raw Waymo data are
+excluded. The inference rate is measured by rendering the
+held-out views after a warm-up and timing only the render
+call. For our method and IDSplat, only the RGB image is
+rendered.
+Optimization takes most of the time of our method
+(Tab. 15). Most of the preprocessing is spent in the two
+pretrained models: SAM 3 runs one detection and track-
+ing pass per text prompt and camera, and SAM 3D Body
+one estimate per pedestrian masklet and frame. The steps
+we add on top of them, masklet refinement, body align-
+ment and skinning setup, take about two minutes per scene,
+and the steps inherited from IDSplat, from data loading to
+the initialization of the Gaussians, about a tenth of the to-
+tal time. Compared with the other methods (Tab. 14), our
+method takes longer than IDSplat, partly because the bodies
+are posed and deformed at every optimization step, about as
+long as AD-GS, longer than UnIRe and considerably less
+than DIAL-GS. At inference, posing the bodies, interpolat-
+ing the MHR parameters, applying the correction network
+and deforming the Gaussians, takes about half of the render
+time, which makes our method the slowest of the compared
+methods at about 19 frames per second at 960×640.
+I. Limitations
+We discuss the limitations of the main paper in more detail.
+Carried objects and loose clothing: We do not explicitly
+model clothing or accessories and the body model describes
+the body only. Gaussians of bags, carried objects and loose
+Table 15. Runtime of our method per component: minutes per
+scene (median over the eight scenes of the OmniRe split, so the
+components do not add up exactly to the total) and share of the
+total time.
+Component
+Time (min)
+Share (%)
+Instance masks (SAM 3)
+12.3
+10.0
+Masklet refinement
+0.9
+0.7
+SAM 3D Body
+19.6
+15.9
+Data loading
+5.0
+4.0
+Point painting and instance merging
+1.0
+0.8
+Body alignment
+0.8
+0.6
+Registration
+4.4
+3.6
+Smoothing
+1.4
+1.2
+Gaussian initialization
+1.4
+1.1
+Skinning setup
+0.2
+0.2
+Optimization
+75.8
+61.6
+Total
+122.9
+100.0
+Original
+Re-posed
+Figure 12. Re-posing a pedestrian who carries a bag (scene 788,
+front camera). The bag is not part of the body model, so its Gaus-
+sians follow the nearest body parts: when the arm and leg take the
+new pose, the bag splits between the hand and the leg.
+clothing, which are initialized from lidar points, inherit the
+skinning weights of their nearest body part. At observed
+poses, they are optimized to match the images, but under
+a new pose they follow that body part, which is sometimes
+not how those objects are meant to move. Figure 12 shows
+the result.
+Unobserved surfaces: Gaussians are optimized only where
+a pedestrian was observed. Changing a pedestrian’s orien-
+tation or pose may expose surfaces that were occluded or
+never seen. Figure 13 shows a pedestrian turned to face the
+opposite direction. Edits are therefore most reliable when
+the pedestrian keeps the observed side towards the camera.
+Shadows and reflections: Shadows that a moving object
+casts, and its reflections in windows or wet roads, move
+with the object, so the optimization can explain them with
+the Gaussians of its instance, near its surface. Such effects
+are then moved with the object when it is edited, instead of
+following the scene lighting, and are left behind in the back-
+ground where the object was removed. Modeling them ex-
+10
+
+
+Original
+Turned by 180 ∘
+Figure 13. Turning a pedestrian by 180° about its vertical axis
+(scene 788, front camera). The camera now sees surfaces that were
+not observed during recording, and the view-dependent colors of
+the Gaussians, which do not turn with the pedestrian, are evaluated
+for directions they were not fitted to.
+Image
+Instance-decomposed 3D Gaussians
+Figure 14. A car (scene 23, front-left camera, held-out frame)
+and the rendered instances (right). The instance of the car in front
+(blue) includes a flat region below it, where its shadow falls on the
+road. The shadow is represented by the car’s Gaussians.
+plicitly would require a representation of the lighting, which
+the method does not have. Figure 14 shows a car whose in-
+stance includes its shadow.
+Errors of the zero-shot models: The method relies on
+SAM 3 and SAM 3D Body without fine-tuning. A pedes-
+trian that SAM 3 misses, or tracks in too few frames, is not
+reconstructed as an instance and remains part of the back-
+ground, where it cannot be edited and is rendered blurred
+where it moves. The masklet refinement resolves duplicate
+and drifting masklets, but not missing ones. SAM 3D Body
+estimates each frame independently and sometimes con-
+fuses the front and the back of a pedestrian. The body re-
+finement corrects some of these estimates, but where it does
+not, interpolating towards such an estimate produces a turn
+that the pedestrian did not make. These errors are more fre-
+quent for small, distant, or occluded pedestrians, which are
+observed in few pixels and lidar points and are also ren-
+dered less faithfully. For example, in Fig. 15, a partially oc-
+cluded person in a wheelchair is mistaken for a short stand-
+Image
+SAM 3D Body
+Figure 15. SAM 3D Body applied to a wheelchair with a jacket
+over it (scene 327, front-left camera). SAM 3 tracks it as a per-
+son, and SAM 3D Body fits a standing body to it (right, projected
+skeleton).
+ing pedestrian.
+Supplementary references
+[S1] Shakiba Kheradmand, Daniel Rebain, Gopal Sharma, Wei-
+wei Sun, Yang-Che Tseng, Hossam Isack, Abhishek Kar,
+Andrea Tagliasacchi, and Kwang Moo Yi. 3D Gaussian
+splatting as Markov chain Monte Carlo. In Advances in
+Neural Information Processing Systems (NeurIPS), 2024.
+[S2] Diederik P. Kingma and Jimmy Ba. Adam: A method for
+stochastic optimization. In International Conference on
+Learning Representations (ICLR), 2015.
+[S3] Ilya Loshchilov and Frank Hutter. Decoupled weight de-
+cay regularization. In International Conference on Learn-
+ing Representations (ICLR), 2019.
+[S4] Alex Krizhevsky, Ilya Sutskever, and Geoffrey E. Hin-
+ton. ImageNet classification with deep convolutional neu-
+ral networks. In Advances in Neural Information Process-
+ing Systems (NeurIPS), volume 25, 2012.
+[S5] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xi-
+aopeng Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xing-
+gang Wang. 4D Gaussian splatting for real-time dynamic
+scene rendering. In IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 20310–
+20320, 2024.
+[S6] Nan Huang, Xiaobao Wei, Wenzhao Zheng, Pengju An,
+Ming Lu, Wei Zhan, Masayoshi Tomizuka, Kurt Keutzer,
+and Shanghang Zhang. S3Gaussian: Self-supervised street
+Gaussians for autonomous driving. In IEEE International
+Conference on Robotics and Automation (ICRA), 2026.
+[S7] Julian Ost, Fahim Mannan, Nils Thuerey, Julian Knodt,
+and Felix Heide. Neural scene graphs for dynamic scenes.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 2856–2865, 2021.
+[S8] Zirui Wu, Tianyu Liu, Liyi Luo, Zhide Zhong, Jianteng
+Chen, Hongmin Xiao, Chao Hou, Haozhe Lou, Yuantao
+11
+
+
+Chen, Runyi Yang, Yuxin Huang, Xiaoyu Ye, Zike Yan,
+Yongliang Shi, Yiyi Liao, and Hao Zhao.
+MARS: An
+instance-aware, modular and realistic simulator for au-
+tonomous driving. In Artificial Intelligence, pages 3–15.
+Springer Nature Singapore, 2024.
+[S9] Ziyang Xie, Junge Zhang, Wenye Li, Feihu Zhang, and Li
+Zhang. S-NeRF: Neural radiance fields for street views.
+In International Conference on Learning Representations
+(ICLR), 2023.
+[S10] Jianfei Guo, Nianchen Deng, Xinyang Li, Ye-Qi Bai, Bo-
+tian Shi, Chi-Yu Wang, Chenjing Ding, Dongliang Wang,
+and Yi-Kang Li. StreetSurf: Extending multi-view im-
+plicit surface reconstruction to street views. arXiv preprint
+arXiv:2306.04988, 2023.
+[S11] Haithem Turki, Jason Y. Zhang, Francesco Ferroni, and
+Deva Ramanan. SUDS: Scalable urban dynamic scenes.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), 2023.
+12

@@ -1,0 +1,1520 @@
+Reconstructing High-Fidelity 3D Part Assemblies via Gaussian Splatting
+Wenhao Li1
+Zixuan Chen1B
+Jianhuang Lai1,2,3
+Xiaohua Xie1,2,3
+1School of Computer Science and Engineering, Sun Yat-sen University, Guangzhou, China
+2Guangdong Province Key Laboratory of Information Security Technology, China
+3Key Laboratory of Machine Intelligence and Advanced Computing, Ministry of Education, China
+{liwh258, chenzx3}@mail2.sysu.edu.cn, {stsljh, xiexiaoh6}@mail.sysu.edu.cn
+(a) Gaussian Parts
+(b) 3D Part Assembly and Disassembly
+Assembly Demonstration Video
+Insert the magazine.
+Slide in the handle.
+Tighten the screw.
+Insert the bottom grip.
+Insert the staples.
+Close the handle.
+Screw Motion
+Revolution 
+Translation
+Screw Motion
+Revolution 
+Translation
+(c) Novel-view Synthesis
+(d) Part-level Motion
+Assembly
+Disassembly
+Place the base.
+Figure 1. AssemblyGS is the first framework for reconstructing high-fidelity 3D part assemblies from videos using 3D Gaussian Splatting
+(3DGS) [10]. (a) Given Gaussian parts reconstructed from multi-view images, (b) AssemblyGS progressively assembles them into a
+complete object by recovering assembly poses and motions from visual demonstration. The reconstructed object supports 3D part assembly
+and disassembly, as well as (c) novel-view synthesis and (d) part-level motion. Project page: https://narcissusex.github.io/AssemblyGS.
+Abstract
+3D part assembly aims to arrange and connect individ-
+ual components into functional objects by determining their
+spatial configurations and assembly relationships. How-
+ever, existing methods primarily focus on geometric rea-
+soning and assembly feasibility. They often rely on prede-
+fined CAD models or point clouds and do not directly target
+high-fidelity 3D assembly reconstruction for immersive vi-
+sualization and interactive applications. In this paper, we
+propose AssemblyGS, the first framework for reconstruct-
+ing high-fidelity 3D part assemblies from assembly demon-
+stration videos using 3D Gaussian Splatting. Specifically,
+we introduce a Gaussian Assembly Tree (GAT) that uni-
+fies part-level Gaussian representations, relative assembly
+poses, and motion parameters within a hierarchical struc-
+ture. For each assembly step, we estimate the relative pose
+between the moving and reference units through occlusion-
+aware pose tracking, followed by parameterized motion es-
+timation and joint refinement of the assembled pose and mo-
+tion under a kinematic model. Finally, we integrate the re-
+covered assembly poses and motions to complete the GAT,
+with its root representing the complete assembled object.
+BCorresponding author.
+Experiments on synthetic and real-world data show that As-
+semblyGS achieves high-quality 3D reconstruction and ac-
+curate recovery of assembly poses and motions, enabling
+3D part assembly and disassembly.
+1. Introduction
+3D part assembly aims to arrange and connect individual
+components into functional objects by determining their
+spatial configurations and assembly relationships, playing
+an important role in robotic manipulation, and virtual manu-
+facturing [5, 8, 36]. Existing methods have investigated ge-
+ometric assembly reconstruction and part configuration es-
+timation from raw scans [17], point clouds [14, 16, 24], and
+CAD models [39]. Beyond geometric reasoning, other stud-
+ies have explored instruction-guided assembly understand-
+ing and planning [13, 34, 43], as well as video-based assem-
+bly understanding from real-world demonstrations [18].
+Despite these advances, existing assembly methods still
+struggle to reconstruct visually realistic 3D assembly assets
+and support 3D part assembly and disassembly. Moreover,
+many methods rely on predefined CAD models or point
+clouds, whose acquisition and preparation can be labor-
+intensive when digital models are not readily available. To-
+arXiv:2611.39035v1  [cs.CV]  28 Nov 2026
+
+
+gether, these limitations highlight the need to reconstruct
+high-fidelity 3D part assemblies from visual observations.
+A natural approach is to reconstruct individual parts from
+multiview images using 3D Gaussian Splatting [10] and
+progressively assemble them following the operations ob-
+served in an assembly demonstration video. However, real-
+izing this approach involves three key requirements. First,
+a hierarchical representation is needed to organize part-level
+Gaussians and their assembly relationships for 3D part as-
+sembly and disassembly. Second, severe occlusions and
+close interactions between moving and reference units make
+accurate relative pose estimation from videos challenging.
+Third, noisy and incomplete pose trajectories make it diffi-
+cult to recover consistent, parameterized assembly motions
+for interactive manipulation. These requirements motivate
+a unified framework that integrates hierarchical assembly
+representation with reliable pose and motion estimation.
+In this paper, we propose AssemblyGS, a novel frame-
+work for reconstructing high-fidelity 3D part assemblies
+from assembly demonstration videos using 3D Gaussian
+Splatting. Specifically, we introduce a Gaussian Assembly
+Tree (GAT) to represent the hierarchical relationships
+among individual parts and subassemblies, where each as-
+sembly operation integrates a moving unit into a reference
+unit through a relative assembled pose and a parameterized
+motion. We first reconstruct individual parts as 3D Gaus-
+sians from multi-view images and use their Gaussian repre-
+sentations to initialize the assembly reconstruction. Given
+an assembly demonstration video, we process the observed
+operations sequentially to recover how the individual parts
+are combined into larger subassemblies. For each assembly
+step, we estimate the relative pose of the moving unit w.r.t.
+the reference unit through occlusion-aware pose tracking.
+We then recover the parameterized motion from the esti-
+mated pose trajectory and jointly refine the assembled pose
+and motion using a kinematic model. Finally, we complete
+the GAT by integrating the recovered assembly poses and
+motions, with its root representing to the final object.
+To evaluate AssemblyGS, we construct a synthetic as-
+sembly dataset, Assembly-20, and conduct real-world ex-
+periments to assess reconstruction quality, assembly pose
+accuracy, and motion estimation performance. Experiments
+demonstrate that AssemblyGS achieves high-quality 3D re-
+construction and accurate recovery of assembly poses and
+motions, enabling 3D part assembly and disassembly.
+Overall, our contributions can be summarized as follows:
+• To the best of our knowledge, AssemblyGS is the first
+3DGS-based framework for reconstructing high-fidelity
+3D part assemblies from assembly demonstration videos.
+• We introduce a Gaussian Assembly Tree (GAT) that uni-
+fies part-level Gaussian representations, relative assem-
+bly poses, and motion parameters within a hierarchical
+structure. By progressively recovering assembly poses
+and motions from assembly videos, we construct the GAT
+whose root represents the complete assembled object.
+• Experiments on synthetic and real-world data demon-
+strate that AssemblyGS achieves high-quality 3D recon-
+struction and accurate assembly poses and motions, en-
+abling 3D part assembly and disassembly.
+2. Related Work
+3D Part Assembly. 3D part assembly focuses on deter-
+mining the spatial configurations and connections of in-
+dividual components to form complete objects, support-
+ing applications in robotic manipulation, and virtual man-
+ufacturing [5, 8, 36].
+Early studies investigated the re-
+construction of functional mechanical assemblies from raw
+3D scans [17], while PartNet [22] introduced a large-scale
+benchmark for fine-grained and hierarchical 3D part under-
+standing. Subsequent methods explored image-guided part
+assembly [14], progressive part pose estimation through
+graph reasoning [24], and joint prediction between para-
+metric CAD components [39]. Other methods investigated
+category-level multi-part assembly with joint constraints
+[16], instruction-guided assembly understanding and pose
+estimation [34, 43], and the grounding of assembly instruc-
+tions in real-world videos [18]. Recently, AssemblyDyno
+[13] introduced physics-aware assembly planning for com-
+plex industrial objects, while ZAP [26] explored zero-shot
+assembly planning using vision-language models.
+3D Representations. Neural radiance fields (NeRF) [21]
+implicitly represent 3D scenes using multilayer perceptrons
+and synthesize novel views through volume rendering [9]
+and alpha compositing [27]. NeRF-based representations
+have been extended to sparse-view reconstruction [33], effi-
+cient rendering [23], generative modeling [25], medical im-
+age reconstruction [2], and anti-aliasing [1]. In contrast, 3D
+Gaussian Splatting (3DGS) [10] explicitly represents scenes
+using 3D Gaussian primitives and enables efficient opti-
+mization and real-time novel-view rendering through differ-
+entiable splatting [12]. 3DGS has been extended to various
+applications, including text-to-3D generation [45], avatar
+synthesis [29], single-view reconstruction [31], watermark-
+ing [3], and SLAM [20]. Recent studies [4, 19, 40, 41]
+have further explored articulated object reconstruction us-
+ing 3DGS, enabling part-level geometry reconstruction and
+articulation parameter estimation.
+However, these meth-
+ods primarily focus on reconstructing articulated objects
+and modeling their motions across different states, rather
+than recovering sequential assembly operations to construct
+complete 3D assemblies from individual parts.
+3. Preliminary: 3D Gaussian Splatting
+3D Gaussian Splatting (3DGS) [10] represents a scene as
+a collection of anisotropic 3D Gaussians, each parameter-
+
+
+(c) Assembly Motion Estimation
+(a) Gaussian Assembly Tree
+(b) Assembly Pose Estimation
+Video Clip
+Point Traj.
+AllTracker
+SAM2
+Prompt
+Rendered View
+Matching
+Initialize
+6DoF Pose
+Observation
+Pose Tracking
+Pose Traj. & Terminal Pose
+Kinematic 
+Models
+Motion Candidates
+Motion Initialization
+Select
+Screw Motion
+Revolution 
+Translation
+Screw Motion
+Revolution 
+Translation
+Screw Motion
+Revolution 
+Translation
+axis
+Video Clip
+Joint Pose-Motion 
+Refinement
+Update
+Figure 2. Overview of our AssemblyGS. (a) Gaussian Assembly Tree (GAT) represents the progressive assembly of individual 3D
+Gaussian parts, where each assembly step incorporates a new part into the existing assembly and records its assembled pose Tk and
+motion parameters mk on the edge. (b) Given an assembly video clip, we employ AllTracker [6] and SAM2 [28] to identify the moving
+part and obtain its masks, followed by part matching and occlusion-aware pose tracking based on LOAR in Eq. (6) to estimate the initial
+6-DoF pose trajectory and final assembled pose. (c) Based on the estimated pose trajectory, we initialize candidate kinematic models,
+including translation, revolute motion, and screw motion, and jointly refine the assembled pose and motion parameters through LOAR. The
+refined pose and motion parameters are then recorded in GAT to support 3D part assembly and disassembly.
+ized by a mean µ ∈R3, covariance Σ ∈R3×3, opac-
+ity α ∈[0, 1], and view-dependent color c represented by
+spherical harmonics. The spatial distribution of each Gaus-
+sian is defined as:
+  \m at hc a l {
+G
+}(
+\ma t hbf {x}; \ bo
+l
+dsymbol {\mu },\boldsymbol {\Sigma })=\exp \left (-\frac {1}{2}(\mathbf {x}-\boldsymbol {\mu })^{\top }\boldsymbol {\Sigma }^{-1}(\mathbf {x}-\boldsymbol {\mu })\right ). \label {eq:gaussian} 
+(1)
+Given a camera pose T ∈SE(3) and intrinsic matrix
+K ∈R3×3, each 3D Gaussian is projected onto the image
+plane through perspective projection, yielding a 2D Gaus-
+sian with mean ˆµ and covariance ˆΣ. The rendered image is
+then obtained through alpha compositing:
+  \ha t
+ {
+\
+mat
+hbf 
+{I}
+}
+_{x
+,y } =\su
+m _ {i=1}^{ N^\ text {g}}\boldsymbol {c}_i\eta _i\prod _{j=1}^{i-1}(1-\eta _j),\quad \eta _i=\alpha _i\mathcal {G}((x,y);\hat {\boldsymbol {\mu }}_i,\hat {\boldsymbol {\Sigma }}_i), \label {eq:3dgs_rendering} 
+(2)
+where N g denotes the number of Gaussians, and the Gaus-
+sians are ordered by depth. The Gaussian parameters are
+optimized using an RGB reconstruction loss combining
+structural similarity and pixel-wise differences.
+4. Method
+In this section, we present AssemblyGS, a framework for
+reconstructing high-fidelity 3D part assemblies from assem-
+bly demonstration videos using 3D Gaussian Splatting. We
+first introduce the Gaussian Assembly Tree (GAT), which
+provides a unified hierarchical representation of part geom-
+etry, assembly poses, and motion parameters. For each as-
+sembly step, we estimate an initial 6-DoF pose trajectory
+of the moving part through rendering-based pose tracking.
+We then jointly refine the assembled pose and motion pa-
+rameters under a shared kinematic model. Finally, we pro-
+gressively construct the GAT by integrating the recovered
+assembly poses and motion parameters, with its root repre-
+senting the fully assembled object, enabling 3D part assem-
+bly and disassembly. The overview is illustrated in Figure 2.
+4.1. Gaussian Assembly Tree
+Inspired by the assembly tree representation [34], we intro-
+duce a Gaussian Assembly Tree (GAT) that integrates 3D
+Gaussians, relative assembly poses, and motion parameters
+into a unified hierarchical representation for 3D part assem-
+bly reconstruction. Given an object consisting of N rigid
+parts, we denote its part set as P = {Pi}N
+i=1. Each leaf
+node of GAT represents an individual part and its Gaussian
+representation, while each internal node represents a sub-
+assembly formed by adding a new part to an existing as-
+sembly. The final assembled pose and motion parameters
+are associated with the incoming part, while the existing as-
+sembly serves as the stationary reference.
+To initialize GAT, we independently reconstruct the
+Gaussian representation of each part in its local coordinate
+frame from calibrated multiview images and corresponding
+depth maps. The Gaussian parameters are optimized under
+RGB and depth supervision to obtain high-fidelity part-level
+representations. Throughout our framework, depth maps
+can be either directly captured or estimated from images
+using a depth estimation model.
+We then progressively construct the hierarchical assem-
+
+
+bly relationships from an assembly demonstration video
+consisting of K part-addition steps in chronological or-
+der.
+Each step k is represented by a video clip Ck =
+{(It
+k, Dt
+k)}Lk
+t=1, containing Lk RGB frames and their cor-
+responding depth maps. We assume that each step involves
+a single incoming part with one dominant assembly motion,
+and index the parts according to their assembly order. Start-
+ing from S0 = {P1}, we progressively update the assem-
+bled part set by incorporating a new part at each step:
+  \ math c al {S}_
+k = \m a t h c al {S}_{k-1}\cup \{P_{k+1}\}, \quad k=1,\ldots ,K. \label {eq:assembly_tree} 
+(3)
+Each resulting subassembly corresponds to an internal node
+vk of GAT, with S(vk) = Sk. For each incoming part, we
+estimate its final assembled pose Tk and motion parame-
+ters mk, which are associated with the corresponding GAT
+connection. The resulting subassembly is given by
+  \ma t hcal {H } (\ mathcal { S}_k)=\mathcal {H}(\mathcal {S}_{k-1})\cup \mathbf {T}_k\left (\mathcal {H}(P_{k+1})\right ), \label {eq:gat_update} 
+(4)
+where H(·) denotes the 3D Gaussians of a part or subassem-
+bly, and Tk transforms the incoming part into the coordi-
+nate frame of the stationary assembly. After all K = N −1
+part-addition steps, SK = P corresponds to the root of
+GAT, enabling 3D part assembly and disassembly.
+4.2. Assembly Pose Estimation
+For each assembly step k, we estimate an initial 6-DoF pose
+trajectory of the moving part relative to the stationary as-
+sembly from video clip Ck. Given the reconstructed 3D
+Gaussians of the moving part and stationary assembly, to-
+gether with the reference pose in the camera frame, we re-
+cover the moving part poses through rendering-based pose
+tracking. All poses are expressed w.r.t. the stationary assem-
+bly and transformed into the camera frame for rendering.
+Moving-Part Identification.
+We use AllTracker [6] to
+track pixels throughout the clip and identify regions of mo-
+tion. Specifically, we sample positive prompts from pixels
+that begin moving first and negative prompts from nearby
+stationary pixels, and employ SAM2 [28] to obtain the mov-
+ing part masks {Mt
+k}Lk
+t=1. We associate the tracked moving
+part with the reconstructed parts by matching its observa-
+tions against a few rendered reference views.
+Occlusion-Aware Pose Tracking. We first initialize the
+moving part pose in the first frame through a global search
+by sampling rotations in SO(3) and generating translation
+candidates from the observed depth.
+We evaluate these
+candidates based on their geometric consistency with the
+observed 3D points, while penalizing poses that occupy
+observed free space or penetrate the supporting surface.
+The highest-scoring candidates are further refined through
+rendering-based optimization, and the pose with the low-
+est rendering loss is selected as the initial estimate. Start-
+ing from the initialized pose, we perform occlusion-aware
+tracking by jointly rendering the moving part and station-
+ary assembly. Along with the rendered color ˆI, depth ˆD,
+and accumulated opacity ˆA, we obtain a soft visibility mask
+ˆF by assigning values of one and zero to the Gaussians of
+the moving part and stationary assembly, before alpha com-
+positing. We define the color, mask, and depth losses:
+  \beg i
+n
+ {a
+l
+ign
+ed} \mat h cal {L}
+_{\t
+ext 
+{colo r } }
+ &
+= \frac 
+{1}{
+|
+\ mathc a l
+ {R
+}|}\
+s
+um _{p \
+i
+n \
+m
+ath
+cal
+ {R }}\le f t |\hat
+ {\m
+ath b
+f
+ {I}}(p)-\hat {\mathbf {A}}(p)\mathbf {I}_k^t(p)\right |,\\ \mathcal {L}_{\text {mask}} &= 1-\frac {2\sum _p\hat {\mathbf {F}}(p)\mathbf {M}_k^t(p)}{\sum _p\hat {\mathbf {F}}(p)+\sum _p\mathbf {M}_k^t(p)},\\ \mathcal {L}_{\text {depth}} &= \frac {1}{|\mathcal {D}|}\sum _{p\in \mathcal {D}}\min \!\left (\bigl |\hat {\mathbf {D}}(p)-\hat {\mathbf {A}}(p)\mathbf {D}_k^t(p)\bigr |,c\right ), \end {aligned} \label {eq:assembly_render_terms} 
+(5)
+where R denotes the union of the observed moving part
+mask and the support of the rendered visibility mask, while
+D contains pixels within the observed mask with valid
+depth.
+The color and depth losses use opacity-weighted
+observations, with the depth residual capped at c to re-
+duce the influence of large errors near depth discontinuities.
+Occlusion-aware rendering loss is formulated as:
+  \m a thcal {L}_{\ t ext {OAR}} = \lambda _{\text {color}}\mathcal {L}_{\text {color}}+\lambda _{\text {mask}}\mathcal {L}_{\text {mask}}+\lambda _{\text {depth}}\mathcal {L}_{\text {depth}}. \label {eq:assembly_render_loss} 
+(6)
+Starting from the initialized pose, we track the moving
+part throughout the clip by predicting each subsequent pose
+under a constant-velocity assumption and refining it by min-
+imizing Eq. (6). During tracking, the reconstructed Gaus-
+sians and reference pose remain fixed, while only the mov-
+ing part pose is optimized. When the moving part becomes
+largely occluded, we fit a line or an arc to the previously es-
+timated trajectory to guide subsequent pose prediction. This
+process yields an initial pose trajectory {eTt
+k}Lk
+t=1 for each
+assembly step. We estimate the final assembled pose eTk by
+jointly fitting a shared pose to the final stationary frames of
+the corresponding clip. The estimated pose trajectory and
+final assembled pose serve as initialization for subsequent
+joint pose and motion refinement.
+4.3. Assembly Motion Estimation
+Although rendering-based pose tracking provides an initial
+pose trajectory, the framewise estimates may drift under
+occlusion and lack global kinematic consistency. To ad-
+dress these limitations, we initialize candidate motion mod-
+els from the tracked trajectory and jointly refine the assem-
+bled pose and motion parameters using the corresponding
+video clip. We consider three types of assembly motion:
+translation, revolute motion, and screw motion, assuming a
+single dominant motion type for each assembly step.
+Motion Model Initialization. For each assembly step k,
+we first express the tracked poses relative to the estimated
+assembled pose eTk as ∆eTt
+k = eTt
+k eT−1
+k . Based on these rel-
+ative transformations, we estimate the translation axis from
+
+
+the dominant direction of the part center displacements and
+initialize the rotation axis by fitting an arc to the center tra-
+jectory. Since the rotation of symmetric components can be
+difficult to infer from visual observations, we further exam-
+ine the reconstructed geometry of the moving part and its
+mating component to identify coaxial threaded structures.
+We analyze the radial variation of the Gaussian geometry in
+cylindrical coordinates (z, ϕ, r) around the candidate mo-
+tion axis, where a thread with signed pitch h exhibits pe-
+riodicity in the helical phase (z −hϕ/(2π)) mod |h|. We
+estimate the thread pitch and handedness by evaluating the
+consistency of these radial variations under candidate he-
+lical configurations, and initialize a screw motion when a
+consistent thread structure is detected.
+Joint Pose-Motion Refinement.
+To promote kinematic
+consistency across frames, we parameterize the moving part
+pose at frame t of each assembly step as
+  
+\ m
+ath
+bf { T}_k^ t = \b
+eg
+i
+n
+ {bmatrix} \mathbf {R}_t & (\mathbf {I}_3-\mathbf {R}_t)\mathbf {o}_k+d_t\mathbf {a}_k\\ \mathbf {0}^{\top } & 1 \end {bmatrix}\mathbf {T}_k, \label {eq:assembly_pose_refinement} 
+(7)
+where Rt = R(ak, θt) denotes a rotation of θt around the
+unit axis ak, ok is a point on the axis, and dt denotes the
+axial displacement. Here, Tk denotes the final assembled
+pose, while the motion axis and assembled pose are shared
+across frames within the assembly step. To anchor the final
+assembled configuration, we set θt = dt = 0 for the ter-
+minal stationary frames, ensuring that Tk represents the as-
+sembled state. We set θt = 0 for translation and dt = 0 for
+revolute motion. For screw motion, we couple rotation and
+translation through θt = 2πdt/hk while the thread is en-
+gaged, where hk denotes the signed axial advance per rev-
+olution. We introduce an engagement length ℓk to charac-
+terize the axial range of the threaded motion, beyond which
+the moving part is considered disengaged from assembly.
+With the reconstructed Gaussians and reference pose
+fixed, we jointly refine the assembled pose, motion pa-
+rameters, and per-frame motion variables over the entire
+video clip by minimizing the occlusion-aware rendering
+loss LOAR defined in Eq. (6). For screw motion, the en-
+gagement length ℓk is additionally optimized as a shared
+parameter. We independently optimize the translational and
+revolute candidates and additionally consider a screw can-
+didate when coaxial threads are detected. We select the final
+motion model based on loss, favoring revolute or screw mo-
+tion only when it sufficiently improves the translational fit.
+Assembly Motion Representation.
+We express the se-
+lected motion of each assembly step as a twist:
+  \
+b
+o
+l
+d
+s
+ymb ol {
+\xi }_k= \be
+gin {c a ses}
+ (\mathb f {0},\
+math bf {a } _k
+), & \
+text {translation},\\ (\mathbf {a}_k,\mathbf {o}_k\times \mathbf {a}_k), & \text {revolute motion},\\ (\mathbf {a}_k,\mathbf {o}_k\times \mathbf {a}_k+\frac {h_k}{2\pi }\mathbf {a}_k), & \text {screw motion}. \end {cases} \label {eq:assembly_twist} 
+(8)
+Using the refined assembled pose Tk and motion twist ξk,
+we represent the continuous motion of the incoming part as
+  \ma t hbf {T}_k(s)
+= \ exp (s\hat {\boldsymbol {\xi }}_k)\mathbf {T}_k,\quad s\in [0,s_k], \label {eq:assembly_motion_path} 
+(9)
+where ˆξk denotes the matrix representation of the twist,
+s = 0 corresponds to the assembled configuration, and sk
+denotes the recovered motion extent. The motion direction
+is chosen to reverse the demonstrated assembly operation,
+with s representing axial displacement for translation and
+rotation angle for revolute and screw motion. For screw mo-
+tion, the recovered motion is restricted to the threaded en-
+gagement range. The selected motion type, axis parameters,
+and motion extent, together with the engagement length for
+screw motion, constitute the motion parameters mk. The
+refined assembled pose Tk and motion parameters mk are
+associated with the corresponding GAT connection.
+4.4. 3D Part Assembly and Disassembly
+3D Part Assembly. Starting from the reconstructed Gaus-
+sian parts, we progressively assemble the object by incor-
+porating new parts in the demonstrated assembly order. At
+each step, the incoming part is transformed into its assem-
+bled configuration using the estimated pose Tk, while the
+corresponding motion parameters mk are retained for sub-
+sequent disassembly. After all assembly steps, the result-
+ing 3D assembly, together with the recorded assembly poses
+and motion parameters, defines the complete GAT.
+3D Part Disassembly. Given the completed GAT, we disas-
+semble the object by reversing the recorded assembly pose
+and motion parameters. At each step, we keep the remain-
+ing assembly fixed and move the most recently added part
+along the recovered motion path Tk(s) from s = 0 to
+s = sk. We repeat this process until all added parts have
+been removed, recovering the individual Gaussian parts.
+5. Experiments
+5.1. Experimental Setups
+Datasets. We evaluate the effectiveness of our proposed
+AssemblyGS on the synthetic and real-world datasets.
+New Benchmark: Assembly-20.
+As there is no exist-
+ing benchmark specifically designed for 3D part assembly
+reconstruction, we propose Assembly-20, a new synthetic
+benchmark containing 20 assemblies from the Fusion 360
+Gallery Assembly Dataset [39], spanning mechanical, in-
+dustrial, and everyday objects. Each assembly consists of 5
+to 15 parts, with a total of 132 parts across the dataset. For
+each assembly, we provide RGB-D demonstration videos
+captured from a fixed camera, along with the correspond-
+ing 3D Gaussian representations of individual parts. The
+benchmark contains 104 translational, 25 screw, and 3 revo-
+lute motions associated with standard assembly operations,
+together with 3 additional translational motions involving
+post-assembly interactions. The additional motions account
+for operations beyond part installation, such as pressing
+
+
+assembled components. Each operation is annotated with
+ground-truth assembled poses and motion parameters.
+Real-world Assemblies.
+We collect four real-world as-
+semblies, including an earbud case, an event camera, a re-
+mote control, and a toy train. These objects involve di-
+verse assembly operations, including battery insertion, lid
+rotation, and cover sliding, covering translational, revo-
+lute, and screw motions. For each object, we capture cal-
+ibrated multiview images of its individual parts for 3DGS
+reconstruction and record assembly demonstration videos
+using a fixed Intel RealSense D435i camera. Depth maps
+are estimated from infrared stereo pairs using Foundation-
+Stereo [38] and aligned with the corresponding RGB im-
+ages. Camera poses are calibrated using a ChArUco board.
+The videos are divided into clips corresponding to individ-
+ual motion stages. These data enable qualitative evaluation
+of 3D assembly reconstruction and part-level motion recov-
+ery under real-world imaging conditions and occlusions.
+Baselines.
+Since existing methods do not directly ad-
+dress 3D part assembly reconstruction from demonstration
+videos, we compare AssemblyGS with two closely related
+assembly methods: RPF [30] and AssemblyDyno [13]. To
+adapt these methods to our benchmark, we provide the point
+clouds of individual parts and the assembly order. RPF em-
+ploys flow matching to generate assembled point clouds and
+recover the corresponding part poses. AssemblyDyno pre-
+dicts assembled poses and assembly trajectories from step-
+by-step instruction manuals, which we generate using its
+provided templates and ground-truth assembly information.
+We additionally replace our pose tracking procedure with
+FoundationPose [37], while retaining the remaining com-
+ponents of AssemblyGS. All methods are evaluated using
+their native geometric or motion outputs without introduc-
+ing additional appearance reconstruction modules.
+Evaluation Metrics. We evaluate AssemblyGS in terms of
+assembly pose accuracy, assembly motion accuracy, and re-
+construction quality. For consistent geometric evaluation,
+distance thresholds and errors are defined relative to the di-
+ameter d of each part, measured as the maximum distance
+between any two points on its surface [7].
+1) Assembled Pose Accuracy. We evaluate assembly pose
+accuracy using ADD-S [7], Part Accuracy (PA) [14], and
+Success Rate (SR) [15]. ADD-S measures part-level pose
+errors while accounting for geometric symmetries. A part
+is considered correctly assembled if its ADD-S error is be-
+low 5% of its diameter. PA measures the percentage of cor-
+rectly assembled parts, while SR measures the percentage
+of assemblies in which all parts are correctly assembled.
+2) Assembly Motion Accuracy. We evaluate assembly mo-
+tion estimation using motion type accuracy (Type Acc.),
+axis angular error (Axis Ang.), axis position error (Axis
+Pos.), and part motion error (Motion Err.). Type Acc. mea-
+sures the percentage of correctly classified motion types,
+including translation, revolute, and screw motions. Axis
+Ang. measures the angular deviation between predicted and
+ground-truth motion directions, while Axis Pos. measures
+the positional discrepancy between motion axes for revo-
+lute and screw motions. Motion Err. reports two metrics:
+geodesic rotation error (◦) and Euclidean translation error
+(cm), presented in this order.
+3) Reconstruction Quality.
+We evaluate the novel-view
+synthesis quality of reconstructed 3D assemblies at each
+assembly stage using PSNR, SSIM [35], and LPIPS [44].
+These metrics measure photometric accuracy, structural
+similarity, and perceptual quality between rendered and
+ground-truth views, respectively.
+Implementation Details. AssemblyGS is built in Splatfacto
+based on Nerfstudio [32] and GSplat [42]. All experiments
+are conducted on a single NVIDIA RTX 3090 GPU.
+1) Gaussian Part Reconstruction. We independently re-
+construct each part with RGB and depth supervision. Each
+part is optimized for 30000 iterations, with the depth loss
+weight set to 1.0. The densification gradient threshold is set
+to 2 × 10−4, which is stopped after 25000 iterations.
+2) Assembly Pose Estimation. We employ pretrained All-
+Tracker [6] and SAM2.1 [28] models to obtain moving-part
+masks. For pose initialization, we sample 4800 rotations
+by combining 200 uniformly distributed directions with 24
+in-plane rotations. We retain the eight best candidates for
+rendering-based refinement, each optimized for up to 150
+iterations. During pose tracking, we use Adam [11] with a
+learning rate of 10−2 and a maximum of 60 iterations per
+frame, with early stopping. The LOAR weights are set to
+λcolor = 1, λmask = 1, and λdepth = 0.5. The terminal
+pose of each motion stage is jointly estimated from the final
+five stationary frames of the corresponding clip.
+3) Assembly Motion Estimation. We refine each candidate
+motion using Adam for up to 300 iterations, while keep-
+ing the Gaussian representations and reference pose fixed.
+For each motion stage, we uniformly sample up to 80 mov-
+ing frames and include the final five stationary frames. The
+learning rates are set to 5 × 10−3 for the shared motion pa-
+rameters and terminal pose, and 2 × 10−3 for the per-frame
+motion variables, with a 20-iteration warm-up.
+5.2. Experimental Results
+We first conduct quantitative and visual comparisons be-
+tween our AssemblyGS and state-of-the-art methods on the
+synthetic Assembly-20 benchmark. We then demonstrate
+3D part assembly and disassembly, as well as part-level mo-
+tion, on both synthetic and real-world data.
+Quantitative Comparisons. Table 1 presents quantitative
+comparisons between AssemblyGS and competing methods
+on the synthetic Assembly-20 benchmark in terms of as-
+sembly pose accuracy, assembly motion accuracy, and re-
+construction quality. As shown, AssemblyGS achieves the
+
+
+Table 1. Quantitative comparison on Assembly-20. We evaluate assembly pose accuracy, assembly motion accuracy, and reconstruction
+quality. Motion error is computed on trajectories expressed w.r.t. the terminal pose of each clip. Bold value indicates the best performance.
+Method
+Assembly Pose
+Assembly Motion
+Reconstruction Quality
+ADD-S (mm)↓
+PA (%)↑
+SR (%)↑
+Type Acc. (%)↑
+Axis Ang. (◦)↓
+Axis Pos. (%d)↓
+Motion Err. (◦/ cm)↓
+PSNR↑
+SSIM↑
+LPIPS↓
+RPF [30] [NeurIPS’25]
+3.247
+57.65
+20
+–
+–
+–
+–
+–
+–
+–
+AssemblyDyno [13] [CVPR’26]
+11.166
+20.51
+5
+77.27
+–
+–
+20.853 / 3.331
+–
+–
+–
+AssemblyGS (Ours) + FoundationPose [37]
+6.987
+88.90
+50
+97.04
+6.100
+2.030
+17.847 / 1.435
+28.13
+0.9701
+0.03408
+AssemblyGS (Ours)
+0.812
+97.04
+90
+99.26
+0.197
+0.760
+1.841 / 0.172
+30.07
+0.9774
+0.02724
+3D Parts
+AssemblyDyno
+GT (points)
+6/7
+4/7
+RPF
+GT (3D Gaussains)
+Ours+FoundationPose AssemblyGS (Ours)
+7/7
+6/7
+3/5
+2/5
+3/7
+3/7
+5/5
+4/5
+7/7
+6/7
+Figure 3. Visual comparison on Assembly-20. The leftmost column shows the individual 3D Gaussian parts. RPF [30] and Assem-
+blyDyno [13] are visualized as point clouds, alongside the corresponding ground-truth point clouds. The results of our variant using
+FoundationPose [37] and our full AssemblyGS are rendered using 3DGS, alongside the corresponding ground-truth 3D Gaussians. The
+numbers at the bottom-right corner of each method’s result denote the number of correctly assembled parts w.r.t. the total number of parts.
+best performance across all evaluated metrics. For assembly
+pose estimation, our method achieves an ADD-S of 0.812, a
+PA of 97.04%, and an SR of 90%, substantially outperform-
+ing existing methods. For assembly motion estimation, As-
+semblyGS achieves a motion type accuracy of 99.26% and
+significantly reduces axis angular and positional errors to
+0.197◦and 0.760, respectively. In terms of Motion Err., our
+method reduces the geodesic rotation and Euclidean trans-
+lation errors to 1.841◦and 0.172 cm, respectively, demon-
+strating its ability to accurately recover assembly motions.
+Furthermore, compared with the variant using Foundation-
+Pose [37], AssemblyGS improves PSNR by 1.94 dB, while
+achieving higher SSIM and lower LPIPS, demonstrating its
+effectiveness in reconstructing high-fidelity 3D assemblies.
+Visual Comparisons. Figure 3 presents visual comparisons
+of the fully assembled objects on representative scenes from
+Assembly-20. For RPF [30] and AssemblyDyno [13], we
+visualize their assembly results using point clouds to fa-
+cilitate comparison. As shown, both methods exhibit no-
+ticeable assembly errors, with several parts incorrectly po-
+sitioned or oriented.
+Although our variant incorporating
+FoundationPose [37] produces visually realistic reconstruc-
+tions, it still suffers from inaccurate part placement in some
+cases. In contrast, AssemblyGS accurately recovers the as-
+sembled configurations of all parts in these examples, pro-
+ducing high-fidelity 3D assemblies with accurate part place-
+ment. These results further demonstrate the effectiveness
+of our method in recovering accurate assembly poses while
+maintaining high reconstruction quality.
+3D Part Assembly Reconstruction. Figure 4 illustrates
+the progressive assembly reconstruction processes of As-
+semblyGS on both synthetic and real-world data. For each
+assembly step, we visualize the estimated part poses, assem-
+bly motions, and intermediate 3D Gaussian reconstructions
+alongside the corresponding demonstration video frames.
+As shown, AssemblyGS successfully recovers the assembly
+motions and progressively reconstructs the complete objects
+by accurately positioning individual parts. The novel-view
+renderings of fully assembled objects demonstrate the abil-
+ity of our method to produce high-fidelity 3D assemblies.
+5.3. Ablation Study
+We conduct ablation studies to evaluate the contributions of
+the occlusion-aware pose tracking (OAPT) and joint pose-
+motion refinement (JPMR) modules. All experiments are
+conducted on the synthetic Assembly-20 benchmark. As
+shown in Table 2, we progressively incorporate OAPT and
+JPMR into a basic rendering-based pose tracking frame-
+
+
+Table 2. Ablation study on the synthetic Assembly-20 benchmark. We evaluate the effectiveness of the proposed occlusion-aware pose
+tracking (OAPT) and joint pose-motion refinement (JPMR) modules. Motion error is computed on trajectories expressed w.r.t. the terminal
+pose of each clip. Bold values indicate the best performance.
+OAPT
+JPMR
+Assembly Pose
+Assembly Motion
+Reconstruction Quality
+ADD-S (mm)↓
+PA (%)↑
+SR (%)↑
+Type Acc. (%)↑
+Axis Ang. (◦)↓
+Axis Pos. (%d)↓
+Motion Err. (◦/ cm)↓
+PSNR↑
+SSIM↑
+LPIPS↓
+5.503
+94.07
+80
+97.78
+0.857
+2.401
+12.216 / 1.122
+30.03
+0.9771
+0.02738
+✔
+0.893
+94.07
+80
+97.78
+0.417
+2.012
+12.625 / 0.739
+30.03
+0.9772
+0.02736
+✔
+✔
+0.812
+97.04
+90
+99.26
+0.197
+0.760
+1.841 / 0.172
+30.07
+0.9774
+0.02724
+Insert staples
+Close handle
+Insert case
+Attach lid
+Close lid
+Insert right earbud
+Insert left earbud
+Close lid
+Fully Assembled Object
+Install lens
+Install tripod
+Fully Assembled Object
+Install magezine
+Fully Assembled Object
+Fully Assembled Object
+Figure 4. Visualization of 3D part assembly reconstruction. We present detailed assembly processes on real-world assemblies (top
+two rows) and the synthetic Assembly-20 benchmark (bottom two rows). For each assembly step, the upper images show the input
+assembly demonstration video, while the lower images visualize the estimated part poses, assembly motions, and intermediate 3D Gaussian
+reconstructions. The green arrows indicate the recovered assembly motions. The rightmost column presents novel-view renderings of the
+fully assembled objects, demonstrating the ability of AssemblyGS to reconstruct high-fidelity 3D assemblies from visual demonstrations.
+work (row 1). Introducing OAPT (row 2) reduces ADD-
+S from 5.503 to 0.893 and decreases axis angular error by
+51.3%, demonstrating its effectiveness in improving pose
+estimation under occlusion. Building upon OAPT, JPMR
+(row 3) further increases PA from 94.07% to 97.04% and
+SR from 80% to 90%, while reducing axis angular and posi-
+tional errors by 52.8% and 62.2%, respectively. In terms of
+Motion Err., JPMR also substantially reduces the geodesic
+rotation and Euclidean translation errors from 12.625◦and
+0.739 cm to 1.841◦and 0.172 cm, respectively, demonstrat-
+ing the effectiveness of joint pose-motion refinement under
+a shared kinematic model. Overall, AssemblyGS reduces
+ADD-S by 85.2% compared with the baseline, achieving
+substantial improvements in assembly pose and motion ac-
+curacy while preserving high reconstruction quality.
+6. Conclusion
+In this paper, we present AssemblyGS, the first 3DGS-based
+framework for reconstructing high-fidelity 3D part assem-
+blies from assembly demonstration videos. We introduce
+a Gaussian Assembly Tree (GAT) that integrates part-level
+3D Gaussians, relative assembly poses, and motion parame-
+ters into a unified structure. By progressively estimating as-
+sembly poses and parameterized motions from video clips,
+AssemblyGS reconstructs complete 3D assemblies and en-
+ables 3D part assembly and disassembly. Experiments on
+Assembly-20 and real-world data show our effectiveness in
+high-quality 3D reconstruction and accurate assembly pose
+and motion estimation. Overall, our work provides a foun-
+dation for high-fidelity 3D assembly creations from videos.
+
+
+Acknowledgments
+This work was supported in part by the National Natural
+Science Foundation of China (Grant No. U22A2095) and
+in part by the Key Areas Research Plan of the Guangdong
+S&T Programme (Grant No. 2025B0101120008).
+LLM Usage Statement
+ChatGPT (OpenAI) was used solely for language polish-
+ing, grammatical correction, and improving the clarity of
+the manuscript. The authors independently verified all sci-
+entific content and experimental results, reviewed and ap-
+proved the final submitted version, and take full responsi-
+bility for all submitted content.
+References
+[1] Jonathan T Barron, Ben Mildenhall, Dor Verbin, Pratul P
+Srinivasan, and Peter Hedman. Mip-nerf 360: Unbounded
+anti-aliased neural radiance fields.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 5470–5479, 2022. 2
+[2] Zixuan Chen, Lingxiao Yang, Jian-Huang Lai, and Xiao-
+hua Xie.
+CuNeRF: Cube-based neural radiance field for
+zero-shot medical image arbitrary-scale super resolution. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 21185–21195, 2023. 2
+[3] Zixuan Chen, Guangcong Wang, Jiahao Zhu, Jianhuang Lai,
+and Xiaohua Xie.
+GuardSplat: Efficient and robust wa-
+termarking for 3d gaussian splatting.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 16325–16335, 2025. 2
+[4] Hang Dai, Hongwei Fan, Han Zhang, Duojin Wu, Jiyao
+Zhang, and Hao Dong.
+FreeArtGS: Articulated gaussian
+splatting under free-moving scenario.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 11777–11787, 2026. 2
+[5] Somay´e Ghandi and Ellips Masehian.
+Review and tax-
+onomies of assembly and disassembly path planning prob-
+lems and approaches. Computer-Aided Design, 67:58–86,
+2015. 1, 2
+[6] Adam W. Harley, Yang You, Xinglong Sun, Yang Zheng,
+Nikhil Raghuraman, Yunqi Gu, Sheldon Liang, Wen-Hsuan
+Chu, Achal Dave, Suya You, Rares Ambrus, Katerina
+Fragkiadaki, and Leonidas J. Guibas. AllTracker: Efficient
+dense point tracking at high resolution. In Proceedings of
+the IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 5253–5262, 2025. 3, 4, 6
+[7] Stefan Hinterstoisser, Vincent Lepetit, Slobodan Ilic, Ste-
+fan Holzer, Gary Bradski, Kurt Konolige, and Nassir Navab.
+Model based training, detection and pose estimation of
+texture-less 3d objects in heavily cluttered scenes.
+In
+Proceedings of the Asian Conference on Computer Vision
+(ACCV), pages 548–562, 2012. 6
+[8] Yuze Jiang, Zhouzhou Huang, Bin Yang, and Wenyu Yang.
+A review of robotic assembly strategies for the full operation
+procedure: Planning, execution and evaluation. Robotics and
+Computer-Integrated Manufacturing, 78:102366, 2022. 1, 2
+[9] James T Kajiya and Brian P Von Herzen. Ray tracing volume
+densities. In ACM SIGGRAPH, pages 165–174, 1984. 2
+[10] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkuehler,
+and George Drettakis.
+3d gaussian splatting for real-time
+radiance field rendering.
+ACM Transactions on Graphics
+(ACM TOG), 42(4):139:1–139:14, 2023. 1, 2
+[11] Diederik P. Kingma and Jimmy Ba.
+Adam: A method
+for stochastic optimization. In International Conference on
+Learning Representations (ICLR), 2015. 6
+[12] Georgios Kopanas, Julien Philip, Thomas Leimk¨uhler, and
+George Drettakis.
+Point-based neural rendering with per-
+view optimization. Computer Graphics Forum (CGF), 40
+(4):29–43, 2021. 2
+[13] Danrui Li, Jiahao Zhang, Bernhard Egger, Moitreya Chatter-
+jee, Suhas Lohit, Tim K. Marks, and Anoop Cherian. As-
+semblyBench: Physics-aware assembly of complex indus-
+trial objects. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+17326–17335, 2026. 1, 2, 6, 7
+[14] Yichen Li, Kaichun Mo, Lin Shao, Minhyuk Sung, and
+Leonidas Guibas.
+Learning 3d part assembly from a sin-
+gle image. In Proceedings of the European Conference on
+Computer Vision (ECCV), pages 664–682, 2020. 1, 2, 6
+[15] Yulong Li, Andy Zeng, and Shuran Song.
+Rearrange-
+ment planning for general part assembly. In Proceedings of
+the Conference on Robot Learning (CoRL), pages 127–143,
+2023. 6
+[16] Yichen Li, Kaichun Mo, Yueqi Duan, He Wang, Jiequan
+Zhang, and Lin Shao. Category-level multi-part multi-joint
+3d shape assembly. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 3281–3291, 2024. 1, 2
+[17] Minmin Lin, Tianjia Shao, Youyi Zheng, Niloy Jyoti Mitra,
+and Kun Zhou. Recovering functional mechanical assem-
+blies from raw scans. IEEE Transactions on Visualization
+and Computer Graphics (IEEE TVCG), 24(3):1354–1367,
+2018. 1, 2
+[18] Yunong Liu, Cristobal Eyzaguirre, Manling Li, Shubh
+Khanna, Juan Carlos Niebles, Vineeth Ravi, Saumitra
+Mishra, Weiyu Liu, and Jiajun Wu.
+IKEA manuals at
+work: 4d grounding of assembly instructions on internet
+videos. In Advances in Neural Information Processing Sys-
+tems (NeurIPS), 2024. 1, 2
+[19] Yu Liu, Baoxiong Jia, Ruijie Lu, Junfeng Ni, Song-Chun
+Zhu, and Siyuan Huang. Building interactable replicas of
+complex articulated objects via gaussian splatting.
+In In-
+ternational Conference on Learning Representations (ICLR),
+2025. 2
+[20] Hidenobu Matsuki, Riku Murai, Paul HJ Kelly, and Andrew J
+Davison.
+Gaussian Splatting SLAM.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 18039–18048, 2024. 2
+[21] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view syn-
+
+
+thesis. Communications of the ACM, 65(1):99–106, 2022.
+2
+[22] Kaichun Mo, Shilin Zhu, Angel X Chang, Li Yi, Subarna
+Tripathi, Leonidas J Guibas, and Hao Su. PartNet: A large-
+scale benchmark for fine-grained and hierarchical part-level
+3d object understanding. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 909–918, 2019. 2
+[23] Thomas M¨uller, Alex Evans, Christoph Schied, and Alexan-
+der Keller. Instant neural graphics primitives with a mul-
+tiresolution hash encoding. ACM Transactions on Graphics
+(ACM TOG), 41(4):1–15, 2022. 2
+[24] Abhinav Narayan, Rajendra Nagar, and Shanmuganathan
+Raman.
+RGL-NET: A recurrent graph learning frame-
+work for progressive part assembly. In Proceedings of the
+IEEE/CVF Winter Conference on Applications of Computer
+Vision (WACV), pages 78–87, 2022. 1, 2
+[25] Michael Niemeyer and Andreas Geiger.
+Giraffe: Repre-
+senting scenes as compositional generative neural feature
+fields. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 11453–
+11464, 2021. 2
+[26] Linpeng Peng, Yanbo Wang, Chuanjie Lv, Wencan Jiang,
+Liming Xu, Jianbiao Mei, Xinyue Yao, and Yong Liu. ZAP:
+Zero-shot assembly planning with vision-language models.
+In Proceedings of the European Conference on Computer Vi-
+sion (ECCV), pages 134–151, 2026. 2
+[27] Thomas K. Porter and Tom Duff. Compositing digital im-
+ages. In ACM SIGGRAPH, pages 253–259, 1984. 2
+[28] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang
+Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman
+R¨adle, Chloe Rolland, Laura Gustafson, Eric Mintun, Junt-
+ing Pan, Kalyan Vasudev Alwala, Nicolas Carion, Chao-
+Yuan Wu, Ross Girshick, Piotr Doll´ar, and Christoph Feicht-
+enhofer. SAM 2: Segment anything in images and videos.
+In International Conference on Learning Representations
+(ICLR), 2025. 3, 4, 6
+[29] Zhijing Shao, Zhaolong Wang, Zhuang Li, Duotun Wang,
+Xiangru Lin, Yu Zhang, Mingming Fan, and Zeyu Wang.
+SplattingAvatar:
+Realistic real-time human avatars with
+mesh-embedded gaussian splatting. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 1606–1616, 2024. 2
+[30] Tao Sun, Liyuan Zhu, Shengyu Huang, Shuran Song, and
+Iro Armeni. Rectified point flow: Generic point cloud pose
+estimation. In Advances in Neural Information Processing
+Systems (NeurIPS), 2025. 6, 7, 1, 2
+[31] Stanislaw Szymanowicz, Christian Rupprecht, and Andrea
+Vedaldi.
+Splatter image: Ultra-fast single-view 3d recon-
+struction. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+10208–10217, 2024. 2
+[32] Matthew Tancik, Ethan Weber, Evonne Ng, Ruilong Li,
+Brent Yi, Terrance Wang, Alexander Kristoffersen, Jake
+Austin, Kamyar Salahi, Abhik Ahuja, David Mcallister,
+Justin Kerr, and Angjoo Kanazawa. Nerfstudio: A modular
+framework for neural radiance field development. In ACM
+SIGGRAPH, pages 72:1–72:12, 2023. 6
+[33] Guangcong Wang, Zhaoxi Chen, Chen Change Loy, and Zi-
+wei Liu. Sparsenerf: Distilling depth ranking for few-shot
+novel view synthesis. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), pages
+9031–9042, 2023. 2
+[34] Ruocheng Wang, Yunzhi Zhang, Jiayuan Mao, Ran Zhang,
+Chin-Yi Cheng, and Jiajun Wu. IKEA-Manual: Seeing shape
+assembly step by step. In Advances in Neural Information
+Processing Systems (NeurIPS), pages 28428–28440, 2022.
+1, 2, 3
+[35] Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Si-
+moncelli. Image quality assessment: from error visibility to
+structural similarity. IEEE Transactions on Image Process-
+ing (IEEE TIP), 13(4):600–612, 2004. 6
+[36] Ziqi Wang, Peng Song, and Mark Pauly. State of the art on
+computational design of assemblies with rigid parts. Com-
+puter Graphics Forum (CGF), 40(2):633–657, 2021. 1, 2
+[37] Bowen Wen, Wei Yang, Jan Kautz, and Stan Birchfield.
+FoundationPose: Unified 6d pose estimation and tracking of
+novel objects. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+17868–17879, 2024. 6, 7, 1, 2
+[38] Bowen Wen, Matthew Trepte, Joseph Aribido, Jan Kautz,
+Orazio Gallo, and Stan Birchfield. Foundationstereo: Zero-
+shot stereo matching.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 5249–5260, 2025. 6
+[39] Karl D.D. Willis, Pradeep Kumar Jayaraman, Hang Chu,
+Yunsheng Tian, Yifei Li, Daniele Grandi, Aditya Sanghi,
+Linh Tran, Joseph G. Lambourne, Armando Solar-Lezama,
+and Wojciech Matusik.
+JoinABLe: Learning bottom-up
+assembly of parametric cad joints.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 15849–15860, 2022. 1, 2, 5
+[40] Di Wu, Liu Liu, Linli Zhou, Anran Huang, Liangtu Song,
+Qiaojun Yu, Qi Wu, and Cewu Lu. REArtGS: Reconstruct-
+ing and generating articulated objects via 3d gaussian splat-
+ting with geometric and motion constraints. In Advances in
+Neural Information Processing Systems (NeurIPS), 2025. 2
+[41] Di Wu, Liu Liu, Anran Huang, Yuyan Liu, Qiaojun Yu,
+Shaofan Liu, Liangtu Song, and Cewu Lu.
+REArtGS++:
+Generalizable articulation reconstruction with temporal ge-
+ometry constraint via planar gaussian splatting. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 1177–1186, 2026. 2
+[42] Vickie Ye, Ruilong Li, Justin Kerr, Matias Turkulainen,
+Brent Yi, Zhuoyang Pan, Otto Seiskari, Jianbo Ye, Jeffrey
+Hu, Matthew Tancik, and Angjoo Kanazawa.
+gsplat: An
+open-source library for gaussian splatting. Journal of Ma-
+chine Learning Research (JMLR), 26(34):1–17, 2025. 6
+[43] Jiahao Zhang, Anoop Cherian, Cristian Rodriguez, Wei-
+jian Deng, and Stephen Gould.
+Manual-PA: Learning 3d
+part assembly from instruction diagrams. In Proceedings of
+the IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 6304–6314, 2025. 1, 2
+[44] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+
+
+deep features as a perceptual metric.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 586–595, 2018. 6
+[45] Jiahao Zhu, Zixuan Chen, Guangcong Wang, Xiaohua Xie,
+and Yi Zhou. SegmentDreamer: Towards high-fidelity text-
+to-3d synthesis with segmented consistency trajectory distil-
+lation. In Proceedings of the IEEE/CVF International Con-
+ference on Computer Vision (ICCV), pages 15864–15874,
+2025. 2
+
+
+Reconstructing High-Fidelity 3D Part Assemblies via Gaussian Splatting
+Supplementary Material
+A. Overview
+This supplementary material provides additional visual re-
+sults to further demonstrate the effectiveness of Assem-
+blyGS, organized as follows:
+• Section B presents additional visualizations of part-level
+motions, demonstrating the recovered motion parameters
+and articulated configurations of 3D assemblies.
+• Section C presents additional visual comparisons of fully
+assembled objects reconstructed by different methods on
+the synthetic Assembly-20 benchmark.
+• Section D provides detailed visualizations of progressive
+3D part assembly reconstruction, including estimated as-
+sembly poses, motions, and intermediate reconstruction
+results on synthetic and real-world data.
+B. Part-Level Motion
+We further demonstrate that the 3D assemblies recon-
+structed by AssemblyGS retain the motion capabilities of
+individual parts after assembly. As shown in Figure S1,
+the fully assembled objects can exhibit different configu-
+rations by moving individual parts according to their re-
+covered motion parameters. These results demonstrate that
+AssemblyGS not only reconstructs high-fidelity 3D assem-
+blies but also preserves their part-level motion capabilities,
+enabling the visualization of different articulated configura-
+tions after assembly.
+C. Additional Visual Comparisons
+We provide additional visual comparisons between Assem-
+blyGS and competing methods on the synthetic Assembly-
+20 benchmark. As shown in Figure S2, the results of RPF
+[30] and AssemblyDyno [13] are visualized as point clouds,
+while our variant using FoundationPose [37] and the full
+AssemblyGS are rendered using 3DGS. Compared with ex-
+isting methods, AssemblyGS achieves more accurate part
+placement and consistently reconstructs high-fidelity 3D as-
+semblies across diverse objects. These additional results
+further demonstrate the effectiveness of our method in re-
+covering accurate assembly configurations while preserving
+high reconstruction quality.
+D. Additional Results of 3D Assembly Recon-
+struction
+We provide additional visualizations of progressive 3D part
+assembly reconstruction on both synthetic and real-world
+data. These results illustrate how AssemblyGS recovers as-
+Earbuds
+Lighter
+Ring Box
+Stapler
+Figure S1. Visualization of part-level motions after assembly.
+We present results on a real-world earbud case (first row) and three
+synthetic objects from Assembly-20 (remaining rows), including
+a lighter, a ring box, and a stapler. Each row illustrates different
+configurations of a fully assembled object, showing that individual
+parts can still move according to their recovered motion parame-
+ters after assembly. These results demonstrate that AssemblyGS
+preserves part-level motion capabilities while maintaining high-
+fidelity 3D reconstruction quality across different configurations.
+sembly poses and motions from demonstration videos and
+progressively reconstructs complete 3D assemblies.
+Synthetic Data.
+We present additional assembly recon-
+struction results on the synthetic Assembly-20 benchmark.
+Since the number of assembly steps varies considerably
+across different objects, we divide the results into two fig-
+ures: Figure S3 presents objects with more assembly steps,
+while Figure S4 shows those with fewer steps. For each
+assembly step, we visualize the corresponding demonstra-
+tion video frames, estimated assembly poses and motions,
+and intermediate 3D Gaussian reconstruction results. These
+examples demonstrate the ability of AssemblyGS to recover
+diverse assembly operations and progressively reconstruct
+complete 3D objects.
+Real-World Data. Figure S5 presents corresponding as-
+sembly reconstruction results on real-world data.
+Simi-
+
+
+3D Parts
+GT (points)
+RPF
+AssemblyDyno
+GT (3D Gaussians)
+Ours+FoundationPose
+AssemblyGS (Ours)
+Figure S2. Additional visual comparison on Assembly-20. The leftmost column shows the individual 3D Gaussian parts. RPF [30] and
+AssemblyDyno [13] are visualized as point clouds, alongside the corresponding ground-truth point clouds. The results of our variant using
+FoundationPose [37] and our full AssemblyGS are rendered using 3DGS, alongside the corresponding ground-truth 3D Gaussians.
+
+
+Insert 06_T:1
+Insert 12_T:1
+Screw in 07_C:3
+Insert box
+Insert drawer
+Screw in wood_screw_1
+Insert hopper
+Insert crank
+Screw in 08_C:3
+Fully Assembled Object
+Insert Body8
+Insert Body6
+Insert Body5
+Insert Body11
+Insert Body13
+Insert Body3
+Insert Body4
+Insert Body10
+Insert Body12
+Fully Assembled Object
+Insert Component6:4
+Insert Component6:3
+Insert Component6:2
+Insert Component6:1
+Insert Component3:1
+Screw in Component8:4
+Screw in Component8:3
+Screw in Component8:2
+Screw in Component8:1
+Fully Assembled Object
+Insert PT2 Bracket main:1
+Screw in 92235A111:2
+Screw in 92235A111:1
+Insert PT4 Cam:1
+Insert PT3 Bracket small:1
+Screw in 92235A111:4
+Insert 92235A111:3
+Insert PT6 Hammer:1
+Insert PT5 Handle:1
+Fully Assembled Object
+Insert Load Plate
+Insert Bar:1
+Screw in M8 x 16mm:5
+Screw in M8 x 16mm:4
+Screw in M8 x 16mm:3
+Screw in M8 x 16mm:2
+Screw in M8 x 16mm:1
+Fully Assembled Object
+Screw in Stud v1 (1):1
+Screw in Stud v1:1
+Insert Shaft v3:1
+Insert V-Pulley v1 (1):1
+Insert hex nut v1 (1):1
+Insert Gear Wheel v1:1
+Insert hex nut v1:1
+Fully Assembled Object
+Insert Bolt:2
+Insert Bolt:1
+Insert Bearing Brass:1
+Insert Cap:1
+Screw in Nut:2
+Screw in Nut:1
+Screw in Lock Nut:2
+Screw in Lock Nut:1
+Fully Assembled Object
+Insert Component3:1/Body2
+Insert Component3:1/Body1
+Insert Component1:1
+Insert pLASTIC sIDE:1/Body2
+Insert Top rest:1
+Insert holder
+Insert iPhone 6s v1:1
+Fully Assembled Object
+Insert Body8
+Insert Body2
+Insert Body7
+Insert Body6
+Insert Body4
+Insert Body1
+Insert Body3
+Fully Assembled Object
+Insert User Stepper Motor:1
+Insert Banggood extruder spanner
+Insert MK8_Drive_Gear:1
+Insert roller:1
+Insert spring:1
+Insert banggood extruder spanner 
+Insert Bronse fitting:1
+Insert Bushing:1
+Insert Push-In:1
+Fully Assembled Object
+Figure S3. Additional visualizations of 3D part assembly reconstruction with more assembly steps. We present detailed assembly
+reconstruction processes for objects with relatively large numbers of assembly steps from the synthetic Assembly-20 benchmark. For each
+assembly step, the upper images show the input assembly demonstration video frames, while the lower images visualize the estimated part
+poses, assembly motions, and intermediate 3D Gaussian reconstructions. The green arrows indicate the recovered assembly motions. The
+rightmost column presents novel-view renderings of the fully assembled objects. For clarity, some intermediate assembly steps are omitted
+in the first two rows.
+larly, we visualize the input demonstration videos along-
+side the recovered assembly poses, motions, and interme-
+diate 3D Gaussian reconstruction results. These examples
+further demonstrate the effectiveness of AssemblyGS in re-
+covering assembly processes under real-world imaging con-
+ditions and occlusions.
+
+
+Insert Imail chip:1
+Insert Imail chip:1
+Insert scroll_module
+Insert scroll_module
+Insert Ismail mouse:1
+Insert Ismail mouse:1
+Insert clicks:1
+Insert clicks:1
+Fully Assembled Object
+Fully Assembled Object
+Insert Nut:1
+Insert Nut:1
+Insert blade_l
+Insert blade_l
+Screw in Screw:1
+Screw in Screw:1
+Fully Assembled Object
+Fully Assembled Object
+Insert rubber wheel v1:1
+Insert rubber wheel v1:1
+Insert bolt v1:1
+Insert bolt v1:1
+Insert nut v1 (1):1
+Insert nut v1 (1):1
+Insert nut v1:1
+Insert nut v1:1
+Fully Assembled Object
+Fully Assembled Object
+Insert Component6:1
+Insert Component6:1
+Insert Component3:1
+Insert Component3:1
+Insert valve
+Insert valve
+Insert Component5:1
+Insert Component5:1
+Insert Component4:1
+Insert Component4:1
+Fully Assembled Object
+Fully Assembled Object
+Screw in Body2
+Screw in Body2
+Insert Body1
+Insert Body1
+Insert Body4
+Insert Body4
+Insert Body3
+Insert Body3
+Fully Assembled Object
+Fully Assembled Object
+Insert clicker
+Insert clicker
+Insert cap
+Insert cap
+Insert refill
+Insert refill
+Insert Spring:1
+Insert Spring:1
+Insert tip
+Insert tip
+Fully Assembled Object
+Fully Assembled Object
+Insert top:1
+Insert top:1
+Insert hingebar:1
+Insert hingebar:1
+Insert ring:1
+Insert ring:1
+Rotate top:1
+Rotate top:1
+Fully Assembled Object
+Fully Assembled Object
+Insert back
+Insert back
+Insert led:1
+Insert led:1
+Insert cote:2
+Insert cote:2
+Insert cote:1
+Insert cote:1
+Insert up:1
+Insert up:1
+Fully Assembled Object
+Fully Assembled Object
+Insert Felt Pad:1
+Insert Felt Pad:1
+Insert flint_screw
+Insert flint_screw
+Insert case
+Insert case
+Attach lid
+Attach lid
+Close lid
+Close lid
+Fully Assembled Object
+Fully Assembled Object
+Install magazine
+Install magazine
+Insert handle
+Insert handle
+Insert 6.Pin:1
+Insert 6.Pin:1
+Insert 7.Bottom Grip:1
+Insert 7.Bottom Grip:1
+Insert staples
+Insert staples
+Close handle
+Close handle
+Fully Assembled Object
+Fully Assembled Object
+Figure S4. Additional visualizations of 3D part assembly reconstruction with fewer assembly steps. We present detailed assembly
+reconstruction processes for objects with relatively few assembly steps from the synthetic Assembly-20 benchmark. For each assembly step,
+the upper images show the input assembly demonstration video frames, while the lower images visualize the estimated part poses, assembly
+motions, and intermediate 3D Gaussian reconstructions. The green arrows indicate the recovered assembly motions. The rightmost column
+presents novel-view renderings of the fully assembled objects.
+
+
+Install lens
+Install tripod
+Fully Assembled Object
+Install lens
+Install tripod
+Fully Assembled Object
+Insert right earbud
+Insert left earbud
+Close lid
+Fully Assembled Object
+Insert right earbud
+Insert left earbud
+Close lid
+Fully Assembled Object
+Insert the first battery
+Insert the second battery
+Slide the battery cover on
+Fully Assembled Object
+Attach the cab
+Attach the body
+Attach the front
+Fully Assembled Object
+Attach the cab
+Attach the body
+Attach the front
+Fully Assembled Object
+Figure S5. Additional visualizations of 3D part assembly reconstruction on real-world data. We present detailed assembly recon-
+struction processes for real-world 3D assemblies. For each assembly step, the upper images show the input assembly demonstration video
+frames, while the lower images visualize the estimated part poses, assembly motions, and intermediate 3D Gaussian reconstructions. The
+green arrows indicate the recovered assembly motions. The rightmost column presents novel-view renderings of the fully assembled
+objects.

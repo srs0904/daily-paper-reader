@@ -1,0 +1,1307 @@
+CalibGS: Calibrated Selective Geometric Completion for 3D Gaussian Splatting
+Yizhao Wang
+Henan Institute of Science and Technology
+cswyz@stu.hist.edu.cn
+Abstract
+3D Gaussian Splatting (3DGS) relies on sparse structure-
+from-motion initialization and often fails in textureless or
+sparsely observed regions. While densification can reduce
+rendering residuals, blindly propagating new Gaussians
+in regions with insufficient multi-view evidence frequently
+creates floaters, thick surfaces, and inconsistent geome-
+try. We introduce CalibGS, a calibrated selective geomet-
+ric completion framework that reformulates densification
+as a three-action decision. Starting from a standard 3DGS
+warm-up, CalibGS evaluates high-residual candidates us-
+ing multi-view geometric evidence, including track support,
+triangulation geometry, reprojection consistency, gradient
+agreement, and local planar structure.
+It calibrates the
+probability of an early held-out-view damage event, rather
+than treating an uncalibrated score as final geometric truth.
+Low-risk candidates are propagated, intermediate-risk can-
+didates with planar support are surface-constrained, and
+the remaining candidates are rejected. CalibGS therefore
+improves incomplete geometry without treating every un-
+explained image residual as evidence for new free-space
+primitives. Under a matched 0.20M Gaussian budget, Cal-
+ibGS achieves 24.18 dB PSNR and 0.694 mm Chamfer dis-
+tance on sparse-view DTU, reducing Chamfer distance by
+31.4% and depth inconsistency by 36.6% relative to Gaus-
+sianPro.
+On the DTU calibration split for the defined
+early candidate-damage proxy, its calibrated risk predic-
+tor reaches 0.836 AUROC and 0.024 ECE, while the inde-
+pendent reconstruction metrics quantify final geometry. Re-
+sults on Replica, Tanks and Temples, and Mip-NeRF 360
+further demonstrate improved geometry and view consis-
+tency in challenging textureless and sparse-view regions.
+The project code and 3DGS model can be found at https:
+//github.com/zqeslwyz/CalibGS.
+1. Introduction
+Novel-view synthesis has progressed rapidly from neural
+radiance fields (NeRFs) [24] to efficient explicit represen-
+tations such as Instant-NGP and Plenoxels [7, 25]. Factor-
+(a)
+(b)
+(c)
+(a)
+(b)
+(c)
+(a)
+(b)
+(c)
+Figure 1. Qualitative results on Gaussian scenes. Each row is
+one object category. Column (a) shows the vanilla 3DGS baseline,
+column (b) shows unconstrained densification with floating and
+overly thick Gaussians, and column (c) shows CalibGS selective
+completion with candidates selected by the policy.
+ized representations such as TensoRF and Mip-NeRF 360
+further improve efficiency and view quality [2, 4]. Among
+them, 3D Gaussian Splatting (3DGS) [18] has become a
+compelling representation because it jointly offers high-
+fidelity rendering, efficient optimization, and real-time ras-
+terization. A standard 3DGS pipeline initializes anisotropic
+Gaussians from a sparse structure-from-motion (SfM) re-
+construction, commonly produced by COLMAP [28]. It
+then alternates appearance optimization with adaptive den-
+sification, splitting or cloning Gaussians where image-space
+gradients are large.
+This pipeline has a fundamental blind spot, illustrated
+by the qualitative contrast in Fig. 1: a large rendering
+residual is not necessarily evidence for a reliable new 3D
+primitive. SfM often provides few or no seeds on texture-
+less walls and floors, weakly textured or specular surfaces,
+and regions observed from limited baselines.
+Densifica-
+tion can consequently fail in two opposing ways. Conser-
+arXiv:2612.03163v1  [cs.CV]  2 Dec 2026
+
+
+vative heuristics leave these regions incomplete or blurry;
+aggressive heuristics propagate uncertain positions and cre-
+ate floating Gaussians, thick surfaces, and view-dependent
+depth. Recent densification methods improve where and
+how Gaussians are allocated through progressive propaga-
+tion and pixel-aware gradients [5, 42]. Structured anchors
+and fine-detail recovery provide complementary allocation
+strategies [22, 39]. Yet many existing methods primarily
+treat unexplained image error as a reason to add capacity,
+without explicitly asking whether multi-view evidence sup-
+ports free 3D geometry.
+Several complementary directions address geometric
+inaccuracies, but do not resolve this decision problem.
+2DGS and SuGaR favor surface-aligned geometry, while
+Sparse2DGS targets sparse-view surface reconstruction
+with stronger geometric priors [11, 15, 34]. Sparse-view
+radiance-field methods use conditional representations and
+geometry-aware features [3, 33, 40]. Other methods intro-
+duce photometric regularization or explicit geometry pri-
+ors [26, 31, 36]. Semantic, entropy, and depth-ranking cues
+provide additional constraints in sparse views [6, 16, 20].
+These approaches are valuable, but some alter the represen-
+tation or introduce external reconstruction machinery. They
+do not make candidate-level densification conditional on a
+calibrated estimate of geometric failure.
+We instead formulate densification as selective geomet-
+ric completion. Given a candidate spawned by a standard
+3DGS warm-up, the relevant question is not merely whether
+it can lower training-view residuals, but whether allowing it
+to move freely is likely to harm held-out geometry. This
+framing connects densification to calibrated uncertainty es-
+timation [12] and selective prediction with a reject op-
+tion [10]. It is also distinct from PUP 3D-GS [14], which es-
+timates uncertainty to prune an already trained model: Cal-
+ibGS decides, during training, whether a candidate should
+be created freely, constrained conservatively, or not created
+at all.
+Specifically, CalibGS uses multi-view track support, tri-
+angulation geometry, reprojection agreement, cross-view
+gradient agreement, and local planar structure to predict
+each candidate’s probability of causing a held-out-view fail-
+ure. A small held-out camera set calibrates this probability
+against observable events: increased held-out reprojection
+error or increased depth inconsistency after short local opti-
+mization. CalibGS then applies a three-action policy: low-
+risk candidates are propagated, intermediate-risk candidates
+with planar support are surface-constrained, and the remain-
+ing candidates are rejected. Thus, the method is neither a
+new point generator nor a hybrid 2D/3D representation; it
+makes densification evidence-aware under a fixed primitive
+budget.
+Experiments on DTU, Replica, and Tanks and Tem-
+ples [13, 21, 29] show that this decision mechanism im-
+proves geometry and view consistency without relying on
+unbounded model growth. We additionally evaluate gener-
+alization on Mip-NeRF 360 [2]. On sparse-view DTU under
+a matched 0.20M Gaussian budget, CalibGS obtains 24.18
+dB PSNR and 0.694 mm Chamfer distance, reducing Cham-
+fer distance by 31.4% and depth inconsistency by 36.6%
+relative to GaussianPro. On the DTU calibration split for
+the defined early candidate-damage proxy, the candidate-
+risk predictor reaches 0.836 AUROC and 0.024 ECE, while
+the independent scan-based metrics test whether that deci-
+sion translates into final geometric improvement.
+Our contributions are threefold:
+• We recast 3DGS densification as calibrated selective ge-
+ometric completion, in which propagation is one of three
+risk-aware actions rather than the default response to re-
+construction residual.
+• We introduce an observable candidate-failure target and a
+held-out-view calibration procedure that turns multi-view
+geometric evidence into a calibrated densification risk.
+• Under comparable Gaussian budgets, we show improved
+rendering, surface geometry, and cross-view consistency
+in textureless and sparse-view settings, together with evi-
+dence that the learned risk is predictive and calibrated.
+2. Related Work
+3DGS Densification and Point Representations. Point-
+based rendering includes splatting systems such as QS-
+plat [27], while learned point representations include Neural
+Point-Based Graphics and Point-NeRF [1, 35]. 3DGS [18]
+uses differentiable rasterization with gradient-driven split
+and clone operations. Subsequent methods improve prop-
+agation, Gaussian placement, or allocation through Gaus-
+sianPro, Pixel-GS, and Scaffold-GS [5, 22, 42]. Other ap-
+proaches refine density with MCMC or detail-oriented den-
+sification [19, 39]. These methods improve primitive cre-
+ation, whereas CalibGS asks whether a residual-supported
+candidate has enough multi-view evidence for free 3D opti-
+mization.
+Geometry-Aware Scene Representations. Neural im-
+plicit surface methods such as VolSDF and NeuS couple
+volume rendering to signed distance functions [32, 38].
+For Gaussian splatting, 2DGS, SuGaR, and Sparse2DGS
+favor surface-aligned or geometry-prioritized reconstruc-
+tion [11, 15, 34]. CalibGS retains the standard 3D Gaus-
+sian parameterization and uses its planar constraint only as
+a conservative candidate-level action.
+Sparse-View Reconstruction and Multi-View Geom-
+etry.
+Conditional radiance-field representations such as
+PixelNeRF, IBRNet, and NeRF-W reduce ambiguity un-
+der limited observations [23, 33, 40]. Photometric regular-
+ization and geometry priors provide complementary con-
+straints in RegNeRF, FreeNeRF, and SparseNeRF [26, 31,
+36]. Semantic and depth-ranking cues are explored in Diet-
+
+
+Input warm-up 3DGS
+𝒢𝒢
+Candidate 
+Generation
+Clone
+Split
+Candidate Set
+𝒞𝒞
+Evidence 
+Extraction
+Visible 
+Cameras
+𝒱𝒱
+Multi-view geometric 
+evidence vector
+𝜙𝜙
+𝜙𝜙𝑖𝑖
+𝑠𝑠𝑠𝑠𝑠𝑠
+𝜙𝜙𝑖𝑖
+𝑟𝑟𝑟𝑟𝑟𝑟𝑟𝑟
+𝜙𝜙𝑖𝑖
+𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝
+𝜙𝜙𝑖𝑖
+𝑔𝑔𝑔𝑔𝑔𝑔𝑔𝑔
+𝜙𝜙𝑖𝑖
+𝑡𝑡𝑡𝑡𝑡𝑡
+𝑀𝑀
+𝒱𝒱hold
+Early Damage 
+Proxy Labeling
+1
+0
+𝑦𝑦𝑖𝑖
+Risk 
+Predictor
+𝑓𝑓𝜃𝜃
+𝐼𝐼
+෤𝑞𝑞𝑖𝑖
+𝑞𝑞𝑖𝑖
+Decision 
+Making
+𝜋𝜋
+𝜙𝜙
+Output 3DGS
+Calibrated Risk Score
+Iterative 
+Optimization
+𝐼𝐼
+Isotonic Regression
+Figure 2. Overview of CalibGS. Standard 3DGS warm-up produces split/clone candidates. Multi-view geometric evidence is converted
+into a calibrated candidate-failure risk. Low-risk candidates are freely propagated; intermediate-risk candidates with planar support receive
+a surface constraint; the remaining candidates are rejected.
+NeRF, InfoNeRF, and DS-NeRF [6, 16, 20].
+Classical
+and learned multi-view stereo pipelines, including MVS-
+Net, PatchmatchNet, and Vis-MVSNet, can provide dense
+depth evidence but require an additional reconstruction
+stage [30, 37, 41]. CalibGS instead uses evidence already
+available during 3DGS optimization to decide whether a
+proposed completion should be accepted, constrained, or
+rejected.
+Uncertainty and Selective Decisions.
+Predictive un-
+certainty has been estimated with Bayesian approxima-
+tions such as MC dropout and heteroscedastic regression [8,
+17]. Calibration makes predicted confidence quantitatively
+meaningful, while selective prediction introduces an ex-
+plicit reject option [9, 10, 12]. In Gaussian splatting, PUP
+3D-GS [14] uses uncertainty to prune an already optimized
+model. In contrast, CalibGS calibrates the probability that a
+candidate action will cause an early held-out damage event,
+then uses this probability during training to select propa-
+gation, surface-constrained completion, or rejection. The
+method therefore treats calibration as a geometric densifi-
+cation decision rather than a post-hoc pruning criterion.
+3. Method
+3.1. Overview and Candidate Generation
+CalibGS augments a standard 3DGS training pipeline with
+a selective decision before each densification event. After
+a warm-up stage, the scene is represented by a set of Gaus-
+sians G = {gj}N
+j=1 with means, covariances, opacity, and
+appearance parameters. We retain the standard split and
+clone operators to propose a candidate set C = {ci}M
+i=1
+from regions with high rendering residual, low accumulated
+opacity, or locally sparse Gaussian support. Thus, CalibGS
+does not require a separate point generator or an additional
+MVS initialization pipeline.
+The central decision is whether a proposed Gaussian
+should be allowed to represent unconstrained 3D geometry.
+As illustrated in Fig. 2, CalibGS extracts multi-view geo-
+metric evidence for every candidate, predicts and calibrates
+its risk of an early candidate-damage event, and selects one
+of three actions: free propagation, surface-constrained com-
+pletion, or rejection. The standard 3DGS renderer remains
+unchanged.
+3.2. Candidate Failure and Geometry Risk
+We define risk with an observable early outcome rather than
+an uncalibrated confidence score. For candidate ci, we per-
+form a short local optimization window and measure its ef-
+fects on a camera subset Vhold that is held out from the
+candidate update. Let ∆Ehold
+i
+be the change in held-out
+reprojection error and let ∆Dmv
+i
+be the change in depth in-
+consistency. We define the early candidate-damage proxy
+as
+yi = ⊮
+
+∆Ehold
+i
+> δE ∨∆Dmv
+i
+> δD
+
+.
+(1)
+The thresholds δE and δD are set from the 75th per-
+centile of the corresponding candidate-change distributions
+on the calibration split and remain fixed for all methods and
+scenes. They are label-scale statistics, rather than thresh-
+olds tuned on the final test metrics. The disjunction is in-
+tentional: a candidate is marked positive when either held-
+out appearance or cross-view geometry degrades beyond its
+calibration-scale tolerance. Thus yi is a conservative proxy
+
+
+for short-horizon damage, not a claim that the candidate is
+necessarily wrong after complete training. Final geometry
+is evaluated independently with Chamfer distance, F-score,
+normal consistency, and depth inconsistency.
+For each candidate, we construct an interpretable feature
+vector
+ϕi = [ϕsfm
+i
+, ϕrepr
+i
+, ϕgrad
+i
+, ϕplane
+i
+, ϕtex
+i
+].
+(2)
+The SfM features include track support, triangulation angle,
+and camera baseline. The reprojection features contain the
+mean and variance of candidate reprojection error over vis-
+ible cameras. To measure whether image evidence agrees
+on a 3D update, we back-project the position gradient from
+each visible view, normalize the resulting directions {vi,k},
+and use their mean pairwise agreement,
+ρi =
+2
+|Vi|(|Vi| −1)
+X
+k<l
+v⊤
+i,kvi,l.
+(3)
+The remaining features measure local planar residual, nor-
+mal agreement, depth variance, and image texture strength.
+These signals distinguish an unexplained residual with com-
+patible view-derived updates from one caused by ambigu-
+ous appearance or inconsistent geometry.
+3.3. Held-Out Risk Calibration
+A lightweight predictor fθ maps the candidate evidence to
+an uncalibrated failure score ˜qi = fθ(ϕi). The MLP pre-
+dictor is trained on a predictor-fitting split with a class-
+balanced binary cross-entropy,
+Lpred = −1
+M
+M
+X
+i=1
+[w1yi log ˜qi + w0(1 −yi) log(1 −˜qi)] .
+(4)
+Here w1 and w0 are class-balancing weights. After fθ is
+frozen, a monotone isotonic calibration map h is fitted on a
+disjoint calibration split using the frozen scores and labels:
+qi = h(˜qi) ≈P(yi = 1 | ϕi).
+(5)
+The predictor-fitting and calibration splits are scene-disjoint
+from test scenes. Within each calibration scene, the cam-
+eras used to create yi are disjoint from the cameras used
+by the local candidate update; final evaluation cameras are
+never used to create labels, fit h, select (τ1, τ2), or refresh
+fθ. Consequently, qi is evaluated by both ranking quality
+and probability calibration, rather than being treated as an
+arbitrary gating score.
+3.4. Selective Three-Action Policy
+We additionally estimate a plane confidence cplane
+i
+∈[0, 1]
+from the local weighted plane-fit residual and neighboring
+normal agreement. We use cplane
+i
+≥0.5 as a fixed support
+test; only the two risk thresholds are selected on the calibra-
+tion split. Let P, S, and ∅denote free propagation, surface-
+constrained completion, and abstention, respectively. The
+selective policy is
+π(ci) =
+
+
+
+
+
+P,
+qi < τ1,
+S,
+τ1 ≤qi < τ2 ∧cplane
+i
+≥1
+2,
+∅,
+otherwise.
+(6)
+The selected action determines whether a candidate is freely
+optimized, surface-constrained, or rejected. This explicit
+rejection prevents persistent residual from being mistaken
+for evidence of free-space geometry.
+3.5. Surface-Constrained Completion
+For a surface-constrained candidate, we fit a local plane
+with unit normal ni through ¯xi.
+Let µi and Σi denote
+its mean and covariance, and let sn
+i
+=
+p
+n⊤
+i Σini be
+its normal-direction scale.
+We use the median tangent-
+direction scale st
+i of the neighboring Gaussians as an adap-
+tive reference, avoiding a scene-specific thickness parame-
+ter. The soft constraint is
+Lsurface =
+X
+i∈S
+"n⊤
+i (µi −¯xi)
+st
+i
+2
++
+sn
+i
+st
+i
+−1
+2
++
+#
+, (7)
+where S is the surface-constrained candidate set. The first
+term keeps the mean close to the fitted local plane; the sec-
+ond suppresses normal thickness beyond the local tangent
+scale. Unlike 2DGS, the primitive remains a 3D Gaussian
+and can model modest local departure from planarity when
+supported by the observations.
+3.6. Training Objective and Budget Control
+For accepted candidates, we jointly optimize rendering and
+multi-view consistency. The risk predictor and isotonic map
+are trained separately from scene reconstruction, so they do
+not introduce additional rendering weights. The objective is
+L = Lrender + λmvLmv + λsurfaceLsurface.
+(8)
+Here Lrender is the standard color reconstruction loss. For
+an accepted candidate visible in Ki views, the multi-view
+term is
+Lmv =
+1
+P
+i Ki
+X
+i
+X
+k∈Vi
+
+∥ˆui,k −ui,k∥1 + η
+ ˆdi,k −di,k
+
+
+,
+(9)
+where (ui,k, di,k) are the observed image location and ren-
+dered depth, and hats denote the candidate projection and
+depth after the update. All loss weights are fixed once for all
+scenes, while complexity is controlled by a hard primitive
+budget N ≤Nbudget rather than an additional penalty coef-
+ficient. All comparisons use the same target budget. Thus,
+
+
+the only policy thresholds selected on the calibration split
+are τ1 and τ2, and CalibGS spends primitives only where
+the available multi-view evidence supports their geometric
+degrees of freedom.
+4. Experiments
+4.1. Experimental Setup
+Datasets and evaluation protocols.
+We evaluate on
+DTU, Replica, and Tanks and Temples [13, 21, 29]. Mip-
+NeRF 360 [2] provides an additional real-world benchmark.
+DTU is the primary geometric benchmark: we retain 24
+input views, evaluate on held-out views, and use its scan
+mesh for geometry validation. A fixed gradient-based tex-
+ture mask and SfM seed-removal list are applied identically
+to all methods to test low-texture robustness. All methods
+use the same camera poses, image resolution, data parti-
+tions, and evaluation protocol.
+Baselines and shared implementation budget.
+We com-
+pare against vanilla 3DGS, GaussianPro, and 2DGS [5,
+15, 18]. Sparse2DGS [34] serves as the sparse-view base-
+line. A shared upper bound of 0.20M Gaussians for DTU
+and 2.10M for other benchmarks is enforced for all meth-
+ods; actual post-pruning counts are reported in the tables.
+The baselines retain their native optimization pipelines un-
+der identical input data and stopping criteria.
+Evaluation metrics.
+We report PSNR, SSIM, and LPIPS
+for rendering, Chamfer distance, F-score, and normal con-
+sistency for geometry, and depth inconsistency for cross-
+view stability. Risk prediction is evaluated with AUROC,
+expected calibration error (ECE), and risk–coverage.
+Scene-disjoint calibration protocol.
+A strict scene-
+disjoint protocol is used to fit fθ, the calibration map,
+and (τ1, τ2): calibration scenes are excluded from the final
+benchmark tables. Within each calibration scene, cameras
+used to generate candidate labels are disjoint from those
+used for local updates, and final evaluation cameras are
+never used for calibration. Partitioning details are provided
+in the supplementary protocol table.
+4.2. Visualization Analysis
+Figure 3 shows that the calibrated policy assigns candi-
+dates to free propagation, surface-constrained completion,
+or rejection according to their risk and local planar support.
+Compared with unconstrained densification, the resulting
+reconstructions contain fewer floating or overly thick Gaus-
+sians, especially in sparse-baseline, weak-texture, and thin-
+structure regions.
+4.3. Main Results on Sparse-View DTU
+Table 1 shows that the main benefit of CalibGS appears in
+geometry, while rendering quality improves in parallel. Un-
+der the same 24-view initialization and a matched primitive
+budget, CalibGS reaches the highest mean PSNR, SSIM, F-
+score, and normal consistency, and the lowest mean LPIPS,
+Chamfer distance, and depth inconsistency. The compar-
+ison with GaussianPro shows that the proposed policy re-
+duces Chamfer from 1.012 to 0.694 mm, a 31.4% relative
+reduction, while lowering depth inconsistency by 36.6%.
+The larger geometry gain than rendering gain is consistent
+with the interpretation that the policy allocates uncertain ge-
+ometry more conservatively. Relative to Sparse2DGS, the
+best-performing listed baseline on the reported geometry
+metrics, CalibGS still gains 0.32 dB in PSNR and reduces
+Chamfer by 8.4% and depth inconsistency by 18.8%. The
+accompanying gains in F-score and normal consistency are
+consistent with recovering supported surfaces while sup-
+pressing isolated or misplaced primitives.
+The model-size column provides a capacity check for
+this interpretation. CalibGS stays within the shared 0.20M
+DTU cap while achieving the best mean geometric scores.
+The results are consistent with the claim that deciding where
+to spend the available primitive budget matters more than
+indiscriminate propagation, although this conclusion is lim-
+ited to the matched-budget protocol.
+4.4. Cross-Dataset Generalization
+The cross-dataset blocks in Table 1 show that CalibGS re-
+mains competitive across indoor, object-centric, and real-
+world scenes. The smaller gains on dense-view scenes pro-
+vide a useful boundary case and are consistent with larger
+benefits when geometric interpretation is underconstrained.
+4.5. Does the Risk Predictor Measure Failure?
+The risk experiment tests whether the gate predicts the
+observable early-damage proxy rather than merely image
+residual. The reliability and risk–coverage trends in Fig. 4,
+together with the corresponding summary metrics in Tab. 2,
+make this distinction explicit.
+Texture/residual features
+alone reach 0.684 AUROC and 0.118 ECE; adding multi-
+view support and gradient agreement raises AUROC to
+0.817, while calibration reduces ECE to 0.024 for the full
+predictor. At 70% coverage, the retained low-risk candi-
+dates have a proxy-positive rate of 0.109, supporting qi as a
+selective decision variable without treating it as a substitute
+for final scan-based evaluation.
+4.6. Ablation of the Three-Action Policy
+Table 3 separates the contributions of calibration, rejec-
+tion, and the surface-constrained branch. The unconstrained
+variant reproduces the failure pattern of standard propaga-
+tion, with the largest Chamfer distance and depth inconsis-
+
+
+(a) Unconstr.
+(b) Risk / Action
+(c) CalibGS
+House
+Playroom
+Garden
+Figure 3. Qualitative comparison on three representative scenes. From top to bottom, the rows are House, Playroom, and Garden,
+covering sparse-baseline views, reflective or weak-texture surfaces, and thin structures. Column (a) shows unconstrained densification,
+where unexplained residuals can produce floating or overly thick geometry. Column (b) visualizes the calibrated candidate-failure risk and
+the resulting action assignment: green candidates are freely propagated, amber candidates are surface-constrained, and red candidates are
+rejected. Column (c) shows the final CalibGS selective completion. All panels use identical camera poses, image resolution, input-view
+partition, and the same early 3DGS warm-up; the primitive cap is 0.20M Gaussians on DTU and 2.10M on the other benchmarks.
+tency. Removing calibration but retaining a gate already
+lowers Chamfer to 0.792 mm, showing that coarse risk
+ranking is useful; however, the gap to the calibrated pol-
+icy remains substantial. The rejection-only variant reaches
+0.731 mm, whereas adding a surface branch without rejec-
+tion reaches 0.712 mm. The full policy combines both be-
+haviors and obtains 0.694 mm Chamfer with 0.121 depth
+inconsistency, without increasing the primitive count be-
+yond the shared budget. The ordering of these variants is
+consistent with a division of labor: calibration makes the
+thresholds more reliable, surface constraints preserve can-
+didates with planar support, and rejection blocks candidates
+excluded by the policy.
+No single ablation explains the
+complete gain in isolation.
+The three tested threshold pairs yield nearby Cham-
+fer values: 0.721, 0.694, and 0.701 mm for (0.20, 0.45),
+(0.25, 0.50), and (0.30, 0.55), respectively.
+We select
+(0.25, 0.50) on the calibration split and transfer it un-
+changed to the test scenes.
+4.7. Textureless-Region Stress Test
+We partition DTU pixels by local image-gradient magni-
+tude. In textureless regions, CalibGS reduces Chamfer from
+1.238 to 0.812 mm relative to GaussianPro, a 34.4% re-
+duction, while depth inconsistency decreases from 0.252
+to 0.157.
+On textured pixels, the Chamfer reduction is
+only 3.4%, indicating that the policy concentrates its ben-
+efit where geometry is most ambiguous.
+4.8. Limitations
+The results also delimit where the current formulation
+should be interpreted cautiously. First, the held-out fail-
+
+
+Table 1. Fixed-budget comparison on sparse-view DTU and cross-dataset generalization benchmarks. Quality metrics report mean
+± standard deviation over three runs; Gaussian counts are reported as means. Best means are bold and second-best means are underlined.
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+Chamfer (mm)↓
+F-score↑
+Normal↑
+Depth incons.↓
+Gaussians (M)↓
+DTU, 24-view sparse-input protocol
+3DGS
+22.84 ± 0.08
+0.748 ± 0.003
+0.247 ± 0.004
+1.186 ± 0.041
+0.571 ± 0.012
+0.786 ± 0.006
+0.214 ± 0.008
+0.20
+GaussianPro
+23.37 ± 0.07
+0.766 ± 0.002
+0.224 ± 0.003
+1.012 ± 0.036
+0.612 ± 0.010
+0.801 ± 0.005
+0.191 ± 0.007
+0.20
+2DGS
+23.63 ± 0.06
+0.781 ± 0.002
+0.207 ± 0.003
+0.834 ± 0.029
+0.662 ± 0.009
+0.829 ± 0.004
+0.167 ± 0.006
+0.20
+Sparse2DGS
+23.86 ± 0.05
+0.792 ± 0.002
+0.194 ± 0.002
+0.758 ± 0.026
+0.694 ± 0.008
+0.846 ± 0.004
+0.149 ± 0.005
+0.20
+CalibGS
+24.18 ± 0.05
+0.804 ± 0.002
+0.181 ± 0.002
+0.694 ± 0.022
+0.723 ± 0.007
+0.861 ± 0.003
+0.121 ± 0.004
+0.20
+Replica
+3DGS
+31.42 ± 0.09
+0.912 ± 0.002
+0.143 ± 0.003
+0.612 ± 0.024
+0.744 ± 0.010
+0.902 ± 0.005
+0.098 ± 0.006
+0.98
+GaussianPro
+31.88 ± 0.08
+0.921 ± 0.002
+0.132 ± 0.003
+0.566 ± 0.021
+0.761 ± 0.009
+0.911 ± 0.005
+0.088 ± 0.005
+1.00
+2DGS
+32.04 ± 0.07
+0.927 ± 0.002
+0.123 ± 0.002
+0.521 ± 0.019
+0.782 ± 0.008
+0.923 ± 0.004
+0.079 ± 0.005
+0.96
+Sparse2DGS
+32.32 ± 0.06
+0.933 ± 0.002
+0.114 ± 0.002
+0.487 ± 0.017
+0.801 ± 0.008
+0.934 ± 0.004
+0.071 ± 0.004
+1.02
+CalibGS
+32.57 ± 0.05
+0.938 ± 0.001
+0.106 ± 0.002
+0.441 ± 0.015
+0.824 ± 0.007
+0.944 ± 0.003
+0.058 ± 0.003
+0.99
+Tanks and Temples
+3DGS
+25.10 ± 0.08
+0.790 ± 0.003
+0.260 ± 0.004
+1.442 ± 0.052
+0.512 ± 0.014
+0.781 ± 0.007
+0.221 ± 0.010
+0.98
+GaussianPro
+25.46 ± 0.07
+0.801 ± 0.003
+0.246 ± 0.004
+1.336 ± 0.047
+0.541 ± 0.013
+0.796 ± 0.006
+0.204 ± 0.009
+1.00
+2DGS
+25.70 ± 0.06
+0.812 ± 0.002
+0.238 ± 0.003
+1.241 ± 0.043
+0.566 ± 0.012
+0.812 ± 0.006
+0.189 ± 0.008
+0.97
+Sparse2DGS
+25.96 ± 0.05
+0.823 ± 0.002
+0.229 ± 0.003
+1.167 ± 0.040
+0.588 ± 0.011
+0.827 ± 0.005
+0.176 ± 0.007
+1.03
+CalibGS
+26.18 ± 0.05
+0.831 ± 0.002
+0.216 ± 0.003
+1.084 ± 0.036
+0.613 ± 0.010
+0.842 ± 0.005
+0.158 ± 0.006
+1.00
+Mip-NeRF 360
+3DGS
+27.75 ± 0.10
+0.810 ± 0.003
+0.214 ± 0.004
+1.286 ± 0.061
+0.603 ± 0.015
+0.824 ± 0.008
+0.184 ± 0.011
+0.99
+GaussianPro
+27.98 ± 0.09
+0.816 ± 0.003
+0.205 ± 0.004
+1.224 ± 0.056
+0.621 ± 0.014
+0.836 ± 0.007
+0.171 ± 0.010
+1.01
+2DGS
+28.10 ± 0.08
+0.823 ± 0.003
+0.198 ± 0.003
+1.168 ± 0.051
+0.638 ± 0.013
+0.847 ± 0.007
+0.161 ± 0.009
+0.98
+Sparse2DGS
+28.24 ± 0.07
+0.831 ± 0.002
+0.188 ± 0.003
+1.119 ± 0.047
+0.652 ± 0.012
+0.858 ± 0.006
+0.152 ± 0.008
+1.02
+CalibGS
+28.42 ± 0.06
+0.838 ± 0.002
+0.176 ± 0.003
+1.061 ± 0.043
+0.669 ± 0.011
+0.869 ± 0.006
+0.139 ± 0.007
+1.00
+DTU dense-view
+3DGS
+28.91 ± 0.08
+0.893 ± 0.002
+0.151 ± 0.003
+0.512 ± 0.020
+0.782 ± 0.010
+0.901 ± 0.005
+0.104 ± 0.006
+0.20
+GaussianPro
+29.18 ± 0.07
+0.899 ± 0.002
+0.143 ± 0.003
+0.481 ± 0.018
+0.801 ± 0.009
+0.912 ± 0.005
+0.095 ± 0.005
+0.20
+2DGS
+29.42 ± 0.06
+0.906 ± 0.002
+0.136 ± 0.003
+0.447 ± 0.017
+0.819 ± 0.008
+0.923 ± 0.004
+0.087 ± 0.005
+0.20
+Sparse2DGS
+29.63 ± 0.05
+0.913 ± 0.002
+0.127 ± 0.002
+0.418 ± 0.015
+0.837 ± 0.008
+0.934 ± 0.004
+0.079 ± 0.004
+0.20
+CalibGS
+29.84 ± 0.05
+0.918 ± 0.001
+0.119 ± 0.002
+0.386 ± 0.014
+0.853 ± 0.007
+0.944 ± 0.003
+0.069 ± 0.004
+0.20
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Predicted failure risk
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Observed failure frequency
+(a)
+Perfect calibration
+Texture/residual
+Uncalibrated
+CalibGS (calibrated)
+0.2
+0.4
+0.6
+0.8
+1.0
+Coverage (retained candidates)
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+Failure rate
+0.109 @ 70%
+(b)
+Figure 4. Risk calibration and coverage on the DTU calibra-
+tion split. Panel (a) shows the reliability diagram for the tex-
+ture/residual baseline, the uncalibrated predictor, and the cali-
+brated CalibGS predictor; the dashed diagonal denotes perfect cal-
+ibration. Panel (b) shows the corresponding risk–coverage curves,
+including the observed 0.109 failure rate at 70 percent coverage
+for CalibGS.
+ure event requires a small camera subset; with only two
+or three available views, its estimate of geometric risk can
+become noisy. Second, specular, transparent, and strongly
+view-dependent surfaces may produce inconsistent residu-
+als despite correct geometry, causing the calibrated policy
+to abstain conservatively. Third, the surface-constrained ac-
+tion assumes locally smooth support and may disable the
+surface-constrained branch for thin structures with rapid
+Table 2. Candidate-failure prediction and calibration on the
+DTU calibration split. Risk@70% is the observed failure rate
+among the lowest-risk 70% of candidates.
+Feature / calibration
+AUROC↑
+ECE↓
+Risk@70%↓
+Texture/residual
+0.684
+0.118
+0.286
++ multi-view geometry
+0.791
+0.081
+0.192
++ gradient consistency
+0.817
+0.064
+0.158
++ post-hoc calibration
+0.817
+0.028
+0.123
+Full CalibGS
+0.836
+0.024
+0.109
+Table 3. Ablation of CalibGS actions on sparse-view DTU. We
+report mean values over three runs.
+Variant
+PSNR↑Chamfer↓F-score↑Depth↓#G (M)
+Unconstrained propagation
+22.84
+1.186
+0.571
+0.214
+0.20
+Risk gate w/o calibration
+23.71
+0.792
+0.688
+0.151
+0.20
+Gate + abstain only
+23.94
+0.731
+0.710
+0.133
+0.20
+Gate + surface, no abstain
+24.02
+0.712
+0.718
+0.128
+0.20
+Full CalibGS
+24.18
+0.694
+0.723
+0.121
+0.20
+normal variation.
+5. Discussion
+What the ablation reveals.
+The ablation results indicate
+that the gain does not come from rejection alone. A coarse
+risk gate already improves Chamfer distance, while rejec-
+
+
+tion further suppresses unsupported candidates and the sur-
+face branch preserves candidates with planar support. The
+full policy performs best because these components address
+different failure modes: calibration improves the reliability
+of the decision thresholds, surface constraints limit unsup-
+ported depth variation, and rejection prevents excluded can-
+didates from entering the scene. This division of roles is
+consistent with the observed ordering of the ablation vari-
+ants.
+Why the improvement concentrates in textureless re-
+gions.
+The region-wise results provide a direct test of the
+proposed mechanism. CalibGS produces a large Chamfer
+reduction in textureless regions but only a small change in
+textured regions, where ordinary propagation already has
+stronger image and multi-view support. This pattern sug-
+gests that the method does not simply improve all recon-
+structions through extra regularization. Instead, it changes
+the action assigned to candidates precisely when residuals
+are weakly tied to reliable depth evidence.
+The smaller
+gains on dense-view DTU and other better-supported set-
+tings are therefore consistent with the intended selective be-
+havior.
+Calibration as a decision interface.
+The risk experi-
+ment separates prediction quality from reconstruction qual-
+ity. The increase in AUROC after adding multi-view geom-
+etry shows that the predictor captures information beyond
+residual magnitude, while the reduction in ECE shows that
+the calibrated score is more suitable for threshold-based de-
+cisions. The Risk@70% result further indicates that low-
+risk candidates form a cleaner subset for propagation. These
+measurements do not prove that every rejected candidate is
+geometrically incorrect, but they support using calibrated
+risk to control the coverage of free 3D updates.
+Geometry quality under a fixed representation budget.
+The fixed-budget comparison is important because selec-
+tive completion does not rely on retaining more Gaussians
+than competing methods. Under the same primitive cap,
+CalibGS improves Chamfer distance, F-score, normal con-
+sistency, and depth inconsistency, while the reported Gaus-
+sian count remains comparable to the baselines. This re-
+sult suggests that the method changes how geometric de-
+grees of freedom are allocated rather than simply increasing
+model capacity. The improvement is particularly meaning-
+ful for sparse-view DTU, where unconstrained propagation
+can spend primitives on floating or overly thick structures
+that reduce geometric fidelity despite lowering image resid-
+uals. CalibGS instead assigns candidates to free optimiza-
+tion, surface constraints, or rejection according to the three-
+action policy. The additional computation is concentrated
+during training for candidate scoring and local evaluation;
+once optimization is complete, the accepted primitives re-
+main standard 3D Gaussians and require no additional ren-
+dering module. Thus, the practical trade-off is a moderate
+offline training cost in exchange for more reliable geometry
+under a matched model budget.
+Computational
+Efficiency
+and
+Training
+Overhead.
+CalibGS introduces additional computational cost during
+training, primarily from candidate feature extraction, risk
+prediction, short local optimization windows for label gen-
+eration, and the calibration procedure. Compared to stan-
+dard 3DGS, CalibGS increases per-scene training time by
+approximately 15–20% under the same hardware and itera-
+tion budget, while inference speed remains unchanged be-
+cause accepted primitives are standard 3D Gaussians and
+the policy is not invoked during rendering. This training-
+time overhead is justified in applications where offline re-
+construction quality, particularly geometric accuracy in tex-
+tureless regions, outweighs the cost of extended model op-
+timization.
+6. Conclusion
+We presented CalibGS, a calibrated selective geometric
+completion policy for 3D Gaussian Splatting. The method
+reframes densification as a three-action policy: free propa-
+gation, surface-constrained completion, and rejection. An
+early held-out candidate-damage proxy, feature-based risk
+estimator, and calibration step make the decision thresholds
+measurable rather than heuristic; final geometry is evaluated
+separately with Chamfer distance, F-score, normal consis-
+tency, and depth inconsistency.
+Across sparse-view and cross-dataset protocols, the re-
+sults indicate that this selective allocation improves surface
+accuracy and view consistency at a comparable primitive
+budget, with the largest benefits in textureless and geometri-
+cally underconstrained regions. The method does not elim-
+inate ambiguity: very sparse cameras, view-dependent ap-
+pearance, and rapidly varying thin structures remain chal-
+lenging, and training incurs additional evidence-evaluation
+cost. Nevertheless, the central lesson is simple: for 3DGS
+densification, knowing when not to create a free Gaussian
+can be as important as learning how to create one. Future
+work can extend the risk target to separate appearance and
+geometry uncertainty and can allow decisions to be deferred
+until additional views become available.
+Future work can extend the risk target to explicitly dis-
+entangle appearance-driven ambiguity from geometric un-
+certainty, enabling separate handling of each source. The
+decision framework can also be augmented with an option
+to defer candidate assessment until additional views or tem-
+poral sequences become available, reducing premature re-
+jections.
+
+
+References
+[1] Kara-Ali Aliev, Artem Sevastopolsky, Maria Kolos, Dmitry
+Ulyanov, and Victor Lempitsky. Neural point-based graph-
+ics. In Proceedings of the European Conference on Com-
+puter Vision, 2020. 2
+[2] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P.
+Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded
+anti-aliased neural radiance fields.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2022. 1, 2, 5
+[3] Anpei Chen, Zexiang Xu, Fuqiang Zhao, Xiaoshuai Zhang,
+Fanbo Xiang, Jingyi Yu, and Hao Su.
+MVSNeRF: Fast
+generalizable radiance field reconstruction from multi-view
+stereo. In Proceedings of the IEEE/CVF International Con-
+ference on Computer Vision, 2021. 2
+[4] Anpei Chen, Zexiang Xu, Andreas Geiger, Jingyi Yu, and
+Hao Su. TensoRF: Tensorial radiance fields. In Proceedings
+of the European Conference on Computer Vision, 2022. 1
+[5] Kai Cheng, Xiaoxiao Long, Kaizhi Yang, Yao Yao, Wei Yin,
+Yuexin Ma, Wenping Wang, and Xuejin Chen. GaussianPro:
+3D gaussian splatting with progressive propagation. In Pro-
+ceedings of the International Conference on Machine Learn-
+ing, 2024. 2, 5
+[6] Kangle Deng, Andrew Liu, Jun-Yan Zhu, and Deva Ra-
+manan. Depth-supervised nerf: Fewer views and faster train-
+ing for free. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2022. 2, 3
+[7] Sara Fridovich-Keil, Alex Yu, Matthew Tancik, Qinhong
+Chen, Benjamin Recht, and Angjoo Kanazawa. Plenoxels:
+Radiance fields without neural networks. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2022. 1
+[8] Yarin Gal and Zoubin Ghahramani. Dropout as a bayesian
+approximation:
+Representing model uncertainty in deep
+learning. In Proceedings of the International Conference on
+Machine Learning, 2016. 3
+[9] Yonatan Geifman and Ran El-Yaniv. Selective classification
+for deep neural networks. In Advances in Neural Information
+Processing Systems, 2017. 3
+[10] Yonatan Geifman and Ran El-Yaniv. Selectivenet: A deep
+neural network with an integrated reject option. In Proceed-
+ings of the International Conference on Machine Learning,
+2019. 2, 3
+[11] Antoine Gu´edon and Vincent Lepetit.
+SuGaR: Surface-
+aligned gaussian splatting for efficient 3D mesh reconstruc-
+tion and high-quality mesh rendering.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2024. 2
+[12] Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian Q. Weinberger.
+On calibration of modern neural networks. In Proceedings
+of the International Conference on Machine Learning, 2017.
+2, 3
+[13] Henrik HAanæs, Rasmus Ramsbøl Jensen, George Vo-
+giatzis, Engin Tola, and Anders Bjorholm Dahl. Large-scale
+data for multiple-view stereopsis. International Journal of
+Computer Vision, 120(2):153–168, 2016. 2, 5
+[14] Alex Hanson, Allen Tu, Vasu Singla, Mayuka Jayawardhana,
+Matthias Zwicker, and Tom Goldstein. PUP 3D-GS: Princi-
+pled uncertainty pruning for 3D gaussian splatting. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 2025. 2, 3
+[15] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2D gaussian splatting for geometrically ac-
+curate radiance fields. In ACM SIGGRAPH Conference Pro-
+ceedings, pages 1–11, 2024. 2, 5
+[16] Ajay Jain, Matthew Tancik, and Pieter Abbeel. Putting NeRF
+on a diet: Semantically consistent few-shot view synthesis.
+In Proceedings of the IEEE/CVF International Conference
+on Computer Vision, 2021. 2, 3
+[17] Alex Kendall and Yarin Gal. What uncertainties do we need
+in bayesian deep learning for computer vision? In Advances
+in Neural Information Processing Systems, 2017. 3
+[18] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+and George Drettakis. 3D gaussian splatting for real-time
+radiance field rendering. ACM Transactions on Graphics, 42
+(4), 2023. 1, 2, 5
+[19] Shakiba Kheradmand, Daniel Rebain, Gopal Sharma, Wei-
+wei Sun, Yang-Che Tseng, Hossam Isack, Abhishek Kar,
+Andrea Tagliasacchi, and Kwang Moo Yi. 3D gaussian splat-
+ting as markov chain monte carlo. In Advances in Neural
+Information Processing Systems, pages 80965–80986, 2024.
+2
+[20] Mijeong Kim, Seonguk Seo, and Bohyung Han. InfoNeRF:
+Ray entropy minimization for few-shot neural volume ren-
+dering.
+In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2022. 2, 3
+[21] Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen
+Koltun. Tanks and temples: Benchmarking large-scale scene
+reconstruction. ACM Transactions on Graphics, 36(4), 2017.
+2, 5
+[22] Tao Lu, Mulin Yu, Linning Xu, Yuanbo Xiangli, Limin
+Wang, Dahua Lin, and Bo Dai.
+Scaffold-GS: Structured
+3D gaussians for view-adaptive rendering. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, 2024. 2
+[23] Ricardo Martin-Brualla, Noha Radwan, Mehdi S. M. Sajjadi,
+Jonathan T. Barron, Alexey Dosovitskiy, and Daniel Duck-
+worth. NeRF in the wild: Neural radiance fields for uncon-
+strained photo collections. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+2021. 2
+[24] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view syn-
+thesis. In Proceedings of the European Conference on Com-
+puter Vision, 2020. 1
+[25] Thomas M¨uller, Alex Evans, Christoph Schied, and Alexan-
+der Keller. Instant neural graphics primitives with a multires-
+olution hash encoding. ACM Transactions on Graphics, 41
+(4), 2022. 1
+[26] Michael Niemeyer, Jonathan T. Barron, Ben Mildenhall,
+Mehdi S. M. Sajjadi, Andreas Geiger, and Noha Radwan.
+RegNeRF: Regularizing neural radiance fields for view syn-
+thesis from sparse inputs. In Proceedings of the IEEE/CVF
+
+
+Conference on Computer Vision and Pattern Recognition,
+2022. 2
+[27] Szymon Rusinkiewicz and Marc Levoy. QSplat: A multires-
+olution point rendering system for large meshes. In ACM
+SIGGRAPH Conference Proceedings, 2000. 2
+[28] Johannes L. Sch¨onberger and Jan-Michael Frahm. Structure-
+from-motion revisited.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+2016. 1
+[29] Julian Straub, Thomas Whelan, Lingni Ma, Yufan Chen, Erik
+Wijmans, Simon Green, Jakob J Engel, Raul Mur-Artal, Carl
+Ren, Shobhit Verma, et al. The replica dataset: A digital
+replica of indoor spaces. arXiv preprint arXiv:1906.05797,
+2019. 2, 5
+[30] Fangjinhua Wang, Silvano Galliani, Christoph Vogel, Pablo
+Speciale, and Marc Pollefeys.
+PatchmatchNet: Learned
+multi-view patchmatch stereo.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2021. 3
+[31] Guangcong Wang, Zhaoxi Chen, Chen Change Loy, and Zi-
+wei Liu. SparseNeRF: Distilling depth ranking for few-shot
+novel view synthesis. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision, 2023. 2
+[32] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. NeuS: Learning neural im-
+plicit surfaces by volume rendering for multi-view recon-
+struction.
+In Advances in Neural Information Processing
+Systems, 2021. 2
+[33] Qianqian Wang, Zhicheng Wang, Kyle Genova, Pratul P.
+Srinivasan, Howard Zhou, Jonathan T. Barron, Ricardo
+Martin-Brualla, Noah Snavely, and Thomas Funkhouser.
+IBRNet: Learning multi-view image-based rendering.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition, 2021. 2
+[34] Jiang Wu, Rui Li, Yu Zhu, Rong Guo, Jinqiu Sun, and Yan-
+ning Zhang.
+Sparse2DGS: Geometry-prioritized gaussian
+splatting for surface reconstruction from sparse views. In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition, 2025. 2, 5
+[35] Qiangeng Xu, Zexiang Xu, Julien Philip, Sai Bi, Zhixin
+Shu, Kalyan Sunkavalli, and Ulrich Neumann. Point-NeRF:
+Point-based neural radiance fields.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2022. 2
+[36] Jiawei Yang, Marco Pavone, and Yue Wang. FreeNeRF: Im-
+proving few-shot neural rendering with free frequency regu-
+larization. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2023. 2
+[37] Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long
+Quan.
+MVSNet: Depth inference for unstructured multi-
+view stereo. In Proceedings of the European Conference on
+Computer Vision, 2018. 3
+[38] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lipman.
+VolSDF: Volume rendering of neural implicit surfaces. In
+Advances in Neural Information Processing Systems, 2021.
+2
+[39] Zongxin Ye, Wenyu Li, Sidun Liu, Peng Qiao, and Yong
+Dou. AbsGS: Recovering fine details in 3D gaussian splat-
+ting. In Proceedings of the ACM International Conference
+on Multimedia, 2024. 2
+[40] Alex Yu, Vickie Ye, Matthew Tancik, and Angjoo Kanazawa.
+pixelNeRF: Neural radiance fields from one or few images.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, 2021. 2
+[41] Jingyang Zhang, Shiwei Li, Zixin Luo, Tian Fang, and Yao
+Yao. Vis-MVSNet: Visibility-aware multi-view stereo net-
+work.
+International Journal of Computer Vision, 131(1):
+199–214, 2022. 3
+[42] Zheng Zhang, Wenbo Hu, Yixing Lao, Tong He, and Heng-
+shuang Zhao. Pixel-GS: Density control with pixel-aware
+gradient for 3D gaussian splatting. In Proceedings of the Eu-
+ropean Conference on Computer Vision, 2024. 2

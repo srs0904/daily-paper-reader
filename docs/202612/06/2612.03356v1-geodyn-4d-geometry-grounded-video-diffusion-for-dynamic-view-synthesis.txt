@@ -1,0 +1,5224 @@
+GeoDYN: 4D Geometry-Grounded Video Diffusion for Dynamic View Synthesis
+Minjun Kang1
+Inkyu Shin2†
+Myungchul Kim1
+Seungho Han3
+In So Kweon1
+Kuk-Jin Yoon1
+1KAIST
+2Luma AI
+3Hanyang University
+Input Video
+Feed - Forward
+Reconstruction
+4D Dynamic Gaussians
+Video Diffusion Model
+Ours
+(Diffusion Feature Rendering)
+Previous Methods (Color Rendering)
+Generated
+ Video
+=1
+=28
+=1
+=28
+=1
+=1
+=28
+=28
+(a) Ghosting in occluded region
+=10
+=1
+=10
+=1
+=10
+Geometry Prior
+NeoVerse
+Ours
+Geometry Prior
+NeoVerse
+Ours
+(b) Color bleeding in uncovered region
+Geometry Prior
+NeoVerse
+Ours
+(c) Geometric distortion
+=1
+=1
+=1
+=1
+=1
+=1
+=60
+=60
+=60
+=62
+=62
+=62
+=1
+Figure 1. Pixel rendering versus feature transport. Top: Previous methods [41, 50, 67] condition video diffusion on rendered appearance
+from the geometry prior. GeoDYN instead transports source-video features through the 4D Gaussians and repeatedly injects them across
+the backbone. Bottom: Compared with NeoVerse, GeoDYN reduces (a) ghosting in occluded regions, (b) color bleeding from erroneous
+reconstructions in unseen regions, and (c) geometric distortion inherited from the geometry prior across timestamp τ. See the project page.
+Abstract
+Dynamic novel view synthesis requires both geometric con-
+sistency with the observed video and the ability to synthesize
+unobserved regions. Existing geometry-conditioned gener-
+ative methods render a reconstructed 4D prior into the tar-
+get view and encode the resulting incomplete view as a con-
+dition, so its holes and rendering artifacts spread into the
+latent features of the video diffusion backbone. We there-
+fore argue that how the prior is delivered can matter as
+much as backbone scale, and introduce GeoDYN, which
+uses a 4D Gaussian prior to transport source-video fea-
+tures, rather than rendered appearance, to target cameras
+and scene times at multiple DiT blocks of the backbone.
+Each GeoDYN block refines the transported features and
+fuses them adaptively, reducing geometry guidance in weak-
+prior regions, where the geometry prior covers little of the
+target view. With the same 1.3B backbone, geometry prior,
+†Work done while at Luma AI.
+and training datasets, GeoDYN reduces LPIPS by 34% and
+FID by 48% relative to a pixel-rendering baseline on the
+Cam×Time benchmark, with a weak-prior PSNR gain more
+than twice the strong-prior gain (2.7 versus 1.2 dB). With
+a 14B backbone and 3.4× less training data than a 14B
+pixel-rendering baseline, GeoDYN achieves the lowest FID
+on two monocular benchmarks and outperforms that base-
+line in fidelity across spatial and temporal control.
+1. Introduction
+Dynamic novel view synthesis (NVS) aims to render a dy-
+namic scene from arbitrary camera viewpoints and at ar-
+bitrary scene times, given a monocular video. Such con-
+trollable 4D generation is important for video reframing,
+robotics simulation, and autonomous driving, and is becom-
+ing a core capability of interactive world models such as At-
+las [53]. This requires both geometric consistency with the
+input video and the synthesis of unobserved regions.
+Existing approaches follow two complementary direc-
+1
+arXiv:2612.03356v1  [cs.CV]  2 Dec 2026
+
+
+tions.
+Feed-forward reconstruction [44, 66] provides
+strong geometric grounding but struggles to synthesize un-
+observed regions.
+Camera- and time-controlled video
+generation [27, 61] synthesizes unseen content, but relies
+on implicit geometry, often yielding inaccurate camera con-
+trol under challenging trajectories (Tab. 3).
+Geometry-
+conditioned generation [7, 8, 24, 35, 41, 52, 58, 67]
+bridges the two by guiding video diffusion with explicit ge-
+ometry. While this paradigm has largely advanced through
+better reconstruction, less attention has been paid to how the
+geometry prior is delivered to the diffusion model.
+Most existing methods [41, 67] render the geometry
+prior into RGB, depth, or geometric buffers and feed them
+to a control branch [29]. We refer to this family as pixel-
+rendering methods.
+Using NeoVerse [67] as a repre-
+sentative method, we observe three characteristic failures
+(Fig. 1): ghosting from residual geometry in occluded re-
+gions, color bleeding from erroneous reconstructions in un-
+seen regions, and geometric distortion inherited from the
+geometry prior. Ghosting and color bleeding stem from how
+the prior is injected, and the same injection lets a distorted
+prior cost more fidelity. Pixel-rendering methods render the
+prior into the target view and encode this view with the
+video VAE as the condition. The rendered view is incom-
+plete in weak-prior regions, where the prior covers little of
+the target view, and its holes and artifacts spread into the
+latent features that the backbone receives, even when a cov-
+erage mask marks where the prior is missing. So far, these
+artifacts have been absorbed by scale: re-implemented on a
+1.3B backbone with the same prior and training datasets as
+our model, NeoVerse degrades sharply, especially in weak-
+prior regions (Tab. 2, Sec. 4.2). This raises a simple ques-
+tion: can the prior guide the diffusion model without first
+being rendered into colors?
+We address this problem with GeoDYN, which repeat-
+edly transports source-video features through the 4D geom-
+etry prior instead of passing its rendered appearance. Each
+GeoDYN block, inserted between control blocks, uplifts the
+control features onto the 4D Gaussians at high spatial reso-
+lution, refines the Gaussian features and opacities, renders
+them at the target camera and time with Gaussian-indexed
+correspondence, and adaptively fuses the result into the DiT
+backbone [47] (Fig. 3). This design targets each failure in
+Fig. 1. Against ghosting, refinement adapts the Gaussians
+to the transported features and lowers the opacity of low-
+confidence geometry; against color bleeding, weak-prior
+regions receive little feature guidance instead of erroneous
+rendered colors; and against inherited geometric distor-
+tion, a globally distorted prior costs less fidelity than it does
+with pixel rendering.
+In a matched comparison, where GeoDYN and a
+re-implemented NeoVerse share the Wan2.1-1.3B back-
+bone [56], WorldMirror prior [44], training datasets, and
+NeoVerse
+(14B)
+Ours
+(1.3B)
+Ours
+(14B)
+(a) Analysis in weak-prior and strong-prior regions
+12
+14
+16
+18
+20
+PSNR (dB)
+16.14
+17.83
+16.49
+18.41
+17.69
+19.46
+weak-prior region
+strong-prior region
+Q1
+(0.6%–7.8%)
+Q2
+(7.8%–12.6%)
+Q3
+(12.6%–18.1%)
+Q4
+(18.1%–65.4%)
+(b) PSNR by weak-prior pixel fraction
+12
+13
+14
+15
+16
+17
+18
+19
+20
+Weak-prior PSNR (dB)
+NeoVerse (14B)
+Ours (1.3B)
+Ours (14B)
+Figure 2. Robustness in weak-prior regions. We evaluate on
+Cam×Time [27]. Weak-prior regions are target pixels where the
+accumulated alpha of the WorldMirror [44] prior is below η = 0.1,
+and the rest are strong-prior regions. (a) We report the PSNR in
+weak- and strong-prior regions. GeoDYN (1.3B), the final 32K-
+step model, is on par with the released NeoVerse (14B) in weak-
+prior regions and above it in strong-prior regions, and GeoDYN
+(14B) improves on it in both. (b) We report the PSNR in weak-
+prior regions against the fraction of weak-prior pixels per clip.
+iterations, GeoDYN reduces LPIPS by 34% and FID by
+48% on Cam×Time [27], gains most in weak-prior re-
+gions, and matches the target-view reconstruction of the
+released NeoVerse (14B), whose backbone is ten times
+larger (Sec. 4.2). With a 14B backbone, GeoDYN achieves
+the best FID on both monocular benchmarks and out-
+performs NeoVerse (14B) in target-view reconstruction in
+all temporal-control categories and in weak-prior regions
+(Tabs. 3 and 4, Fig. 2). Ablations identify high-resolution
+feature transport, Gaussian-indexed correspondence, and
+feature refinement as the main contributors (Sec. 4.4). Fea-
+ture transport thus improves robustness to incomplete ge-
+ometry without increasing backbone capacity.
+In summary, our main contributions are as follows.
+• We propose GeoDYN, which delivers a 4D Gaussian
+prior to video diffusion by transporting source-video fea-
+tures to the target camera and time instead of rendering
+the prior’s appearance. In a matched comparison with the
+same backbone, prior, and data, it outperforms pixel ren-
+dering, most of all where the prior is incomplete.
+• We design a GeoDYN block that plugs into a control
+branch and consists of high-resolution feature transport,
+Gaussian-indexed correspondence, and 4D Gaussian re-
+finement, which preserve source detail and improve the
+geometric consistency of the transported features.
+• We introduce BlenderObj, a benchmark with exact
+2
+
+
+Table 1. Methods for dynamic NVS. We group baselines into
+camera- and time-controlled generation and geometry-conditioned
+generation. GeoDYN belongs to the latter but transports features
+through the 4D Gaussians instead of rendered geometry.
+Method
+Diffusion backbone
+Camera control
+Time control
+Camera- and Time-Controlled Generation
+ReCamMaster [3]
+Wan2.1 1.3B [56]
+Extrinsics
+✗
+BulletTime [61]
+CogVideoX1.5 5B [68]
+Extrinsics
+✓
+SpaceTimePilot [27]
+Wan2.1 1.3B [56]
+Extrinsics
+✓
+Geometry Conditioned Generation
+TrajectoryCrafter [69]
+CogVideoX-Fun 5B [2]
+Point cloud
+✗
+GEN3C [50]
+Cosmos 7B [1]
+Point cloud
+✗
+Vista4D [41]
+Wan2.1 14B [56]
+Point cloud
+✗
+NeoVerse [67]
+Wan2.1 14B [56]
+4D Gaussians (RGB)
+✓
+GeoDYN (Ours)
+Wan2.1 14B [56]
+4D Gaussians (Feature)
+✓
+ground truth for every combination of camera path and
+scene time, which evaluates spatial and temporal control
+together and, with its ground-truth depth, enables con-
+trolled experiments on the quality of the geometry prior.
+2. Related Work
+2.1. Generative Dynamic Novel View Synthesis
+Reconstruction-based dynamic NVS methods explicitly
+model scene geometry and motion using dynamic NeRFs,
+4D Gaussians, or monocular reconstruction priors [36, 46,
+48, 59, 65, 70], but remain limited in synthesizing unob-
+served regions.
+Generative dynamic NVS addresses this
+through two paradigms.
+Camera- and time-controlled
+generation directly conditions video diffusion on camera
+trajectories [3, 38], with BulletTime [61] and SpaceTimePi-
+lot [27] additionally enabling temporal control, but relies on
+implicitly learned geometry. Geometry-conditioned gen-
+eration instead combines reconstruction with video diffu-
+sion using point cloud priors [8, 41, 50, 64, 69] or Gaus-
+sian representations [35, 44, 67, 75]. These priors are typ-
+ically rendered into RGB or geometric buffers and injected
+through ControlNet [29, 71], allowing video diffusion to
+correct reconstruction artifacts [35, 41, 67, 75]. GeoDYN
+follows this setting with the feed-forward 4D reconstruction
+model WorldMirror [44, 67] but uses the geometry to trans-
+port source-video features instead of injecting its rendered
+appearance.
+2.2. Feature Lifting onto Gaussian Representations
+Feature
+3DGS
+[73]
+and
+LangSplat
+[49]
+distill
+2D
+foundation-model features into 3D Gaussians for open-
+vocabulary scene understanding, while Dr.Splat [31] and
+LUDVIG [45] directly associate 2D features with Gaus-
+sians without per-scene feature-field optimization.
+Fea-
+ture4X [74] extends feature fields to dynamic scenes, and
+C4G [35] lifts foundation features onto feed-forward 4D
+Gaussians for tracking and scene understanding.
+These
+methods primarily use lifted features for understanding
+rather than generation. GeoNVS [32] extends feature lift-
+ing to generative NVS by projecting diffusion features
+onto static 3D Gaussians and fusing their renderings into
+a camera-controlled U-Net backbone. GeoDYN addresses
+dynamic scenes and temporal control with a frozen DiT
+backbone [56] that takes no trajectory input; this setting re-
+quires a camera and time control branch, high-resolution
+feature transport, and source space–time correspondence.
+3. Method
+3.1. Preliminaries and Overview
+Given a monocular source video Vsrc = {Isrc
+t
+}Tc
+t=1, we syn-
+thesize a target video bVtar following a requested camera–
+time trajectory Qtar = {(πt, τt)}To
+t=1, where πt and τt spec-
+ify the target camera and scene time.
+We first obtain a
+4D Gaussian representation G = {gj}N
+j=1 from the source
+video with the feed-forward reconstruction model World-
+Mirror [44, 67], which serves as the geometry prior.
+From pixel rendering to feature transport.
+Pixel-
+rendering methods [35, 41, 50, 67, 69] render G at the target
+camera and time and encode the rendered RGB and geomet-
+ric buffers as the condition of the diffusion model, typically
+through a ControlNet [29], so the holes and artifacts of the
+rendered view enter the conditioning directly. GeoDYN in-
+stead uses G as a geometric carrier for transporting features
+extracted from the source video. The control branch con-
+sists of L blocks {Ci}L
+i=1 attached to the blocks {Bj} of
+the frozen DiT backbone, and Zi ∈RTz×h×w×d denotes
+the output feature map of the i-th control block Ci.
+3.2. GeoDYN: Transporting Features, Not Pixels
+Pipeline of a GeoDYN block.
+Each GeoDYN block
+(Fig. 3) projects Zi to a higher-resolution feature map, up-
+lifts it onto the 4D Gaussians, refines their features and
+opacities, renders them at the target camera and time with
+Gaussian-indexed correspondence cues, and maps the result
+back to the token grid. The resulting target-aligned tokens
+are fused into backbone block Bκ(i) through gated cross-
+attention, where κ(i) denotes the control-to-backbone map-
+ping.
+High-resolution feature transport.
+One token covers
+a large image patch, so transporting one feature per to-
+ken loses detail, and uplifting high-dimensional DiT to-
+kens into 4D Gaussians instead incurs substantial memory
+and inference costs as the per-Gaussian feature dimension
+grows [37, 73]. We therefore keep the per-Gaussian feature
+dimension small and transport features at a higher spatial
+resolution. Given source video tokens Zi from the stage-i
+control block, a projector ϕi predicts r2 feature vectors per
+token, which are spatially rearranged as
+Fi
+src = Shuffler
+ ϕi(Zi)
+
+∈RTz×rh×rw×c.
+(1)
+Both uplifting and rendering use this higher resolution.
+3
+
+
+Control Block (Ci)
+Control Block (Ci+1)
+GeoDYN Block (Ci)
+Main DiT Block 
+(B i )
+Main DiT Block 
+(B i+ 1)
+Zi ⟨h, w, 1536⟩
+Projector (MLP)
+⟨h, w, 4 × 64⟩
+Reshape
+×2 res.
+Fsrc ⟨2h, 2w, 64⟩
+Uplift
+to 4D
+4D Gaussians ⟨N, 64⟩𝒢
+4D Gaussian Refinement (Shared)
+C
+props ⟨N, 16⟩
+4D Sparse Conv
+×3
+Head (MLP)
+f̃i = fi + Δfi
+α̃i
+j = αj (1 + tanh(Δαi
+j))
+Skip connection
+Refined 
+4D Gaussians 𝒢
+Fusion Block
+LN → Cross - Attn 
+→ Gated Residual
+⟨h, w, 64×4⟩
+Unprojector
+(MLP)
+Ĝsrc / Ĝtar ⟨h, w, 1536⟩
+Novel View / Time 
+Rendering
+(train: Source View / Time)
+Reshape
+×0.5 res.
+ℒsrc (train only)
+Ftar ⟨2h, 2w, 64⟩
+High Resolution Feature Transport
+Control Block (C1)
+Novel View Video
+(color, alpha, depth, Plücker)
+Control Block (C2)
+Control Block (C8)
+Video Diffusion Model
+(B 1 – B30 )
+. . .
+Noise Latent
+. . .
+Control Block (C1)
+Source View Video
+(color only)
+Control Block (C2)
+Control Block (C8)
+Video Diffusion Model
+(B 1 – B30 )
+Noise Latent
+. . .
+GeoDYN Block (C1)
+GeoDYN Block (C2)
+GeoDYN Block (C8)
+. . .
+VAE Encoder
+VAE Encoder
+(a) NeoVerse: Pixel Rendering Method
+(b) Ours: Feature Transport Method
+4D Feature Uplifting
+4D Gaussians 
+𝒢
+4D Gaussians 
+𝒢
+4D Gaussians 
+𝒢
+Figure 3. Overview of GeoDYN. (a) Pixel rendering (NeoVerse [67]). The 4D Gaussian prior is rendered into the target view and encoded
+as the condition, so the holes and artifacts of the rendered view propagate into generation. (b) Feature transport (Ours). GeoDYN instead
+transports source-video features through the 4D Gaussians and repeatedly injects them into the main DiT backbone. Bottom: GeoDYN
+block. Zi from control block Ci is projected to a high-resolution feature map and uplifted onto the 4D Gaussians G, whose features and
+opacities are then refined. The refined Gaussians G′ are rendered at the requested camera and time, mapped back to token space, and
+fused into the DiT backbone. During training, source-view rendering is additionally supervised by Lsrc (dashed red line) to preserve the
+stage-wise control features. The blue path in the GeoDYN block denotes the flow of the target-view and target-time tokens.
+Uplifting control features to 4D Gaussians.
+For each
+source timestamp τ, let Gτ
+= {gτ
+j }Nτ
+j=1 denote the ac-
+tive 3D Gaussian slice of the 4D representation G.
+Let
+Fi
+src(τ, p) ∈Rc denote the high-resolution feature at source
+pixel p. We uplift the 2D features to each Gaussian by a
+rendering-weighted average:
+f i,τ
+j
+=
+P
+p W src,τ
+pj
+Fi
+src(τ, p)
+P
+p W src,τ
+pj
+,
+gτ
+j ∈Gτ,
+(2)
+where W src,τ
+pj
+is the alpha-compositing contribution of
+Gaussian gτ
+j to source pixel p, including its projected foot-
+print, opacity, and front-to-back transmittance. Gaussians
+with zero accumulated weight are assigned zero features.
+Because uplifting is fully feed-forward and needs no per-
+scene optimization, it can be applied to evolving control
+features throughout denoising. Features are uplifted from
+one source view per latent frame, and a target time τt be-
+tween two views is rendered by interpolation. GeoDYN
+(14B) uses target view selection, which moves each view
+toward the frames bracketing the requested times within the
+training view jitter.
+4D Gaussian refinement. Gaussian opacity is originally
+estimated for RGB reconstruction, whereas our transport
+path operates on learned features. We therefore introduce
+a lightweight 4D Gaussian refinement network Aθ, based
+on 4D sparse convolutions [11], that jointly adapts uplifted
+features and opacities:
+(∆f i, ∆αi) = Aθ(f i, G),
+ef i = f i + ∆f i,
+eαi
+j = αj
+ 1 + tanh(∆αi
+j)
+
+.
+(3)
+We denote the resulting feature-augmented representation
+by G′i; the architecture of Aθ is given in Sec. G.1.
+Target rendering and source correspondence. At control
+block i, we render the refined 4D Gaussians G′i at the target
+camera and time:
+bFi
+tar = f
+Wtar
+i ef i,
+(4)
+where f
+Wtar
+i
+denotes alpha-compositing weights from the
+refined opacities. Target pixels that the Gaussians barely
+cover receive near-zero transported features and are left to
+the backbone through weak fusion (Sec. 4.4), so surfaces
+that no source frame observes are synthesized by the dif-
+fusion prior rather than transported. To trace each target
+feature to the source video, we also render a soft source-
+correspondence map: each Gaussian stores the weighted-
+average normalized space–time coordinate of the source
+4
+
+
+pixels it contributes to, and rendering these coordinates at
+the target gives Qtar,p, the source location of target pixel
+p and its support. With the normalized target depth bDp,
+the binary coverage mask mp, and the six-dimensional tar-
+get Pl¨ucker ray ρp, it forms the geometric cues Dtar,p =
+[ bDp; mp; ρp; Qtar,p]. We concatenate Dtar with the ren-
+dered feature bFi
+tar on the high-resolution grid, spatially un-
+shuffle the result, and map it with ψi to the diffusion dimen-
+sion d to obtain the target-aligned geometry feature bGi
+tar:
+bGi
+tar = ψi
+
+Unshuffler[bFi
+tar∥Dtar]
+
+.
+(5)
+Adaptive feature fusion. We integrate the target-aligned
+geometry feature bGi
+tar into the feature Hκ(i) of back-
+bone block Bκ(i) with an adaptive fusion module as in
+GeoNVS [32]. We first obtain a geometry-attended feature
+by cross-attending from the backbone feature to the trans-
+ported geometry feature:
+Ai = CrossAttni
+
+LN(Hκ(i)), LN( bGi
+tar)
+
+.
+(6)
+A gating MLP predicts fusion weight γi ∈[−1, 1] from
+diffusion and geometry-attended features:
+bHκ(i) = Hκ(i) + γi ⊙Ai,
+γi = tanh
+
+MLPi[Hκ(i)∥Ai]
+
+.
+(7)
+The gate thus sets, for each token, how strongly the trans-
+ported geometry enters the backbone.
+3.3. Training Objective
+To preserve the stage-wise control representation Zi, we ad-
+ditionally render G′i back to the source views and unproject
+it to bGi
+src through the same path as the target branch, and
+enforce
+Lsrc =
+1
+LPtok
+X
+i,p
+
+1 −cos
+ C( bGi
+src)p, sg[C(Zi)p]
+
+, (8)
+where the sum runs over the L GeoDYN blocks i and the
+Ptok = Tzhw tokens p of each feature map, C removes the
+token-wise mean, and sg denotes stop-gradient. The total
+loss is L = LFM + λsrcLsrc, where LFM is the standard
+flow-matching objective [56]. The control branch, the per-
+block projection, unprojection, and fusion modules, and a
+shared Gaussian refinement network are trained; the recon-
+struction model, VAE, and backbone remain frozen.
+4. Experiments
+4.1. Experimental Setup
+Benchmarks. We evaluate two kinds of control on three ex-
+isting benchmarks and a synthetic evaluation set we build.
+SpatialVID [57] and DynPose [51] are monocular bench-
+marks for spatial control: each source video is generated
+along a novel camera trajectory, while the scene time fol-
+lows the source video. Cam×Time [27] provides ground-
+truth target videos for queries that specify both a camera
+path and a scene time for every output frame, but its queries
+vary only the temporal control (direction changes, bullet
+time, and motion speed) and do not cover diverse camera
+control. To measure spatial and temporal control together,
+we therefore render BlenderObj with BlenderProc [15]; its
+queries vary both the camera path and the scene time with
+the same three types of temporal control and have ground-
+truth target videos (Sec. I.2). All methods are evaluated at
+81 frames and 480 × 832 with their default settings.
+Metrics. We report PSNR, SSIM, and LPIPS against the
+ground-truth target videos of Cam×Time and BlenderObj,
+and FID and FVD on SpatialVID and DynPose, which have
+no ground-truth target views. To measure camera control-
+lability, we estimate the generated camera trajectory with
+ViPE [25] using Depth Anything 3 [40] depth, align it to
+the target trajectory using Sim(3) Umeyama alignment, and
+report the translation and rotation errors (Sec. I.5).
+Compared methods. As summarized in Tab. 1, we com-
+pare camera- and time-controlled generation [3, 27, 61] and
+geometry-conditioned generation [41, 50, 67, 69], including
+NeoVerse as the closest pixel-rendering baseline. All base-
+lines in Tabs. 3 and 4 use officially released checkpoints.
+Implementation.
+GeoDYN uses WorldMirror [44] as
+the 4D Gaussian prior estimator, a frozen Wan2.1 back-
+bone [56] with L = 8 control blocks, and λsrc = 0.03,
+and it transports features at r = 2 (1.3B) and r = 4 (14B)
+times the token resolution. GeoDYN (1.3B) and GeoDYN
+(14B) are trained for 32K and 39K steps on six and five
+datasets [3, 15, 19, 27, 30, 42, 57], respectively, all disjoint
+from the evaluation data. GeoDYN (14B) and NeoVerse
+(14B) sample with four steps distilled with LightX2V [39].
+Training and inference details are given in Sec. H.
+Comparison at two scales. The only released NeoVerse
+model, NeoVerse (14B), was trained on about 3.4 times as
+much data as GeoDYN (14B) (Tab. 2). For a matched com-
+parison of pixel rendering and feature transport, we there-
+fore re-implement NeoVerse on the same frozen Wan2.1-
+1.3B backbone and WorldMirror prior as GeoDYN and train
+NeoVerse (1.3B) and GeoDYN (1.3B) on the same train-
+ing datasets for 15K steps; training NeoVerse (1.3B) for
+5K more steps does not close its gap to GeoDYN (1.3B)
+(Sec. D). The 14B comparison then tests whether the gains
+persist at a larger scale. Tab. 2 uses these 15K-step models,
+and Fig. 2 uses the final 32K-step GeoDYN (1.3B).
+4.2. Pixel Rendering versus Feature Transport
+Tab. 2 compares the two ways of delivering the geometry
+prior, with WorldMirror as the reconstruction reference.
+Matched 1.3B comparison. GeoDYN (1.3B) outperforms
+NeoVerse (1.3B) in reconstruction fidelity on Cam×Time
+5
+
+
+Table 2. Pixel rendering versus feature transport. WorldMirror [44] denotes the reconstruction prior alone, and Training Data is the
+approximate size of the training set. Camera errors are averaged over all 186 Cam×Time and all 300 SpatialVID cases.
+Temporal Control (Cam×Time Dataset [27])
+Spatial Control (SpatialVID Dataset [57])
+Method
+Training
+Data
+PSNR
+⇑
+SSIM
+⇑
+LPIPS
+⇓
+FID
+⇓
+FVD
+⇓
+Translation
+error ⇓
+Rotation
+error ⇓
+FID
+⇓
+FVD
+⇓
+Translation
+error ⇓
+Rotation
+error ⇓
+Geometry Prior
+WorldMirror [44]
+–
+12.87
+0.463
+0.613
+128.96
+860.37
+6.17
+7.45
+34.03
+456.54
+5.97
+1.57
+Pixel Rendering Method
+NeoVerse [67] (1.3B)†
+∼150K
+16.15
+0.565
+0.529
+100.63
+715.91
+6.50
+6.19
+42.20
+484.64
+6.04
+2.38
+NeoVerse [67] (14B)
+∼1.3M
+17.35
+0.644
+0.345
+35.35
+349.52
+4.13
+3.19
+23.98
+361.05
+4.33
+0.84
+Feature Transport Method
+GeoDYN (Ours, 1.3B) ∼150K
+17.45
+0.683
+0.347
+52.42
+379.61
+5.22
+4.57
+28.27
+393.22
+5.54
+1.52
+GeoDYN (Ours, 14B)
+∼380K
+18.91
+0.737
+0.227
+19.90
+253.86
+3.76
+3.35
+13.69
+336.30
+6.18
+1.42
+† NeoVerse (1.3B) is our re-implementation of NeoVerse on the 1.3B backbone.
+Table 3. Spatial control on monocular videos. On DynPose [51] and SpatialVID [57], each source video is generated along a novel
+camera trajectory while the scene time follows that of the source video. GeoDYN uses the 14B backbone, as in Tab. 4. Time is the mean
+generation time per output frame, measured for all methods under the same conditions and at the same output resolution.
+Efficiency
+DynPose Dataset [51]
+SpatialVID Dataset [57]
+Method
+Time per
+frame (s) ⇓
+Parameters
+(B) ⇓
+FID
+⇓
+FVD
+⇓
+Translation
+error ⇓
+Rotation
+error ⇓
+FID
+⇓
+FVD
+⇓
+Translation
+error ⇓
+Rotation
+error ⇓
+Camera- and Time-Controlled Generation
+ReCamMaster [3]
+3.586
+1.49
+46.001
+626.087
+16.06
+11.15
+36.916
+584.276
+19.37
+5.26
+BulletTime [61]
+4.651
+5.67
+39.262
+499.337
+14.11
+9.68
+38.884
+698.522
+15.81
+4.71
+SpaceTimePilot [27]
+1.746
+2.00
+22.517
+388.860
+11.30
+8.31
+19.375
+382.947
+6.80
+3.70
+Geometry Conditioned Generation
+TrajectoryCrafter [69]
+3.546
+5.65
+21.501
+342.554
+8.48
+5.78
+26.433
+430.180
+5.21
+1.40
+GEN3C [50]
+1.235
+7.24
+25.804
+339.139
+9.10
+6.12
+22.649
+350.642
+4.84
+1.01
+Vista4D [41]
+29.16
+19.56
+13.155
+293.725
+7.72
+4.93
+13.743
+322.695
+5.35
+1.01
+NeoVerse [67]
+0.376
+17.65
+22.450
+303.456
+7.73
+5.14
+23.977
+361.054
+4.33
+0.84
+GeoDYN (Ours)
+0.411
+18.54
+11.672
+268.501
+7.57
+5.01
+13.689
+336.298
+6.18
+1.42
+Table 4. Spatial and temporal control on Cam×Time [27] and BlenderObj. Each query specifies both a camera path and a scene
+time for every output frame, and the columns report the three types of temporal control and their average over all clips of each dataset.
+BlenderObj is our synthetic evaluation set (Sec. I.2), which varies the camera path as well as the temporal control; on BlenderObj, NeoVerse
+and GeoDYN build the WorldMirror [44] prior with the ground-truth intrinsics and depth of the source frames.
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+Direction
+Speed
+Bullet time
+Average
+Direction
+Speed
+Bullet time
+Average
+Direction
+Speed
+Bullet time
+Average
+Temporal Control (Cam×Time Dataset [27])
+Camera- and Time-Controlled Generation
+BulletTime [61]
+17.08
+17.01
+16.33
+16.69
+0.674
+0.667
+0.666
+0.669
+0.355
+0.347
+0.417
+0.384
+SpaceTimePilot [27]
+19.79
+19.51
+20.49
+20.09
+0.732
+0.730
+0.748
+0.740
+0.231
+0.235
+0.218
+0.226
+Geometry Conditioned Generation
+NeoVerse [67]
+17.77
+18.64
+16.64
+17.35
+0.661
+0.688
+0.618
+0.644
+0.316
+0.252
+0.395
+0.345
+GeoDYN (Ours)
+19.29
+19.02
+18.63
+18.91
+0.761
+0.721
+0.727
+0.737
+0.210
+0.224
+0.238
+0.227
+Spatial · Temporal Control (BlenderObj Dataset)
+Camera- and Time-Controlled Generation
+BulletTime [61]
+15.75
+15.26
+15.32
+15.45
+0.639
+0.620
+0.629
+0.631
+0.558
+0.559
+0.598
+0.578
+SpaceTimePilot [27]
+15.92
+15.95
+15.73
+15.83
+0.645
+0.648
+0.640
+0.643
+0.550
+0.547
+0.564
+0.556
+Geometry Conditioned Generation
+NeoVerse [67]
+15.76
+16.04
+13.81
+14.83
+0.578
+0.587
+0.499
+0.540
+0.487
+0.476
+0.578
+0.531
+GeoDYN (Ours)
+16.09
+16.47
+15.19
+15.70
+0.658
+0.663
+0.640
+0.650
+0.448
+0.419
+0.490
+0.464
+and in FID, FVD, and camera control on both benchmarks,
+reducing LPIPS by 34% and FID by 48% on Cam×Time,
+at a 39% higher cost per denoising step (Sec. C.1).
+Robustness in weak-prior regions. We split target pixels
+at an accumulated prior alpha of 0.1 into weak-prior and
+strong-prior regions (Fig. 2). Shrinking the backbone hurts
+pixel rendering mostly where the prior is weak: NeoVerse
+(1.3B) falls 2.6 dB below NeoVerse (14B) in weak-prior
+regions but only 1.0 dB in strong-prior regions, and even
+3.0 dB below BulletTime, which uses no geometry prior
+(Sec. A). Feature transport removes this loss: GeoDYN
+(1.3B) improves on NeoVerse (1.3B) by 2.7 dB in weak-
+prior and 1.2 dB in strong-prior regions; Sec. 4.4 analyzes
+why. The gain holds across scene motion and prior quality
+6
+
+
+Table 5. Component ablation on Cam×Time [27]. GeoDYN variants are trained for 8K steps on Cam×Time only, so absolute values
+differ from Tab. 2; the NeoVerse row is the 15K-step model of Tab. 2. Camera errors are averaged over all 186 clips.
+Model components
+Visual fidelity
+Camera control
+Variants
+Opacity
+refinement
+Feature
+refinement
+High
+resolution
+Indexed
+correspondence
+PSNR↑
+SSIM↑
+LPIPS↓
+FID↓
+FVD↓
+Translation
+error ↓
+Rotation
+error ↓
+Pixel Rendering Method
+NeoVerse [67] (1.3B, 15K steps)
+–
+–
+–
+–
+16.15
+0.565
+0.529
+100.6
+715.9
+6.50
+6.19
+GeoDYN Baseline (1.3B, 8K steps)
+✓
+✓
+✗
+✗
+16.66
+0.634
+0.430
+72.4
+544.7
+6.19
+6.47
++ high-resolution feature transport
+✓
+✓
+✓
+✗
+16.46
+0.646
+0.387
+54.6
+444.0
+5.82
+5.59
++ Gaussian-indexed correspondence (final)
+✓
+✓
+✓
+✓
+16.76
+0.663
+0.389
+53.8
+467.3
+5.56
+4.93
+Ablations of Gaussian Refinement
+Without opacity refinement
+✗
+✓
+✓
+✓
+16.75
+0.663
+0.390
+54.0
+467.4
+5.44
+5.24
+Without refinement
+✗
+✗
+✓
+✓
+16.63
+0.657
+0.400
+58.8
+501.8
+5.70
+5.34
+(a) Prior uncertainty and opacity reduction
+0
+20
+40
+60
+80
+100
+Prior uncertainty (percentile)
+−15
+−10
+−5
+0
+5
+10
+Opacity change (%)
+Denoising progress
+Step 1
+Step 2
+Step 3
+Step 4
+Mean
+(b) Opacity change by prior uncertainty
+SpatialVID
+DynPose
+11.8
+11.9
+12.0
+13.8
+13.9
+14.0
+14.1
+FID ↓
+0.23 (83%)
+0.05 (17%)
+0.11 (69%)
+0.05 (31%)
+Feature refinement
+Opacity refinement
+Full
+(c) FID improvement from refinement
+Figure 4. Analysis of 4D Gaussian refinement in GeoDYN. (a) For a SpatialVID clip, the geometry prior rendered at the target view,
+the generated frame, the uncertainty of the prior, and the opacity reduction by refinement at the last denoising step. (b) Opacity change
+by refinement, α′/α −1, of the prior Gaussians visible in the target views of 300 SpatialVID clips, against the within-clip uncertainty
+percentile of the prior, at each denoising step and on average; the band is the 95% scene-level bootstrap interval of the average. (c) FID
+of the full model (gray) and its increase when opacity refinement (orange) and then feature refinement (blue) are removed at inference, on
+SpatialVID and DynPose; percentages give the share of each. All variants share the checkpoint and seed, and the y-axis is truncated.
+(Secs. C.5 and C.6).
+Comparison with a larger backbone.
+Despite a back-
+bone ten times smaller and less training data, GeoDYN
+(1.3B) matches NeoVerse (14B) in target-view reconstruc-
+tion, although the larger model retains an advantage in dis-
+tributional quality and camera control. With the same 14B
+backbone, GeoDYN (14B) surpasses NeoVerse (14B) in re-
+construction and distributional quality, whereas NeoVerse
+(14B) keeps an advantage in camera control on SpatialVID
+and in rotation on Cam×Time. Feature transport thus re-
+covers much of the gain of backbone and data scaling.
+4.3. Comparison with Existing Methods
+Tabs. 3 and 4 compare GeoDYN with the methods in Tab. 1.
+Spatial control. Among camera- and time-controlled meth-
+ods, the strongest is SpaceTimePilot; GeoDYN surpasses
+it in perceptual fidelity and camera control on both bench-
+marks. GeoDYN achieves the best FID of all methods on
+both datasets. Among geometry-conditioned methods, it
+improves on NeoVerse (14B) in FID and FVD at a similar
+generation time per frame, measured at the same resolution,
+and surpasses Vista4D, the strongest baseline in fidelity, in
+FID on both datasets while generating a frame about 70
+times faster. In camera control, it is among the most ac-
+curate methods on DynPose but trails the other geometry-
+conditioned methods on SpatialVID (Tab. 3).
+Spatial and temporal control.
+On both Cam×Time
+and BlenderObj, GeoDYN outperforms NeoVerse (14B) in
+PSNR, SSIM, and LPIPS in every category, with the largest
+margin for bullet time, and it outperforms BulletTime in
+all but bullet-time PSNR on BlenderObj. On Cam×Time,
+whose queries keep the source camera path, SpaceTimePi-
+lot achieves the best average, ahead of GeoDYN in PSNR
+and on par in SSIM and LPIPS; on BlenderObj, where the
+camera path also changes, it falls below GeoDYN in SSIM
+and LPIPS, though not in PSNR. Both methods are trained
+on Cam×Time, whose training and test paths are gener-
+ated in the same way [27]. On new camera paths for the
+same scenes, SpaceTimePilot follows the requested camera
+less accurately than GeoDYN, unlike on the official paths
+(Sec. C.4). Fig. 5 shows examples in which NeoVerse (14B)
+adds artifacts to regions that the source video observes and
+GeoDYN does not. Synchronized video comparisons are on
+the project page.
+4.4. Ablation Study
+Component ablation. Tab. 5 evaluates the components of
+Sec. 3.2 on Cam×Time. The base feature-transport model
+7
+
+
+GeoDYN (Ours)
+NeoVerse
+t = 20
+t = 40
+t = 60
+t = 20
+t = 40
+t = 60
+WorldMirror
+4D Gaussians
+Spatial Control
+Traj. #1
+Traj. #2
+Temporal Control
+Reverse
+Bullet time
+Source camera
+Target camera (shown t)
+Other frames
+Artifact
+Figure 5. Qualitative comparison of spatial and temporal control. Both use 14B backbones; red boxes mark NeoVerse artifacts.
+already improves most metrics over the backbone-matched
+pixel-rendering baseline. High-resolution transport mainly
+improves perceptual fidelity, while Gaussian-indexed corre-
+spondence further benefits reconstruction and camera con-
+trol, at a small cost in FVD. Removing refinement degrades
+LPIPS, FID, and FVD, showing the value of adapting the
+Gaussians to the uplifted control features, whereas remov-
+ing only the learned opacity has a smaller effect.
+Role of 4D Gaussian refinement. Fig. 4 analyzes the re-
+finement of GeoDYN (14B). Opacity refinement suppresses
+low-confidence parts of the prior, such as the sky, more
+strongly than confident ones, and this suppression grows
+with each denoising step (a, b). Feature refinement, which
+updates the features of every Gaussian, accounts for most of
+the FID improvement from refinement (c), consistent with
+the smaller effect of removing the learned opacity in Tab. 5.
+Why is GeoDYN robust in weak-prior regions? Target
+pixels that the prior barely covers receive near-zero trans-
+ported features (Eq. (4)), and the adaptive fusion of Eq. (7)
+lets GeoDYN set, for each token, how strongly the trans-
+ported features enter the backbone. At every denoising step,
+the fusion weight of GeoDYN (14B) grows with prior cov-
+erage (Fig. 6), so GeoDYN draws more on the prior where it
+covers the target and leaves weak-prior regions more to the
+backbone. Unlike in pixel rendering, weak-prior regions
+never receive the encoded holes and colors of a rendered
+view, consistent with the robustness of GeoDYN in these
+regions (Fig. 2). The fusion weight follows the coverage
+of the prior rather than its correctness, however: when we
+corrupt the depth prior on BlenderObj without changing its
+coverage, the output of GeoDYN (14B) follows the corrup-
+tion while its fusion weight changes by less than 2%, so
+this robustness concerns missing rather than wrong geome-
+try. With the backbone, prior, and training datasets shared
+at 1.3B, GeoDYN loses less fidelity than pixel rendering un-
+0
+20
+40
+60
+80
+100
+Coverage of geometry prior (%)
+0.050
+0.055
+0.060
+0.065
+0.070
+Absolute of fusion weight
+r=0.47
+r=0.47
+r=0.59
+r=0.51
+1
+2
+3
+4
+Denoising step
+Figure 6. Where GeoDYN draws on the geometry prior. Mean
+fusion weight E[|γi|] of GeoDYN (14B) against prior coverage on
+SpatialVID per denoising step, with 95% bootstrap bands.
+der a global distortion that exaggerates the depth relief, al-
+though its output follows the corruption equally (Sec. E.4).
+Better geometry still helps: replacing the estimated depth
+with the ground truth improves the fidelity of GeoDYN
+(14B) on BlenderObj.
+5. Conclusion
+We presented GeoDYN, which replaces pixel-rendered ge-
+ometry conditioning with repeated feature transport through
+a 4D Gaussian prior for dynamic novel view synthesis. This
+reduces color bleeding in weak-prior regions and visible
+ghosting in occluded regions (Fig. 1). In a matched 1.3B
+comparison, GeoDYN outperforms pixel rendering, most of
+all where the prior is incomplete, and matches the target-
+view reconstruction of a 14B pixel-rendering model; with
+a 14B backbone, it surpasses that model in target-view re-
+construction. Improving how geometry is delivered to video
+diffusion can thus matter as much as scaling the backbone.
+8
+
+
+Limitations.
+The 4D Gaussians determine where trans-
+ported features are placed, but the features themselves de-
+pend on viewpoint and context and can mix surfaces at oc-
+clusion boundaries. Surfaces that no source frame observes
+are synthesized by the diffusion prior rather than trans-
+ported, and GeoDYN still inherits errors where the prior is
+confident but wrong, since its fusion follows the coverage
+of the prior rather than its correctness (Sec. 4.4); feeding
+the confidence of the prior into the fusion is a natural next
+step. While GeoDYN is among the most accurate methods
+in camera control on DynPose, on SpatialVID its camera ac-
+curacy stays close to that of the reconstruction prior (Tabs. 2
+and 3). Advances in 4D reconstruction and in feature trans-
+port therefore remain complementary directions for control-
+lable dynamic generation, as ground-truth depth already im-
+proves the fidelity of GeoDYN on BlenderObj (Sec. 4.4).
+References
+[1] Niket Agarwal, Arslan Ali, Jon Allen, Martin Antolini, Ade-
+line Aubame, Alisson Azzolini, Junjie Bai, Maciej Bala, Yo-
+gesh Balaji, Josh Bapst, et al. Cosmos 3: Omnimodal world
+models for physical ai.
+arXiv preprint arXiv:2606.02800,
+2026. 3
+[2] aigc apps. Videox-fun: A video generation pipeline for dif-
+fusion transformer, 2026. 3
+[3] Jianhong Bai, Menghan Xia, Xiao Fu, Xintao Wang, Lianrui
+Mu, Jinwen Cao, Zuozhu Liu, Haoji Hu, Xiang Bai, Pengfei
+Wan, et al. Recammaster: Camera-controlled generative ren-
+dering from a single video. In Proceedings of the IEEE/CVF
+International Conference on Computer Vision, pages 14834–
+14844, 2025. 3, 5, 6, 15, 28, 29
+[4] Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui
+Chen, Zesen Cheng, Lianghao Deng, Wei Ding, Chang Gao,
+Chunjiang Ge, et al.
+Qwen3-VL technical report.
+arXiv
+preprint arXiv:2511.21631, 2025. 33
+[5] Qingwen Bu, Jisong Cai, Li Chen, Xiuqi Cui, Yan Ding,
+Siyuan Feng, Shenyuan Gao, Xindong He, Xuan Hu, Xu
+Huang, et al. AgiBot World Colosseo: A large-scale manip-
+ulation platform for scalable and intelligent embodied sys-
+tems. arXiv preprint arXiv:2503.06669, 2025. 18
+[6] Ryan Burgert, Yuancheng Xu, Wenqi Xian, Oliver Pilarski,
+Pascal Clausen, Mingming He, Li Ma, Yitong Deng, Lingx-
+iao Li, Mohsen Mousavi, et al. Go-with-the-Flow: Motion-
+controllable video diffusion models using real-time warped
+noise. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition, 2025. 28
+[7] Chenjie Cao, Jingkai Zhou, Shikai Li, Jingyun Liang, Chao-
+hui Yu, Fan Wang, Xiangyang Xue, and Yanwei Fu. Uni3c:
+Unifying precisely 3d-enhanced camera and human motion
+controls for video generation. In Proceedings of the ACM
+SIGGRAPH Asia Conference, pages 1–12, 2025. 2
+[8] Wei Cao, Hao Zhang, Fengrui Tian, Yulun Wu, Yingying
+Li, Shenlong Wang, Ning Yu, and Yaoyao Liu.
+Freeor-
+bit4d: Training-free arbitrary camera redirection for monoc-
+ular videos via foreground-complete 4d reconstruction. In
+Proceedings of the ACM SIGGRAPH Conference, pages 1–
+12, 2026. 2, 3
+[9] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-
+hik Debnath, Ronghang Hu, Didac Suris Coll-Vinent, Chai-
+tanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, An-
+drew Huang, et al. SAM 3: Segment anything with concepts.
+In Proceedings of the International Conference on Learning
+Representations, 2026. 30
+[10] Kaijin Chen, Dingkang Liang, Xin Zhou, Yikang Ding, Xi-
+aoqiang Liu, Pengfei Wan, and Xiang Bai. Out of sight but
+not out of mind: Hybrid memory for dynamic video world
+models. arXiv preprint arXiv:2603.25716, 2026. 18
+[11] Christopher Choy, JunYoung Gwak, and Silvio Savarese.
+4d spatio-temporal convnets: Minkowski convolutional neu-
+ral networks. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 3070–
+3079, 2019. 4, 27
+[12] Spconv Contributors.
+Spconv: Spatially sparse convolu-
+tion library. https://github.com/traveller59/
+spconv, 2022. 31
+[13] Tri Dao. FlashAttention-2: Faster attention with better par-
+allelism and work partitioning. In Proceedings of the Inter-
+national Conference on Learning Representations, 2024. 31
+[14] Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and
+Christopher R´e. FlashAttention: Fast and memory-efficient
+exact attention with IO-awareness. In Advances in Neural
+Information Processing Systems, 2022. 31
+[15] Maximilian Denninger, Dominik Winkelbauer, Martin Sun-
+dermeyer, Wout Boerdijk, Markus Knauer, Klaus H. Strobl,
+Matthias Humt, and Rudolph Triebel.
+Blenderproc2: A
+procedural pipeline for photorealistic rendering. Journal of
+Open Source Software, 8(82):4901, 2023. 5, 29, 31
+[16] Laura Downs, Anthony Francis, Nate Koenig, Brandon Kin-
+man, Ryan Hickman, Krista Reymann, Thomas B. McHugh,
+and Vincent Vanhoucke. Google scanned objects: A high-
+quality dataset of 3D scanned household items. In Proceed-
+ings of the IEEE International Conference on Robotics and
+Automation, 2022. 31
+[17] Patrick Esser, Sumith Kulal, Andreas Blattmann, Rahim
+Entezari, Jonas M¨uller, Harry Saini, Yam Levi, Dominik
+Lorenz, Axel Sauer, Frederic Boesel, et al. Scaling recti-
+fied flow transformers for high-resolution image synthesis.
+In Proceedings of the International Conference on Machine
+Learning, 2024. 28
+[18] Martin A. Fischler and Robert C. Bolles. Random sample
+consensus: A paradigm for model fitting with applications to
+image analysis and automated cartography. Communications
+of the ACM, 24(6):381–395, 1981. 15
+[19] Kristen Grauman, Andrew Westbury, Lorenzo Torresani,
+Kris Kitani, Jitendra Malik, Triantafyllos Afouras, Kumar
+Ashutosh, Vijay Baiyya, Siddhant Bansal, Bikram Boote,
+et al.
+Ego-exo4d: Understanding skilled human activity
+from first-and third-person perspectives. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 19383–19400, 2024. 5, 29
+[20] Klaus Greff, Francois Belletti, Lucas Beyer, Carl Doersch,
+Yilun Du, Daniel Duckworth, David J. Fleet, Dan Gnanapra-
+gasam, Florian Golemo, Charles Herrmann, Thomas Kipf,
+9
+
+
+Abhijit Kundu, Dmitry Lagun, Issam Laradji, Hsueh-
+Ti (Derek) Liu, Henning Meyer, Yishu Miao, Derek
+Nowrouzezahrai, Cengiz Oztireli, Etienne Pot, Noha Rad-
+wan, Daniel Rebain, Sara Sabour, Mehdi S. M. Sajjadi,
+Matan Sela, Vincent Sitzmann, Austin Stone, Deqing Sun,
+Suhani Vora, Ziyu Wang, Tianhao Wu, Kwang Moo Yi,
+Fangcheng Zhong, and Andrea Tagliasacchi. Kubric: A scal-
+able dataset generator. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, 2022.
+31
+[21] Sylvain Gugger, Lysandre Debut, Thomas Wolf, Philipp
+Schmid, Zachary Mueller, Sourab Mangrulkar, Marc Sun,
+and Benjamin Bossan. Accelerate: Training and inference
+at scale made simple, efficient and adaptable.
+https:
+//github.com/huggingface/accelerate, 2022.
+31
+[22] Martin Heusel, Hubert Ramsauer, Thomas Unterthiner,
+Bernhard Nessler, and Sepp Hochreiter. Gans trained by a
+two time-scale update rule converge to a local nash equilib-
+rium. In Advances in Neural Information Processing Sys-
+tems, 2017. 33
+[23] Wenbo Hu, Xiangjun Gao, Xiaoyu Li, Sijie Zhao, Xi-
+aodong Cun, Yong Zhang, Long Quan, and Ying Shan.
+DepthCrafter: Generating consistent long depth sequences
+for open-world videos.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+2025. 30
+[24] Jiaxin Huang, Sheng Miao, Bangbang Yang, Yuewen Ma,
+and Yiyi Liao. Vivid4d: Improving 4d reconstruction from
+monocular video by video inpainting. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision,
+pages 1–13, 2025. 2
+[25] Jiahui Huang, Qunjie Zhou, Hesam Rabeti, Aleksandr Ko-
+rovko, Huan Ling, Xuanchi Ren, Tianchang Shen, Jun Gao,
+Dmitry Slepichev, Chen-Hsuan Lin, et al.
+Vipe: Video
+pose engine for 3d geometric perception.
+arXiv preprint
+arXiv:2508.10934, 2025. 5, 34
+[26] Ziqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si,
+Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin,
+Nattapol Chanpaisit, et al. Vbench: Comprehensive bench-
+mark suite for video generative models. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2024. 15, 33
+[27] Zhening Huang, Hyeonho Jeong, Xuelin Chen, Yulia Grya-
+ditskaya, Tuanfeng Y Wang, Joan Lasenby, and Chun-
+Hao Huang. Spacetimepilot: Generative rendering of dy-
+namic scenes across space and time.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2026. 2, 3, 5, 6, 7, 15, 16, 24, 29, 31
+[28] Tao Jiang, Tianyuan Yuan, Yicheng Liu, Chenhao Lu, Jian-
+ning Cui, Xiao Liu, Shuiqi Cheng, Jiyang Gao, Huazhe Xu,
+and Hang Zhao. Galaxea open-world dataset and G0 dual-
+system VLA model. arXiv preprint arXiv:2509.00576, 2025.
+18
+[29] Zeyinzi Jiang, Zhen Han, Chaojie Mao, Jingfeng Zhang,
+Yulin Pan, and Yu Liu. Vace: All-in-one video creation and
+editing. In Proceedings of the IEEE/CVF International Con-
+ference on Computer Vision, 2025. 2, 3, 19, 29, 30
+[30] Linyi Jin, Richard Tucker, Zhengqi Li, David Fouhey, Noah
+Snavely, and Aleksander Holynski. Stereo4D: Learning How
+Things Move in 3D from Internet Stereo Videos. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, 2025. 5, 29
+[31] Kim Jun-Seong, GeonU Kim, Kim Yu-Ji, Yu-Chiang Frank
+Wang, Jaesung Choe, and Tae-Hyun Oh. Dr. splat: Directly
+referring 3d gaussian splatting via direct language embed-
+ding registration.
+In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+14137–14146, 2025. 3
+[32] Minjun Kang, Inkyu Shin, Taeyeop Lee, Myungchul Kim,
+In So Kweon, and Kuk-Jin Yoon.
+Geonvs:
+Geometry
+grounded video diffusion for novel view synthesis. In Pro-
+ceedings of the European Conference on Computer Vision,
+2026. 3, 5, 21, 34
+[33] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+and George Drettakis. 3D Gaussian splatting for real-time
+radiance field rendering. ACM Transactions on Graphics, 42
+(4):139:1–139:14, 2023. 13
+[34] Alexander Khazatsky, Karl Pertsch, Suraj Nair, Ashwin Bal-
+akrishna, Sudeep Dasari, Siddharth Karamcheti, Soroush
+Nasiriany, Mohan Kumar Srirama, Lawrence Yunliang
+Chen, Kirsty Ellis, et al. DROID: A large-scale in-the-wild
+robot manipulation dataset. In Proceedings of Robotics: Sci-
+ence and Systems, 2024. 18
+[35] Mungyeom Kim, Minkyeong Jeon, Honggyu An, Jaewoo
+Jung, Hyunah Ko, Jisang Han, Hyeonseo Yu, Donghwan
+Shin, Sunghwan Hong, Takuya Narihira, et al.
+Learning
+global motion with compact gaussians for feed-forward 4d
+reconstruction. arXiv preprint arXiv:2605.31595, 2026. 2, 3
+[36] Jiahui Lei, Yijia Weng, Adam W Harley, Leonidas Guibas,
+and Kostas Daniilidis.
+Mosca: Dynamic gaussian fusion
+from casual videos via 4d motion scaffolds. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, 2025. 3
+[37] Wanhua Li, Yujie Zhao, Minghan Qin, Yang Liu, Yuanhao
+Cai, Chuang Gan, and Hanspeter Pfister. Langsplatv2: High-
+dimensional 3d language gaussian splatting with 450+ fps. In
+Advances in Neural Information Processing Systems, 2025.
+3
+[38] Yixuan Li, Yanhong Zeng, Ka Leong Cheng, Jiayi Zhu, Han-
+lin Wang, Wen Wang, Yihao Meng, Hao Ouyang, Qiuyu
+Wang, Yue Yu, et al.
+Cameraanything: Refilming videos
+with arbitrary camera control. In Proceedings of the Euro-
+pean Conference on Computer Vision, 2026. 3
+[39] LightX2V Contributors.
+LightX2V: Light video genera-
+tion inference framework.
+https://github.com/
+ModelTC/lightx2v, 2025. 5, 28
+[40] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen,
+Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth
+anything 3: Recovering the visual space from any views.
+arXiv preprint arXiv:2511.10647, 2025. 5, 30, 34
+[41] Kuan Heng Lin, Zhizheng Liu, Pablo Salamanca, Yash
+Kant, Ryan Burgert, Yuancheng Xu, Koichi Namekata, Yi-
+wei Zhao, Bolei Zhou, Micah Goldblum, et al.
+Vista4d:
+Video reshooting with 4d point clouds. In Proceedings of
+10
+
+
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 32671–32682, 2026. 1, 2, 3, 5, 6, 15, 18
+[42] Lu Ling, Yichen Sheng, Zhi Tu, Wentian Zhao, Cheng Xin,
+Kun Wan, Lantao Yu, Qianyu Guo, Zixun Yu, Yawen Lu,
+et al.
+Dl3dv-10k: A large-scale scene dataset for deep
+learning-based 3d vision. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+pages 22160–22169, 2024. 5, 29
+[43] Yaron Lipman, Ricky TQ Chen, Heli Ben-Hamu, Maxim-
+ilian Nickel, and Matt Le.
+Flow matching for generative
+modeling. In Proceedings of the International Conference
+on Learning Representations, 2023. 28
+[44] Yifan Liu, Zhiyuan Min, Zhenwei Wang, Junta Wu, Tengfei
+Wang, Yixuan Yuan, Yawei Luo, and Chunchao Guo. World-
+mirror: Universal 3d world reconstruction with any-prior
+prompting. In Proceedings of the International Conference
+on Machine Learning, 2026. 2, 3, 5, 6, 13, 15
+[45] Juliette Marrie, Romain Menegaux, Michael Arbel, Diane
+Larlus, and Julien Mairal.
+Ludvig: Learning-free uplift-
+ing of 2d visual features to gaussian splatting scenes.
+In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, pages 7440–7450, 2025. 3
+[46] Keunhong Park, Utkarsh Sinha, Peter Hedman, Jonathan T
+Barron, Sofien Bouaziz, Dan B Goldman, Ricardo Martin-
+Brualla, and Steven M Seitz.
+Hypernerf:
+A higher-
+dimensional representation for topologically varying neural
+radiance fields. ACM Transactions on Graphics, 2021. 3
+[47] William Peebles and Saining Xie. Scalable diffusion models
+with transformers. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+4172–4182, 2023. 2, 19
+[48] Albert Pumarola, Enric Corona, Gerard Pons-Moll, and
+Francesc Moreno-Noguer. D-nerf: Neural radiance fields for
+dynamic scenes. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition, 2021. 3
+[49] Minghan Qin, Wanhua Li, Jiawei Zhou, Haoqian Wang, and
+Hanspeter Pfister. Langsplat: 3d language gaussian splatting.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, 2024. 3
+[50] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling,
+Yifan Lu, Merlin Nimier-David, Thomas M¨uller, Alexan-
+der Keller, Sanja Fidler, and Jun Gao. Gen3c: 3d-informed
+world-consistent video generation with precise camera con-
+trol. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition, pages 6121–6132,
+2025. 1, 3, 5, 6, 15
+[51] Chris Rockwell, Joseph Tung, Tsung-Yi Lin, Ming-Yu Liu,
+David F. Fouhey, and Chen-Hsuan Lin.
+Dynamic cam-
+era poses and where to find them.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2025. 5, 6, 15, 25, 31
+[52] Chenxi Song, Yanming Yang, Tong Zhao, Ruibo Li, and Chi
+Zhang. Taming video models for 3d and 4d generation via
+zero-shot camera control. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+pages 40352–40363, 2026. 2
+[53] World
+Labs
+Team.
+Atlas:
+A
+world
+model
+for
+spatial
+intelligence.
+World
+Labs
+Blog,
+2026.
+https://www.worldlabs.ai/blog/atlas. 1
+[54] Zachary Teed and Jia Deng. RAFT: Recurrent all-pairs field
+transforms for optical flow. In Proceedings of the European
+Conference on Computer Vision, 2020. 15
+[55] Thomas Unterthiner, Sjoerd van Steenkiste, Karol Kurach,
+Rapha¨el Marinier, Marcin Michalski, and Sylvain Gelly. To-
+wards accurate generative models of video: A new metric &
+challenges. arXiv preprint arXiv:1812.01717, 2018. 33
+[56] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao,
+Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianx-
+iao Yang, Jianyuan Zeng, Jiayu Wang, Jingfeng Zhang, Jin-
+gren Zhou, Jinkai Wang, Jixuan Chen, Kai Zhu, Kang Zhao,
+Keyu Yan, Lianghua Huang, Mengyang Feng, Ningyi Zhang,
+Pandeng Li, Pingyu Wu, Ruihang Chu, Ruili Feng, Shiwei
+Zhang, Siyang Sun, Tao Fang, Tianxing Wang, Tianyi Gui,
+Tingyu Weng, Tong Shen, Wei Lin, Wei Wang, Wei Wang,
+Wenmeng Zhou, Wente Wang, Wenting Shen, Wenyuan Yu,
+Xianzhong Shi, Xiaoming Huang, Xin Xu, Yan Kou, Yangyu
+Lv, Yifei Li, Yijing Liu, Yiming Wang, Yingya Zhang, Yi-
+tong Huang, Yong Li, You Wu, Yu Liu, Yulin Pan, Yun
+Zheng, Yuntao Hong, Yupeng Shi, Yutong Feng, Zeyinzi
+Jiang, Zhen Han, Zhi-Fan Wu, and Ziyu Liu. Wan: Open
+and advanced large-scale video generative models.
+arXiv
+preprint arXiv:2503.20314, 2025. 2, 3, 5, 18, 35
+[57] Jiahao Wang, Yufeng Yuan, Rujie Zheng, Youtian Lin,
+Jian Gao, Lin-Zhuo Chen, Yajie Bao, Chang Zeng, Yanxi
+Zhou, Xiao-Xiao Long, et al.
+Spatialvid: A large-scale
+video dataset with spatial annotations.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 42592–42603, 2026. 5, 6, 15, 19, 25, 29
+[58] Qinghe Wang, Yawen Luo, Xiaoyu Shi, Xu Jia, Huchuan Lu,
+Tianfan Xue, Xintao Wang, Pengfei Wan, Di Zhang, and Kun
+Gai. Cinemaster: A 3d-aware and controllable framework
+for cinematic text-to-video generation. In Proceedings of the
+ACM SIGGRAPH Conference, pages 1–10, 2025. 2
+[59] Qianqian Wang, Vickie Ye, Hang Gao, Weijia Zeng, Jake
+Austin, Zhengqi Li, and Angjoo Kanazawa. Shape of mo-
+tion: 4d reconstruction from a single video. In Proceedings
+of the IEEE/CVF International Conference on Computer Vi-
+sion, 2025. 3
+[60] Ruicheng Wang, Sicheng Xu, Cassie Dai, Jianfeng Xiang,
+Yu Deng, Xin Tong, and Jiaolong Yang. MoGe: Unlocking
+accurate monocular geometry estimation for open-domain
+images with optimal training supervision. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2025. 30
+[61] Yiming Wang, Qihang Zhang, Shengqu Cai, Tong Wu, Jan
+Ackermann, Zhengfei Kuang, Yang Zheng, Frano Rajiˇc,
+Siyu Tang, and Gordon Wetzstein. Bullettime: Decoupled
+control of time and camera pose for video generation. In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition, pages 18319–18330, 2026. 2,
+3, 5, 6, 13, 15
+[62] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. π3: Permutation-equivariant visual
+11
+
+
+geometry learning. In Proceedings of the International Con-
+ference on Learning Representations, 2026. 30
+[63] Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Si-
+moncelli. Image quality assessment: from error visibility to
+structural similarity. IEEE Transactions on Image Process-
+ing, 13(4):600–612, 2004. 33
+[64] Suttisak Wizadwongsa,
+Hyelin Nam,
+Supasorn Suwa-
+janakorn, and Jeong Joon Park.
+Sierpinskicam: Camera-
+controlled video retaking with sierpinski triangle pattern
+cues. arXiv preprint arXiv:2606.17310, 2026. 3
+[65] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng
+Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang.
+4d gaussian splatting for real-time dynamic scene rendering.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, 2024. 3
+[66] Zhen Xu, Zhengqin Li, Zhao Dong, Xiaowei Zhou, Richard
+Newcombe, and Zhaoyang Lv. 4dgt: Learning a 4d gaussian
+transformer using real-world monocular videos. In Advances
+in Neural Information Processing Systems, 2025. 2
+[67] Yuxue Yang, Lue Fan, Ziqi Shi, Junran Peng, Feng Wang,
+and Zhaoxiang Zhang.
+Neoverse:
+Enhancing 4d world
+model with in-the-wild monocular videos. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, 2026. 1, 2, 3, 4, 5, 6, 7, 13, 15, 21, 28
+[68] Zhuoyi Yang, Jiayan Teng, Wendi Zheng, Ming Ding, Shiyu
+Huang, Jiazheng Xu, Yuanming Yang, Wenyi Hong, Xiaohan
+Zhang, Guanyu Feng, et al. Cogvideox: Text-to-video dif-
+fusion models with an expert transformer. In Proceedings of
+the International Conference on Learning Representations,
+pages 83048–83077, 2025. 3
+[69] Mark Yu, Wenbo Hu, Jinbo Xing, and Ying Shan.
+Tra-
+jectorycrafter: Redirecting camera trajectory for monocu-
+lar videos via diffusion models.
+In Proceedings of the
+IEEE/CVF International Conference on Computer Vision,
+pages 100–111, 2025. 3, 5, 6, 15
+[70] Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jam-
+pani, Forrester Cole, Deqing Sun, Ming-Hsuan Yang, et al.
+Monst3r: A simple approach for estimating geometry in the
+presence of motion. In Proceedings of the International Con-
+ference on Learning Representations, pages 82863–82886,
+2025. 3
+[71] Lvmin Zhang, Anyi Rao, and Maneesh Agrawala. Adding
+conditional control to text-to-image diffusion models.
+In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, 2023. 3, 19
+[72] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2018. 33
+[73] Shijie Zhou, Haoran Chang, Sicheng Jiang, Zhiwen Fan, Ze-
+hao Zhu, Dejia Xu, Pradyumna Chari, Suya You, Zhangyang
+Wang, and Achuta Kadambi. Feature 3dgs: Supercharging
+3d gaussian splatting to enable distilled feature fields. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 2024. 3
+[74] Shijie Zhou, Hui Ren, Yijia Weng, Shuwang Zhang, Zhen
+Wang, Dejia Xu, Zhiwen Fan, Suya You, Zhangyang Wang,
+Leonidas Guibas, et al. Feature4x: Bridging any monocular
+video to 4d agentic ai with versatile gaussian feature fields.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 14179–14190, 2025.
+3
+[75] Liyuan Zhu, Shengyu Huang, Amrita Mazumdar, Tianye
+Li, Zan Gojcic, Gordon Wetzstein, Iro Armeni, Shalini
+De Mello, and Alex Trevithick. World from motion: Genera-
+tive dynamic gaussian reconstruction from monocular video.
+arXiv preprint arXiv:2607.01202, 2026. 3
+12
+
+
+GeoDYN: 4D Geometry-Grounded Video Diffusion for Dynamic View Synthesis
+Supplementary Material
+Overview
+• Section A. Weak- and Strong-Prior Region Analysis
+• Section B. Additional Results
+– Section B.1. Results by Control Category
+– Section B.2. VBench Scores
+• Section C. Additional Analyses
+– Section C.1. Computational Cost
+– Section C.2. Opacity Refinement under Prior Uncertainty
+– Section C.3. Temporal Components
+– Section C.4. New Camera Paths on Cam×Time
+– Section C.5. Gains across Scene Motion
+– Section C.6. Prior Coverage, Error, and Camera Accuracy
+– Section C.7. Gaussian View Selection for Uplifting
+– Section C.8. Video Results
+• Section D. Re-implementation of the Matched Baseline
+• Section E. Ablation and Analysis Details
+– Section E.1. Component Ablation
+– Section E.2. Refinement Analysis
+– Section E.3. Fusion Analysis
+– Section E.4. Fusion under Wrong Geometry
+• Section F. Additional Qualitative Results
+• Section G. Architecture and Implementation Details
+– Section G.1. 4D Gaussian Refinement
+– Section G.2. Control Routing, Projectors, and Fusion
+– Section G.3. 4D Slicing and Feature Transport
+– Section G.4. Source Correspondence
+– Section G.5. Camera Conventions and Descriptors
+– Section G.6. Source Objective
+• Section H. Training, Inference, and Parameters
+– Section H.1. Data and Training Stages
+– Section H.2. Models Used for Each Result
+– Section H.3. Inference
+– Section H.4. Baseline Evaluation
+– Section H.5. Parameters
+• Section I. Benchmark and Evaluation Details
+– Section I.1. Benchmarks
+– Section I.2. BlenderObj Benchmark
+– Section I.3. Camera and Time Queries
+– Section I.4. Metrics
+– Section I.5. Camera Evaluation
+• Section J. Differences from GeoNVS
+• Section K. What the Backbone Can Copy
+A. Weak- and Strong-Prior Region Analysis
+Weak- and strong-prior regions. Coverage is defined by
+the Gaussian prior [33] that WorldMirror [44] reconstructs
+from the source video. We render the accumulated alpha
+of this base prior at each target view on the 480 × 832
+evaluation plane.
+Pixels with an alpha below η = 0.1
+form weak-prior regions, and all other pixels form strong-
+prior regions. NeoVerse (1.3B) shares this base prior, and
+the same mask is applied to every method, including Neo-
+Verse (14B), which builds its own prior. All methods re-
+ceive the same target camera, target time, and caption; on
+Cam×Time, the requested camera path is the source path,
+so only the scene time changes. The ground-truth target
+RGB is used only for evaluation. No method sees it during
+generation, and no output is color-corrected or aligned to it.
+Related terms.
+Prior coverage is this accumulated al-
+pha as a continuous quantity (Fig. 6), and weak-prior and
+strong-prior tokens use a threshold of 0.125 on the token
+grid (Sec. E.3). The binary coverage mask mp given to
+the model is a separate input that thresholds the alpha at
+0.05 at the transport resolution (Sec. G.5). The analyses of
+Secs. E.2 and E.4 keep tokens whose coverage exceeds 0.5.
+Masked PSNR. For each clip and region, we average the
+squared error over the selected pixels, frames, and RGB
+channels, convert it to PSNR, and average these clip values
+over the 186 Cam×Time clips.
+Models. Fig. 2 compares the released NeoVerse [67] (14B),
+Table S1.
+PSNR in weak- and strong-prior regions on
+Cam×Time. Values are in dB, and NeoVerse (1.3B) and Geo-
+DYN (1.3B) are the matched 15K-step models of Tab. 2.
+Model
+Weak-prior
+Strong-prior
+BulletTime [61]
+16.48
+16.86
+NeoVerse [67] (14B)
+16.14
+17.83
+NeoVerse [67] (1.3B)
+13.49
+16.80
+GeoDYN (1.3B, 15K)
+16.20
+18.01
+GeoDYN (14B)
+17.69
+19.46
+the final GeoDYN (1.3B), and GeoDYN (14B). Table S1
+uses the matched 15K-step GeoDYN (1.3B) instead of the
+final one and adds NeoVerse (1.3B) and the released Bullet-
+Time (Sec. H.2), which uses no geometry prior and serves
+as a reference. In weak-prior regions, pixel rendering at
+1.3B is worse than no prior at all: NeoVerse (1.3B) falls
+3.0 dB below BulletTime (13.49 versus 16.48 dB), whereas
+GeoDYN (1.3B) and NeoVerse (14B) stay at its level (16.20
+and 16.14 dB; the 95% interval of GeoDYN (1.3B) mi-
+nus BulletTime is [−1.00, 0.42] dB). In strong-prior regions,
+GeoDYN (1.3B) exceeds BulletTime, and GeoDYN (14B)
+is the highest in both regions.
+Uncertainty.
+Confidence intervals are paired 95% in-
+tervals from a scene-level bootstrap with 20,000 repli-
+cates, which resamples the 31 scenes with all of their
+queries.
+Against NeoVerse (1.3B), GeoDYN (1.3B) im-
+13
+
+
+proves the weak-prior PSNR by 2.7 dB [1.90, 3.48], on 151
+of 186 clips, and this gain exceeds the strong-prior gain
+by 1.5 dB [0.74, 2.24]. Despite its smaller backbone, Geo-
+DYN (1.3B) is on par with NeoVerse (14B), with differ-
+ences of +0.06 dB [−0.61, 0.66] in weak-prior regions and
++0.18 dB [−0.13, 0.48] in strong-prior regions. GeoDYN
+(14B) improves on NeoVerse (14B) by 1.55 dB [0.82, 2.22]
+in weak-prior regions, on 134 of 186 clips, and by 1.63 dB
+[1.15, 2.15] in strong-prior regions.
+Coverage bins. For Fig. 2b, the clips are sorted by their
+fraction of weak-prior pixels and split into four bins of equal
+size (Table S13), and each point is the mean weak-prior
+PSNR of a bin. PSNR drops for all three models as this
+fraction grows. GeoDYN (14B) is the highest in the first
+three bins, and in the last bin, where 18.1–65.4% of the tar-
+get pixels are weak-prior, all three reach about 15 dB.
+B. Additional Results
+B.1. Results by Control Category
+Tab. 4 groups the queries by the type of temporal control:
+direction (backward and zigzag), bullet time (frozen scene
+time), and motion speed (slow motion). The three cate-
+gories hold 62, 93, and 31 clips on Cam×Time (Sec. I.3)
+and 200, 300, and 100 cases on BlenderObj, where bul-
+let time freezes τ at 10, 40, or 70 (Sec. I.2). The Aver-
+age columns weight the categories by these counts and are
+thus the means over all 186 Cam×Time clips and all 600
+BlenderObj cases. On Cam×Time, they equal the overall
+values of NeoVerse (14B) and GeoDYN (14B) in Tab. 2.
+B.2. VBench Scores
+Table S2 reports five VBench dimensions (Sec. I.4) on both
+benchmarks of Tab. 3. GeoDYN scores comparably to the
+other geometry-conditioned methods in subject consistency,
+background consistency, and aesthetic quality, and on Spa-
+tialVID it has the highest aesthetic quality among them.
+C. Additional Analyses
+C.1. Computational Cost
+Table S3 compares the cost of GeoDYN (1.3B) and Neo-
+Verse (1.3B) on the same NVIDIA H200 GPU. A denois-
+ing step of GeoDYN (1.3B) takes 0.99 s, 39% longer than
+the 0.71 s of NeoVerse (1.3B). Almost all of the differ-
+ence comes from uplifting, refinement, and rendering in
+the eight GeoDYN blocks, which GeoDYN repeats at ev-
+ery step (0.05, 0.18, and 0.03 s per step), while NeoVerse
+renders and encodes the prior once per clip (about 3.0 s).
+A 50-step clip takes 49.4 s versus 35.6 s, and WorldMirror
+adds 3.5–3.9 s per clip for both models. A training update
+takes 23.6 s for GeoDYN (1.3B) and 25.0 s for NeoVerse
+(1.3B).
+C.2. Opacity Refinement under Prior Uncertainty
+Opacity refinement lowers opacity more strongly where the
+prior is less confident (Fig. 4b; see Sec. E.2 for the proto-
+col). In GeoDYN (14B), averaged over the four denoising
+steps, the opacity change is −4.2% in the most confident
+decile of the prior and −9.0% in the least confident one, and
+opacity refinement accounts for 17% and 31% of the FID
+gain of refinement on SpatialVID and DynPose (Fig. 4c).
+C.3. Temporal Components
+To isolate the temporal components, we train two controls
+under the 8K-step, Cam×Time-only setting of Tab. 5, keep-
+ing everything else as in the full model. Per-frame 3D re-
+finement replaces the 4D sparse convolutions with 3D ones
+applied to each timestamp group separately, with weights
+shared across frames.
+Spatial-only correspondence fixes
+the source-time coordinate ¯τp of qsrc
+p
+to 0, so that Qtar
+(Eq. (S2)) carries only spatial correspondence and support.
+We evaluate both controls and the full model of Tab. 5 on
+the 600 view-time cases of BlenderObj (Sec. I.2), whose
+queries change both the camera path and the scene time.
+Table S4 reports the parameter counts and, for each type
+of temporal control (Sec. B.1), FID and FVD (Sec. I.4).
+FID compares frame distributions, whereas FVD compares
+whole videos and also reflects temporal consistency.
+Per-frame 3D refinement has a lower FID than the full
+model in every category, by 7.3–11.0, but a higher FVD
+in every category, by 40.5–80.6. Since its frames match
+the reference frames at least as well, the lower FVD of
+the full model is hard to attribute to frame quality and
+points to a difference along the time axis. Because it re-
+fines each timestamp group separately, the per-frame vari-
+ant lacks the temporal consistency that the 4D convolu-
+tions provide by sharing information across timestamps.
+Spatial-only correspondence raises FID in every category,
+by 1.5–5.4, and FVD for direction and bullet time, by 66.4
+and 15.7, whereas its FVD for motion speed is 16.9 lower.
+The increases in FID and FVD are both largest for direc-
+tion, whose scene time runs backward in all or half of the
+video, so the source-time coordinate helps most when the
+requested time reverses direction.
+C.4. New Camera Paths on Cam×Time
+The official Cam×Time queries keep the source camera
+path and change only the scene time (Sec. A), and Space-
+TimePilot leads on them (Tab. 4).
+To test other camera
+paths, we keep the 31 held-out scenes and their source
+videos, let the scene time follow the source video, and re-
+place the official target paths with the six spatial-control
+trajectories of Sec. I.3 (pan, tilt, lateral, vertical, and for-
+ward translation, and orbit), composed with the source cam-
+era path of each scene as on SpatialVID and DynPose
+(Pdesired
+t
+= Psrc
+t Ct). Each scene uses one direction per tra-
+14
+
+
+Table S2. VBench scores on the monocular benchmarks. The table reports five VBench 1.0 [26] dimensions for the methods of Tab. 3,
+and higher is better for all of them. GeoDYN uses the 14B backbone, and Sec. I.4 describes the five dimensions.
+DynPose Dataset [51]
+SpatialVID Dataset [57]
+Method
+Subject
+consistency
+⇑
+Background
+consistency
+⇑
+Aesthetic
+quality ⇑
+Imaging
+quality ⇑
+Temporal
+flickering ⇑
+Subject
+consistency
+⇑
+Background
+consistency
+⇑
+Aesthetic
+quality ⇑
+Imaging
+quality ⇑
+Temporal
+flickering ⇑
+Camera- and Time-Controlled Generation
+ReCamMaster [3]
+0.830
+0.872
+0.448
+0.550
+0.948
+0.885
+0.890
+0.500
+0.632
+0.948
+BulletTime [61]
+0.841
+0.896
+0.440
+0.532
+0.944
+0.892
+0.903
+0.484
+0.582
+0.954
+SpaceTimePilot [27]
+0.837
+0.881
+0.461
+0.577
+0.933
+0.868
+0.892
+0.501
+0.651
+0.932
+Geometry Conditioned Generation
+TrajectoryCrafter [69]
+0.837
+0.904
+0.437
+0.582
+0.942
+0.850
+0.911
+0.476
+0.605
+0.937
+GEN3C [50]
+0.824
+0.897
+0.441
+0.576
+0.938
+0.854
+0.908
+0.482
+0.591
+0.940
+Vista4D [41]
+0.840
+0.906
+0.439
+0.605
+0.941
+0.868
+0.920
+0.476
+0.672
+0.941
+NeoVerse [67]
+0.844
+0.893
+0.451
+0.625
+0.922
+0.865
+0.900
+0.488
+0.683
+0.922
+GeoDYN (Ours)
+0.835
+0.893
+0.447
+0.596
+0.922
+0.858
+0.909
+0.490
+0.659
+0.919
+Table S3. Computational cost. Inference runs on one H200 GPU
+with 50 steps and generates 81 frames at 480×832. Training uses
+four H200 GPUs with an effective batch size of 16, and its time
+per update excludes validation and checkpointing.
+NeoVerse [67] (1.3B)
+GeoDYN (1.3B)
+Denoising time per step (s)
+0.71
+0.99
+uplifting, refinement, and rendering (s)
+–
+0.05 / 0.18 / 0.03
+Denoising time per clip (s)
+35.6
+49.4
+WorldMirror [44], once per clip (s)
+3.9
+3.5
+Training time per update (s)
+25.0
+23.6
+jectory family, alternating across scenes, which gives 186
+clips, and GeoDYN (14B) and SpaceTimePilot run from
+their existing checkpoints. The new paths have no ground-
+truth targets, so FID and FVD (Sec. I.4) compare the videos
+of both path sets with one shared reference, the 186 official
+ground-truth videos of the same scenes, as unpaired distri-
+butions; FID uses all 15,066 frames of each set. Camera
+errors are measured against the requested paths as in Tab. 2,
+and Table S5 gives the results.
+On the new paths, GeoDYN (14B) follows the requested
+cameras more closely than SpaceTimePilot, with translation
+and rotation errors of 4.86 and 2.32 against 5.66 and 3.47,
+although SpaceTimePilot is more accurate on the official
+paths. From the official to the new paths, the two errors of
+SpaceTimePilot rise by 2.51 and 1.06, while those of Geo-
+DYN (14B) change by +1.10 and −1.03. The camera accu-
+racy of SpaceTimePilot on the official paths does not carry
+over to other paths, even though these leave the scene time
+unchanged. FID and FVD of the two methods stay within
+1.2 and 14 of each other on both path sets.
+C.5. Gains across Scene Motion
+We split the matched comparison of Tab. 2, in which Geo-
+DYN (1.3B) and NeoVerse (1.3B) share the WorldMirror
+prior and training datasets, by the motion in the source
+video. Motion is measured by the fraction of dynamic pix-
+els, which also ranks the benchmark candidates (Sec. I). On
+RAFT [54] optical flow over 16 source frame pairs, we fit a
+fundamental matrix with RANSAC [18] and count moving
+pixels (flow above 0.5 pixels) whose Sampson error exceeds
+1.5 pixels, that is, whose flow is not explained by the cam-
+era motion. All clips of a scene share its source video, so
+we split the scenes of each benchmark into terciles of this
+fraction and resample scenes for the confidence intervals.
+The gain does not shrink with scene motion. Fig. S1
+plots the improvement per tercile, and Table S6 lists the
+values. On Cam×Time, GeoDYN (1.3B) improves PSNR,
+SSIM, LPIPS, and the weak- and strong-prior PSNR in ev-
+ery tercile, with intervals that exclude zero, and none of
+these gains decreases significantly from low to high mo-
+tion. The LPIPS gain grows with motion, both from the
+low- to the high-motion tercile and in its correlation with
+motion, and the weak-prior gain stays above 2.4 dB in ev-
+ery tercile. For camera control, the rotation-error gain is
+largest at high motion on both benchmarks, where its inter-
+val excludes zero, and on Cam×Time the translation-error
+gain is significant in the middle and high terciles.
+C.6. Prior Coverage, Error, and Camera Accuracy
+Here we split the clips by the quality of the prior instead of
+the scene motion (Sec. C.5) and relate both fidelity and cam-
+era accuracy to it. Cam×Time has no ground-truth depth,
+so we measure the coverage of the prior as the fraction of
+target pixels outside weak-prior regions and its error as the
+rotation error of the WorldMirror source cameras against
+the ground truth. Fig. S2 splits the 186 clips into terciles
+of both, and Table S7 gives the corresponding regressions.
+Against NeoVerse (14B), the PSNR and LPIPS gains of
+GeoDYN (14B) are positive in all nine cells, and their in-
+tervals exclude zero in eight cells for PSNR and in all nine
+for LPIPS (Fig. S2a, b). The LPIPS gain grows with both
+the coverage and the pose error of the prior, and the PSNR
+gain is largest where both are high (Table S7). The two 14B
+models do not share the prior; for the matched 1.3B pair,
+which does, the gain shows no systematic variation across
+the cells (R2 = 0.01) and lies between 1.1 and 2.2 dB in
+15
+
+
+Table S4. Temporal components on BlenderObj. The full model of Tab. 5 and the two controls are evaluated on the 600 view-time cases,
+grouped by the type of temporal control as in Tab. 4. The Parameters column counts trainable parameters.
+FID↓
+FVD↓
+Variant
+Parameters
+Direction
+Bullet time
+Speed
+Direction
+Bullet time
+Speed
+Full
+499.63M
+151.6
+142.0
+163.1
+953.5
+891.9
+1130.2
+Per-frame 3D refinement
+498.91M
+140.6
+132.3
+155.8
+1034.1
+944.5
+1170.7
+Spatial-only correspondence
+499.63M
+157.0
+143.5
+165.1
+1019.9
+907.6
+1113.3
+Table S5. Official versus new camera paths on the held-out Cam×Time scenes. The ∆columns give the change in each camera error
+from the official to the new paths, and FID and FVD use the official ground-truth videos as a shared reference.
+Official paths
+New paths
+∆
+Method
+FID↓
+FVD↓
+Translation
+error↓
+Rotation
+error↓
+FID↓
+FVD↓
+Translation
+error↓
+Rotation
+error↓
+Translation
+error
+Rotation
+error
+SpaceTimePilot [27]
+20.24
+240.00
+3.15
+2.41
+24.36
+366.49
+5.66
+3.47
++2.51
++1.06
+GeoDYN (14B)
+19.90
+253.86
+3.76
+3.35
+25.51
+378.41
+4.86
+2.32
++1.10
+−1.03
+eight of the nine cells; the remaining cell holds only six
+clips (Fig. S2c). This split by clip complements the split by
+pixel of Sec. A: within a clip, the gain of the matched pair
+is larger in weak-prior regions, but across clips it does not
+grow with the weak-prior fraction.
+The rotation error of GeoDYN (14B) grows with the
+pose error of the prior (+2.42◦per standard deviation) and
+does not depend significantly on its coverage. It stays below
+2◦wherever the pose of the prior is accurate and reaches 3–
+10◦where it is not (Fig. S2d). The fidelity gain, in contrast,
+is not explained by camera accuracy: it is at most weakly re-
+lated to the camera gap between the two 14B models (Spear-
+man ρ of 0.07 and 0.16 between the rotation and translation
+gaps and the PSNR gain, and 0.24 between the translation
+gap and the LPIPS gain).
+BlenderObj provides ground-truth depth, so we repeat
+the analysis with the depth error of the prior on 150 cases,
+the backward, slow-motion, and middle bullet-time queries
+of the 50 scenes, with the prior of both models built from
+the ground-truth intrinsics and WorldMirror’s own depth
+(Table S7, bottom). The fidelity of both models falls with
+the depth error (Spearman ρ of −0.48 and −0.41), but the
+gain of GeoDYN (14B) over NeoVerse (14B) does not de-
+pend on it. Replacing WorldMirror’s depth with the ground
+truth raises the PSNR of GeoDYN (14B) by 0.21 dB, again
+without a significant dependence on the depth error. As on
+Cam×Time, the fidelity gain is unrelated to the per-case
+camera gap between the models (ρ of 0.06 and −0.08).
+On the real videos of SpatialVID, the per-clip rotation er-
+ror of every model correlates with that of WorldMirror ren-
+dered alone (ρ from 0.64 to 0.79; Table S8). GeoDYN keeps
+the camera accuracy of its prior at both scales, whereas the
+matched NeoVerse (1.3B) adds 0.81◦of rotation error.
+C.7. Gaussian View Selection for Uplifting
+WorldMirror reconstructs the prior from all 81 source
+frames, and GeoDYN uplifts features onto the Gaussians
+of 21 selected source views, one per latent frame; a target
+time between two selected views is rendered by interpolat-
+ing them. We compare three training-free uplifting methods
+that differ only in the selected views (Fig. S3). Keyframe se-
+lects frames 0, 4, . . . , 80, so a target time can lie up to two
+frames from the nearest selected view. Target also selects
+one view per latent slot, but within ±3 frames of the slot’s
+keyframe, the view jitter used in training, so that the views
+bracketing each target time move closer to its nearest integer
+frames; a slot is moved only when this lowers a proxy of the
+interpolation error. On the query of Fig. S3, it moves three
+slots (frames 36, 40, and 44 to 35, 38, and 41), so τ = 37.5
+is interpolated from frames 35 and 38 instead of 36 and 40.
+Target chain adds the exact bracketing frames to the target
+selection, 51 views on this query. The source tokens keep
+their 21 latent slots, and each inserted view takes its fea-
+tures from the adjacent slot, with correspondences along a
+motion chain built from the source video alone.
+Results. GeoDYN (14B) uses target, which keeps the num-
+ber of views fixed and stays within the view jitter of train-
+ing. Table S9 compares the three methods. For spatial con-
+trol, they differ little (at most 0.12 in FID and 2.4 in FVD),
+and target has the lowest rotation error on both benchmarks.
+For motion speed, whose requested times include fractional
+instants, target lowers FID from 37.10 to 34.70 and FVD
+from 472.51 to 447.00 relative to keyframe. For motion
+speed and bullet time, target chain lowers the camera errors
+but raises FID and FVD relative to target.
+C.8. Video Results
+The project page shows the source video, GeoDYN (14B),
+SpaceTimePilot, and the ground truth side by side for six
+16
+
+
+Low
+Middle
+High
+0.0
+0.8
+1.6
+2.4
+Gain (dB)
+Cam×Time
+PSNR
+ρ = +0.19 [−0.20, 0.53]
+Low
+Middle
+High
+0.00
+0.06
+0.12
+0.18
+Gain
+Cam×Time
+SSIM
+ρ = +0.28 [−0.09, 0.58]
+Low
+Middle
+High
+0.0
+0.1
+0.2
+0.3
+Reduction
+Cam×Time
+LPIPS
+ρ = +0.40 [0.08, 0.68]
+Low
+Middle
+High
+0.0
+1.5
+3.0
+4.5
+Gain (dB)
+Cam×Time
+Weak-prior PSNR
+ρ = −0.17 [−0.53, 0.20]
+Low
+Middle
+High
+0.0
+0.8
+1.6
+2.4
+Gain (dB)
+Cam×Time
+Strong-prior PSNR
+ρ = +0.37 [0.00, 0.66]
+Low
+Middle
+High
+0
+2
+4
+6
+Reduction (°)
+Cam×Time
+Rotation error
+ρ = +0.25 [−0.10, 0.55]
+Low
+Middle
+High
+0.0
+2.5
+5.0
+7.5
+Reduction (%)
+Cam×Time
+Translation error
+ρ = +0.62 [0.31, 0.83]
+Low
+Middle
+High
+0.0
+1.5
+3.0
+4.5
+Reduction (°)
+SpatialVID
+Rotation error
+ρ = +0.24 [−0.08, 0.53]
+Low
+Middle
+High
+0
+2
+4
+6
+Reduction (%)
+SpatialVID
+Translation error
+ρ = +0.20 [−0.10, 0.48]
+Positive values favor
+GeoDYN (1.3B) over
+NeoVerse (1.3B)
+95% interval excludes 0
+95% interval includes 0
+Scene-level bootstrap
+95% interval
+No difference
+Figure S1. Improvement of GeoDYN (1.3B) over NeoVerse (1.3B) across scene motion. Each panel plots Table S6 in the low-, middle-,
+and high-motion terciles, signed so that a positive value favors GeoDYN (1.3B): the gain in PSNR and SSIM and the reduction in LPIPS
+and camera errors. Points are means over the clips of a tercile, and ρ is the Spearman correlation of motion and improvement.
+Table S6. Gain of GeoDYN (1.3B) over NeoVerse (1.3B) by scene motion. The two models share the WorldMirror prior and the training
+datasets. The scenes of each benchmark are split into terciles of the fraction of dynamic pixels: 0.007–0.017, 0.021–0.041, and 0.049–0.193
+on Cam×Time (11, 10, and 10 scenes; 66, 60, and 60 clips) and 0.054–0.077, 0.077–0.137, and 0.137–0.388 on SpatialVID (17, 17, and
+16 scenes; 102, 102, and 96 clips). Each entry is the mean difference GeoDYN (1.3B) minus NeoVerse (1.3B) over the clips of a tercile,
+so a positive PSNR or SSIM and a negative LPIPS or camera error favor GeoDYN (1.3B); below it is the 95% interval of a scene-level
+bootstrap with 20,000 replicates. High−Low is the difference between the high- and low-motion terciles, ρ is the Spearman correlation
+over scenes between motion and improvement, and Clips improved is the share of clips on which GeoDYN (1.3B) is better. Camera errors
+follow the protocol of Tab. 2 over all clips (Sec. I.5).
+Scene motion
+Trend
+Clips improved (%)
+Metric
+Low
+Middle
+High
+High−Low
+ρ
+Low
+Middle
+High
+Cam×Time
+PSNR (dB)
++1.06
+[0.79, 1.33]
++1.50
+[0.65, 2.25]
++1.38
+[0.56, 2.16]
++0.32
+[−0.54, 1.15]
++0.19
+[−0.20, 0.53]
+73
+88
+78
+SSIM
++0.111
+[0.095, 0.129]
++0.118
+[0.098, 0.135]
++0.125
+[0.106, 0.145]
++0.013
+[−0.013, 0.039]
++0.28
+[−0.09, 0.58]
+98
+100
+98
+LPIPS
+−0.157
+[−0.184, −0.131]
+−0.166
+[−0.197, −0.136]
+−0.226
+[−0.260, −0.191]
+−0.069
+[−0.112, −0.024]
++0.40
+[0.08, 0.68]
+100
+97
+100
+Weak-prior PSNR (dB)
++3.18
+[2.11, 4.33]
++2.47
+[1.21, 3.55]
++2.42
+[0.73, 4.04]
+−0.76
+[−2.79, 1.18]
+−0.17
+[−0.53, 0.20]
+82
+82
+80
+Strong-prior PSNR (dB)
++0.91
+[0.55, 1.31]
++1.30
+[0.63, 1.99]
++1.45
+[0.92, 2.00]
++0.53
+[−0.13, 1.20]
++0.37
+[0.00, 0.66]
+67
+87
+83
+Rotation error (◦)
+−0.88
+[−2.87, 0.45]
+−1.89
+[−4.55, 0.39]
+−2.19
+[−4.31, −0.65]
+−1.31
+[−3.91, 1.27]
++0.25
+[−0.10, 0.55]
+55
+67
+70
+Translation error (%)
++0.20
+[−0.51, 0.73]
+−0.72
+[−1.43, −0.10]
+−3.48
+[−5.69, −1.64]
+−3.68
+[−5.94, −1.72]
++0.62
+[0.31, 0.83]
+33
+77
+69
+SpatialVID
+Rotation error (◦)
+−0.71
+[−2.28, 0.18]
++0.01
+[−0.15, 0.16]
+−1.95
+[−3.56, −0.61]
+−1.24
+[−3.24, 0.93]
++0.24
+[−0.08, 0.53]
+43
+38
+61
+Translation error (%)
++0.17
+[−0.34, 0.66]
++0.33
+[−0.26, 0.92]
+−2.10
+[−4.48, 0.15]
+−2.27
+[−4.72, 0.04]
++0.20
+[−0.10, 0.48]
+38
+35
+56
+Cam×Time clips, together with the requested scene time
+of each output frame. They include four clips of Fig. S6
+17
+
+
+Low
+Mid
+High
+Prior pose error
+Low
+Mid
+High
+Prior coverage
++0.69
+n=6†
++1.24
+n=19
++0.60
+n=36
++0.94
+n=26
++2.17
+n=28
++2.55
+n=9†
++0.96
+n=28
++2.35
+n=13
++3.62
+n=21
+(a) PSNR gain over
+NeoVerse (14B) (dB)
+Low
+Mid
+High
+Prior pose error
++0.083
+n=6†
++0.084
+n=19
++0.116
+n=36
++0.088
+n=26
++0.117
+n=28
++0.192
+n=9†
++0.085
+n=28
++0.123
+n=13
++0.212
+n=21
+(b) LPIPS gain over
+NeoVerse (14B)
+Low
+Mid
+High
+Prior pose error
+−1.18
+n=6†
++2.17
+n=19
++1.35
+n=36
++1.47
+n=26
++1.13
+n=28
++1.40
+n=9†
++1.26
+n=28
++1.11
+n=13
++1.31
+n=21
+(c) PSNR gain, matched
+1.3B pair (dB)
+Low
+Mid
+High
+Prior pose error
+0.64
+n=6†
+1.32
+n=19
+7.65
+n=36
+0.64
+n=26
+0.50
+n=28
+2.94
+n=9†
+1.86
+n=28
+0.49
+n=13
+9.67
+n=21
+(d) Rotation error of
+GeoDYN (14B) (°)
+Rows and columns are terciles (coverage 0.844 / 0.907; pose error 0.34° / 0.70°). Hatched: 95% interval of the gain includes 0.  †: fewer than 12 clips.
+Figure S2. Gains and camera error by prior coverage and prior pose error on Cam×Time. The 186 clips are split into terciles of the
+coverage of the WorldMirror prior (rows) and of the rotation error of its source cameras (columns). (a, b) Gain of GeoDYN (14B) over
+NeoVerse (14B), which use their own priors, with the clips binned by the prior of GeoDYN. (c) Gain of the matched 1.3B pair, which
+shares the prior. (d) Camera rotation error of GeoDYN (14B). Each cell gives the mean over its clips.
+Table S7. Fidelity, gain, and camera error against prior coverage and prior error. Standardized coefficients of a linear regression on
+the coverage of the prior, its error, and their interaction, per standard deviation of each predictor, with 95% scene-level bootstrap intervals
+below. On Cam×Time (186 clips), the prior error is the rotation error of the WorldMirror source cameras; on BlenderObj (150 cases with
+a prior built from the ground-truth intrinsics and WorldMirror’s own depth), it is the depth error of WorldMirror (AbsRel after median
+scaling). Gains are signed so that a positive value favors GeoDYN.
+Outcome
+Coverage
+Prior error
+Coverage × prior error
+R2
+Cam×Time, prior error = pose error of the prior
+PSNR of GeoDYN (14B) (dB)
++0.96
+[0.27, 1.73]
+−0.69
+[−1.11, −0.19]
++0.42
+[−0.13, 1.03]
+0.34
+PSNR gain over NeoVerse (14B) (dB)
++0.48
+[−0.01, 1.23]
++0.43
+[−0.06, 1.01]
++0.46
+[0.06, 1.40]
+0.13
+LPIPS gain over NeoVerse (14B)
++0.022
+[0.005, 0.045]
++0.039
+[0.022, 0.055]
++0.020
+[0.002, 0.043]
+0.23
+PSNR gain of the matched 1.3B pair (dB)
+−0.02
+[−0.56, 0.46]
++0.17
+[−0.38, 0.68]
+0.00
+[−0.69, 0.44]
+0.01
+Rotation error of GeoDYN (14B) (◦)
+−0.24
+[−3.01, 1.86]
++2.42
+[0.82, 4.33]
+−0.44
+[−2.87, 1.63]
+0.07
+Translation error of GeoDYN (14B) (%)
+−2.19
+[−5.75, 0.57]
++1.55
+[0.32, 3.23]
+−0.95
+[−4.13, 0.57]
+0.22
+BlenderObj, prior error = depth error of the prior
+PSNR of GeoDYN (14B) (dB)
++1.06
+[0.52, 1.50]
+−0.86
+[−1.54, −0.33]
+−0.47
+[−0.81, −0.14]
+0.32
+PSNR gain over NeoVerse (14B) (dB)
++0.54
+[−0.03, 1.04]
++0.01
+[−0.54, 0.51]
+−0.03
+[−0.32, 0.29]
+0.08
+LPIPS gain over NeoVerse (14B)
++0.043
+[0.023, 0.063]
++0.005
+[−0.021, 0.035]
+−0.010
+[−0.026, 0.006]
+0.20
+PSNR gain of GeoDYN (14B) from ground-truth depth (dB)
++0.06
+[−0.08, 0.21]
++0.01
+[−0.18, 0.18]
++0.02
+[−0.13, 0.16]
+0.01
+(Videos 01–04; the first three share one scene), a back-
+ward clip (Video 05), and a slow-motion clip (Video 06).
+The page also compares GeoDYN (14B) with NeoVerse
+(14B) on videos outside both training sets: robot manip-
+ulation (DROID [34], AgiBot World [5], Galaxea Open-
+World [28]), game-engine scenes (HM-World [10]), and the
+Vista4D evaluation videos [41]. We also observe two fail-
+ure cases on robot videos [5, 28]. In both, the 4D prior of
+a fast-moving robot arm is fragmented or sparse, and Geo-
+DYN regenerates the arm rather than preserving it, although
+the source video observes it: one output drops most of the
+arm, and the other turns it into a smooth blob.
+D. Re-implementation of the Matched Baseline
+Architecture. We re-implement NeoVerse on the frozen
+Wan2.1-T2V-1.3B [56] backbone and the WorldMirror
+18
+
+
+Figure S3. Gaussian view selection for uplifting. The example is a Cam×Time slow-motion query whose requested times, marked by
+ticks, run from 0 to 39.5. Panel (a) shows the source views selected by the three uplifting methods, and the dashed box marks the frames
+enlarged in panel (b). The keyframe and target methods select 21 views, one per latent frame, and the target method shifts three of them by
+at most three frames, whereas the target chain method adds the exact bracketing frames and selects 51 views. Panel (b) shows the selected
+views that bracket τ = 37.5, which each method interpolates.
+Table S8. Camera error relative to the prior on SpatialVID.
+Rotation error over the 300 clips of Tab. 3, Spearman correlation
+ρ of the per-clip rotation error with that of the WorldMirror prior
+rendered alone, and the mean change from WorldMirror in rotation
+and translation error with its 95% scene-level bootstrap interval; a
+negative change improves on the prior.
+Model
+Rotation
+error (◦)
+ρ
+Change in
+rotation (◦)
+Change in
+translation (pp)
+WorldMirror
+1.57
+–
+–
+–
+NeoVerse
+(1.3B)
+2.38
+0.64
++0.81
+[0.06, 1.67]
++0.07
+[−1.28, 1.41]
+GeoDYN
+(1.3B)
+1.52
+0.66
+−0.05
+[−0.51, 0.35]
+−0.44
+[−1.41, 0.48]
+NeoVerse (14B)
+0.84
+0.79
+−0.73
+[−1.28, −0.30]
+−1.64
+[−2.52, −0.86]
+GeoDYN (14B)
+1.42
+0.66
+−0.15
+[−0.66, 0.30]
++0.20
+[−1.09, 1.45]
+prior of GeoDYN (1.3B). Following the released architec-
+ture, the controller VAE-encodes the rendered RGB and
+depth of the prior (16 latent channels each), with the depth
+normalized by its 98th percentile and replicated to three
+channels.
+A binary coverage mask and six Pl¨ucker-ray
+channels are embedded into 64 channels by a Conv3D (ker-
+nel and stride (4, 8, 8)), GroupNorm, and SiLU. The result-
+ing 96 channels are patch-embedded to width 1536 and pro-
+cessed by eight DiT [47] control blocks attached to back-
+bone layers 0, 4, . . . , 28, which add their outputs to the
+backbone through zero-initialized projections as in Control-
+Net [71]. The control branch has 393.5M trainable param-
+eters and is trained from scratch with the official initializa-
+tion (Kaiming-uniform weights and zero-initialized output
+Table S9. Comparison of uplifting methods. We compare the
+three methods with GeoDYN (14B), changing only the training-
+free view selection at inference with the same checkpoint, inputs,
+and sampler (Fig. S3). Camera errors are as in Tab. 2.
+Visual fidelity
+Camera control
+Uplifting Method
+FID↓
+FVD↓
+Translation
+error ↓
+Rotation
+error ↓
+Spatial Control
+DynPose
+Keyframe
+11.70
+269.61
+7.80
+5.26
+Target chain
+11.69
+269.48
+7.71
+5.22
+Target (final)
+11.67
+268.50
+7.57
+5.01
+SpatialVID
+Keyframe
+13.73
+337.27
+6.12
+1.56
+Target chain
+13.61
+338.64
+6.66
+1.54
+Target (final)
+13.69
+336.30
+6.18
+1.42
+Temporal Control
+Cam×Time: direction (62 clips)
+Keyframe
+25.89
+370.42
+3.99
+2.83
+Target chain
+25.70
+384.66
+4.19
+2.82
+Target (final)
+25.74
+373.25
+4.09
+2.58
+Cam×Time: bullet time (93 clips)
+Keyframe
+28.80
+361.27
+3.49
+2.88
+Target chain
+31.09
+374.19
+3.57
+2.66
+Target (final)
+29.32
+363.34
+3.83
+4.14
+Cam×Time: motion speed (slow, 31 clips)
+Keyframe
+37.10
+472.51
+3.02
+2.51
+Target chain
+38.44
+471.13
+2.33
+2.08
+Target (final)
+34.70
+447.00
+2.89
+2.51
+projections); the control blocks of GeoDYN are instead ini-
+tialized from VACE-1.3B [29].
+Training. The baseline is trained on Cam×Time and Spa-
+tialVID [57] with the mixing ratio (1:2), effective batch size
+(16), and 97,999 SpatialVID clips of Stage 1 of GeoDYN
+(1.3B) (Sec. H.1). It follows the official recipe: AdamW
+with a constant learning rate of 10−5, no warm-up, 15K
+steps, and BF16 precision. As in NeoVerse, training applies
+19
+
+
+Table S10. Longer training of NeoVerse (1.3B). The 20K-step
+model continues the 15K-step model for 5K steps with the learning
+rate decayed to 10−6. Camera errors are computed as in Tab. 2.
+Benchmark
+Metric
+15K steps
+20K steps
+Cam×Time
+PSNR↑
+16.15
+16.35
+SSIM↑
+0.565
+0.636
+LPIPS↓
+0.529
+0.535
+FID↓
+100.63
+106.84
+FVD↓
+715.91
+735.56
+Translation error↓
+6.50
+7.08
+Rotation error↓
+6.19
+7.51
+SpatialVID
+FID↓
+42.20
+48.06
+FVD↓
+484.64
+562.80
+an opacity mask, masks non-context frames for non-cross-
+view pairs, and applies a color-consistency mask when
+ground-truth frames are available. The text, mask, and full-
+condition dropout probabilities are 0.1, 0.2, and 0.05, and
+reconstruction degradation is applied to SpatialVID. Unless
+stated otherwise, tables report this 15K-step model.
+Longer training. Longer training does not close the gap.
+Training the baseline for 5K more steps, with the learning
+rate decayed to 10−6 by a cosine schedule, raises PSNR
+and SSIM on Cam×Time (from 16.15 to 16.35 dB and from
+0.565 to 0.636) but worsens LPIPS, FID, FVD, and both
+camera errors there, as well as FID and FVD on SpatialVID
+(Table S10). After 20K steps, NeoVerse (1.3B) is still worse
+than the 15K-step GeoDYN (1.3B) of Tab. 2 in every metric
+of the table.
+Fusion-matched baseline. NeoVerse (1.3B) adds its con-
+trol signal to the backbone through zero-initialized projec-
+tions, whereas GeoDYN (1.3B) uses the adaptive fusion of
+Eq. (7). To compare the two conditioning representations
+under the same fusion, we also train NeoVerse (1.3B) with
+the adaptive fusion of GeoDYN in place of its additive in-
+jection and compare it with GeoDYN (1.3B) on Cam×Time
+(Table S11). The fusion module of Sec. G.2 (eight heads
+and 14.16M parameters per module) follows each of the
+eight backbone blocks that receive control and takes the
+output of the corresponding control block, which NeoVerse
+would add to the backbone, as keys and values. Since the
+gate is zero-initialized, the output projections of the control
+blocks use the same Kaiming-uniform initialization as the
+other weights instead of zeros; if both were zero-initialized,
+neither would receive a gradient. All other weights are ini-
+tialized as in the baseline, and the model is trained from
+scratch with the data, learning rate (10−5, constant), batch
+size, and number of steps of the baseline.
+The fusion improves NeoVerse (1.3B) in PSNR, SSIM,
+LPIPS, FID, and FVD; FID falls from 100.63 to 65.89 and
+FVD from 715.91 to 534.21. GeoDYN (1.3B) is still bet-
+ter in all five, with fewer trainable parameters than Neo-
+Verse (1.3B) + adaptive fusion, so the fusion alone does
+not explain its advantage.
+By region, the fusion raises
+the weak-prior PSNR by 2.51 dB, to 0.20 dB below Geo-
+DYN (1.3B), in line with the role of the fusion in weak-
+prior regions (Sec. 4.4). It lowers the strong-prior PSNR
+by 0.26 dB, which leaves NeoVerse (1.3B) 1.47 dB below
+GeoDYN (1.3B) where the prior covers the target.
+E. Ablation and Analysis Details
+E.1. Component Ablation
+Table S12 describes each variant of Tab. 5. All variants are
+trained for 8K steps on Cam×Time with the optimization
+settings of GeoDYN (1.3B) (Table S20).
+Table S13. Coverage bins. The bins group the Cam×Time clips
+of Fig. 2b into quartiles of their weak-prior fraction.
+Bin
+Weak-prior
+fraction (%)
+Clips
+Scenes
+Quartile 1
+0.6–7.8
+46
+17
+Quartile 2
+7.8–12.6
+47
+13
+Quartile 3
+12.6–18.1
+46
+14
+Quartile 4
+18.1–65.4
+47
+13
+E.2. Refinement Analysis
+Opacity refinement versus prior uncertainty.
+For
+Fig. 4(b), we run GeoDYN (14B) on the 300 SpatialVID
+test clips (50 scenes with six camera trajectories each) with
+the inputs and settings of Tab. 2. For every Gaussian j of the
+geometry prior, we record the refined opacity α′
+j relative to
+the prior opacity αj, ∆αj = α′
+j/αj −1, averaged over the
+eight control blocks, separately for each of the four denois-
+ing steps. As uncertainty, we take the depth confidence that
+WorldMirror assigns to the Gaussian, converted to a within-
+clip rank uj ∈[0, 1] with uj = 1 the least confident. To
+restrict the analysis to the geometry that conditions the gen-
+eration, we rasterize uj and ∆αj with the Gaussian renderer
+of the prior at the target cameras of the 21 latent keyframes
+and normalize the alpha-composited result by the accumu-
+lated alpha, which gives the compositing-weighted mean
+over the visible Gaussians at each pixel. These images are
+average-pooled to the 30×52 token grid, and tokens whose
+coverage, the mean accumulated alpha, is below 0.5 are dis-
+carded. Within each clip, the remaining tokens are split into
+deciles of u, and ∆α is averaged per decile. The curves av-
+erage these per-clip profiles over clips, and the band is the
+95% interval of the four-step mean from a scene-level boot-
+strap with 3,000 resamples of the 50 scenes. Panel (a) shows
+one SpatialVID clip with an orbit trajectory; its uncertainty
+and opacity-reduction maps show the last denoising step,
+averaged over all Gaussians that project to each pixel.
+The opacity change decreases with every denoising step
+and is lowest in the least confident decile at every step. Av-
+20
+
+
+Table S11. Matched comparison with the same fusion. NeoVerse (1.3B) + adaptive fusion replaces the additive control injection of
+NeoVerse (1.3B) with the adaptive fusion of GeoDYN. All models are trained for 15K steps on the same training datasets and evaluated on
+Cam×Time; the weak-prior and strong-prior columns give the PSNR in the regions of Fig. 2.
+Cam×Time
+Cam×Time PSNR by region
+Model
+Trainable
+parameters
+PSNR↑
+SSIM↑
+LPIPS↓
+FID↓
+FVD↓
+Translation
+error↓
+Rotation
+error↓
+Weak-prior↑
+Strong-prior↑
+NeoVerse [67] (1.3B)
+393.5M
+16.15
+0.565
+0.529
+100.63
+715.91
+6.50
+6.19
+13.49
+16.80
+NeoVerse [67] (1.3B) + adaptive fusion [32]
+506.8M
+16.39
+0.646
+0.450
+65.89
+534.21
+6.55
+6.01
+16.00
+16.54
+GeoDYN (1.3B)
+499.63M
+17.45
+0.683
+0.347
+52.42
+379.61
+5.22
+4.57
+16.20
+18.01
+Table S12. Variants in the component ablation. Each row describes how one variant of Tab. 5 is implemented.
+Variant
+Implementation
+GeoDYN baseline
+Feature transport at the token resolution (30 × 52), without correspondence channels.
++ high-resolution feature transport
+Transport at 60 × 104 (r = 2); the projector outputs r2c = 256 channels per token.
++ Gaussian-indexed
+correspondence (final)
+Adds the four source-correspondence channels, giving the full model.
+Without refinement
+Removes the refinement network; uplifted features are rendered with the prior’s opacity.
+Without opacity refinement
+Keeps feature refinement and uses the prior’s opacity.
+eraged over the four steps, it is −4.2% in the most con-
+fident decile, stays between −3.9% and −4.7% up to the
+70th percentile, and falls to −5.0%, −6.5%, and −9.0% in
+the three least confident deciles, so opacity refinement sup-
+presses low-confidence geometry the most.
+Removing the refinement. For Fig. 4(c), we remove the
+refinement from the trained GeoDYN (14B) at inference,
+without retraining, by replacing the outputs of the refine-
+ment network with its inputs at every control block and de-
+noising step. No refinement passes the uplifted features and
+the prior opacities unchanged (F′ ←F, α′ ←α), only fea-
+ture keeps the refined features but restores the prior opaci-
+ties (α′ ←α), and full is the unmodified model. The opac-
+ity segment of each bar is the FID of only feature minus that
+of full, and the feature segment is the FID of no refinement
+minus that of only feature. All variants share the check-
+point, inputs, camera trajectories, prompts, sampler (4 steps
+with a classifier-free guidance scale of 1), random seed, and
+hardware and software environment, and FID is computed
+as in Tab. 3. Regenerating the full model three times with
+the same seed changes its SpatialVID FID by at most 0.013
+(standard deviation 0.008), an order of magnitude below the
+effect of removing the refinement (0.28).
+E.3. Fusion Analysis
+The fusion analyses of Figs. 6 and S4 use the 300 Spa-
+tialVID test clips of Tabs. 2 and 3 (50 scenes with six
+camera trajectories each). Fig. 6 reports the gate magni-
+tude E[|γi|] of GeoDYN (14B) per denoising step, averaged
+within deciles of prior coverage (NeoVerse has no gate).
+For Fig. S4, we measure the relative injection ∥∆x∥/∥x∥of
+GeoDYN (14B) and NeoVerse (14B) at each fusion point,
+where x is the backbone feature before fusion and ∆x
+is the added feature, the additive control signal for Neo-
+C1
+(B1)
+C2
+(B6)
+C3
+(B11)
+C4
+(B16)
+C5
+(B21)
+C6
+(B26)
+C7
+(B31)
+C8
+(B36)
+Control (main) block position
+0.0
+0.2
+0.4
+0.6
+0.8
+Relative injection  ‖Δx‖/‖x‖
+Ours, strong-prior
+Ours, weak-prior
+NeoVerse, strong-prior
+NeoVerse, weak-prior
+Figure S4. Control injection across network depth. We plot the
+relative control injection ∥∆x∥/∥x∥of GeoDYN and NeoVerse,
+both at 14B, across depth for strong-prior and weak-prior tokens,
+split at a prior alpha of 0.125 on the token grid; shaded bands are
+95% scene-level bootstrap intervals. GeoDYN injects most into
+strong-prior tokens deep in the network, whereas the injection of
+NeoVerse falls back to its initial level in the last block.
+Verse (14B). The two models inject control through differ-
+ent modules, so we compare how this ratio varies with depth
+and coverage, not its absolute value. The injection is av-
+eraged over all denoising steps, separately for strong-prior
+and weak-prior tokens; a token is a weak-prior token when
+the prior’s alpha, rendered at the target cameras and down-
+sampled to the token grid, is below 0.125. A clip enters a
+group’s mean only when at least 1% of its tokens belong to
+it. The bands in both figures are 95% intervals from a scene-
+level bootstrap with 5,000 resamples of the 50 scenes.
+21
+
+
+Table S14. GeoDYN (14B) under a corrupted depth prior on
+BlenderObj. Each run is compared with the clean run of the same
+query over 24 queries; the clean rerun gives the run-to-run varia-
+tion. The output and fusion-weight changes are averaged over the
+tokens that the prior covers by more than half in both runs, and
+∆PSNR is the change of the full-frame PSNR against the ground
+truth. Below each value is its 95% bootstrap interval.
+Depth
+prior
+Output change
+(covered tokens)
+Fusion weight
+change (10−3)
+∆PSNR
+(dB)
+Clean
+rerun
+0.031
+[0.025, 0.037]
+−0.01
+[−0.07, 0.05]
++0.02
+[−0.08, 0.12]
+Flattened
+relief
+0.050
+[0.043, 0.058]
++0.19
+[0.06, 0.32]
+−0.02
+[−0.15, 0.10]
+Exaggerated
+relief
+0.064
+[0.055, 0.074]
+−0.68
+[−1.30, −0.25]
+−0.36
+[−0.67, −0.10]
+Local
+scale
+×1.5
+0.091
+[0.077, 0.105]
++0.04
+[−0.21, 0.28]
+−0.72
+[−1.16, −0.28]
+WorldMirror
+depth
+0.058
+[0.048, 0.069]
++0.08
+[−0.11, 0.26]
+−0.19
+[−0.47, 0.06]
+E.4. Fusion under Wrong Geometry
+The fusion weight follows the coverage of the prior (Fig. 6).
+To test whether it also responds to errors in a prior that
+does cover the target, we corrupt the depth prior of Geo-
+DYN (14B) on BlenderObj without removing any part of
+it. The prior is built from the ground-truth intrinsics and
+depth of the source frames, as in Tab. 4. We use one query
+in each of the first 24 scenes by index, all in the same di-
+rection and with the six temporal patterns assigned in turn
+(four per pattern), the 4-step sampler (Sec. H.3), and seed
+0. For a clip with depth d and median depth m, the four
+corruptions are m (d/m)0.6, which flattens the depth relief
+everywhere; m (d/m)1.6, which exaggerates it; a local error
+that scales the depth by 1.5 inside the central 50%×50% re-
+gion of each frame; and a natural prior error, the depth that
+WorldMirror predicts from the ground-truth intrinsics. The
+first three change the depth by 19, 33, and 13% on average.
+We do not scale the whole depth, because the WorldMirror
+cameras would follow the scale and the similarity alignment
+of the target cameras would absorb it. Each corrupted run
+is compared with the clean run of the same query, and a re-
+run of the clean query gives the run-to-run variation of the
+sampler, which is not deterministic. On the tokens that the
+prior covers by more than half in both runs, we measure the
+mean absolute change of the rendered prior (the geometry
+error), of the output, and of the fusion weight E[|γi|] over
+the eight fusion modules and four steps, together with the
+change of the full-frame PSNR against the ground truth. In-
+tervals are 95% bootstrap intervals over the 24 queries. The
+<0.01
+0.01–0.03
+0.03–0.06
+0.06–0.12
+≥0.12
+−10
+0
+10
+20
+30
+Change from clean run (%)
+(a) Fusion weight
+<0.01
+0.01–0.03
+0.03–0.06
+0.06–0.12
+≥0.12
+(b) Output error
+Geometry error of the token
+Flattened relief
+WorldMirror depth
+Exaggerated relief
+Local scale ×1.5
+Repeated clean run
+Figure S5. Fusion weight and output error under a corrupted
+depth prior. For the tokens of Table S14, binned by their geome-
+try error, the mean absolute change of the rendered prior (RGB in
+[0, 1]), we plot the change of the fusion weight of GeoDYN (14B)
+(a) and of its output error (b), relative to the clean run; bars are
+95% bootstrap intervals, and the gray band is the change between
+two clean runs. The output error grows with the geometry error,
+whereas the fusion weight stays within 2% of its clean value.
+output follows the corrupted prior, while the fusion weight
+barely changes (Table S14). The output changes 1.6–2.9
+times as much as between two clean runs, and its PSNR
+drops by 0.72 dB under the local scale and by 0.36 dB un-
+der the exaggerated relief. The fusion weight changes by at
+most 0.7 × 10−3, less than 1.5% of its mean of 0.045, in no
+consistent direction, and its change in a token is unrelated
+to that token’s geometry error (Spearman ρ from −0.013 to
+0.000). In tokens with the largest geometry error, the out-
+put error grows by up to 20%, while the fusion weight stays
+within 1.3% of its clean value (Fig. S5). On BlenderObj,
+the fusion weight is small overall (median 0.023) and rises
+from 0.040 on uncovered tokens to 0.047 on fully covered
+ones, mainly in the third to sixth fusion modules. It depends
+modestly on the prior’s coverage but not on its correctness.
+Switching modules off at inference traces the path of the
+error. The prior reaches the backbone only through the fu-
+sion, so without the fusion the output no longer depends on
+the prior, and the clean PSNR drops from 16.43 to 11.26 dB.
+Without opacity refinement, the ratio of the output change
+to the change of the rendered prior on the same tokens stays
+the same in a separate rerun (0.56 and 0.53 under the lo-
+cal scale and the exaggerated relief, against 0.56 and 0.51
+with all modules), and so does the PSNR loss; the refined
+opacities barely respond to the corruptions (mean changes
+of −0.006 and −0.0003). WorldMirror’s depth confidence
+drops under these corruptions, by about 80% under the lo-
+cal scale and 50% under the exaggerated relief, but almost
+equally inside and outside the corrupted region, and Geo-
+DYN does not use it. Giving the fusion a local confidence
+22
+
+
+input would let it respond to such errors.
+Comparison with pixel rendering. We apply the same
+corruptions to the depth prior of NeoVerse, with the local
+region placed in its own prior input, and compare the net
+change of the output over the 21 keyframes, its change from
+the clean run minus the run-to-run variation of the model
+(Table S15); the 1.3B models sample with 50 steps and
+seed 0. In the matched 15K pair of Tab. 2, which shares
+the backbone, the prior, the training datasets, and the num-
+ber of steps, feature transport passes about as much of the
+corruption to the output as pixel rendering (1.02 and 1.10
+times as much). So do the last checkpoints of the two runs,
+with 1.07 and 1.05 times as much: 32K steps for Geo-
+DYN (1.3B), whose second stage adds four datasets includ-
+ing synthetic BlenderProc data (Sec. H.1), and 20K steps
+for NeoVerse (1.3B) (Sec. D). None of the four paired dif-
+ferences in the output change is significant. Under the ex-
+aggerated relief, however, GeoDYN loses significantly less
+PSNR than NeoVerse in both pairs: its PSNR changes by
++0.19 and −0.01 dB against −0.40 and −0.29 dB, differ-
+ences of 0.58 dB [0.10, 1.35] and 0.29 dB [0.07, 0.55]; under
+the local scale the losses do not differ. At 14B, the output
+of GeoDYN (14B) changes 0.73 and 0.72 times as much
+as that of NeoVerse (14B), or 0.46 and 0.36 times once its
+run-to-run variation is subtracted, and the net output change
+of NeoVerse (14B) is 2.4–2.9 times those of the four 1.3B
+models. GeoDYN (14B) again loses less PSNR under the
+exaggerated relief and as much under the local scale.
+GeoDYN (14B) also benefits from correct geometry. Re-
+placing WorldMirror’s depth with the ground truth on 150
+BlenderObj queries improves its PSNR, SSIM, and LPIPS
+significantly (by 0.21 dB, 0.004, and 0.024), whereas Neo-
+Verse (14B) improves in none of the three, and the differ-
+ence between the two models is significant in SSIM. Since
+no input of GeoDYN marks wrong geometry and no mod-
+ule responds to it, its robustness concerns regions where the
+prior is missing rather than wrong (Sec. 5).
+F. Additional Qualitative Results
+We show additional qualitative results of GeoDYN (14B)
+on Cam×Time (Fig. S6), DynPose (Fig. S7), SpatialVID
+(Fig. S8), and BlenderObj (Fig. S9).
+G. Architecture and Implementation Details
+Unless noted, the details below are for GeoDYN (1.3B).
+G.1. 4D Gaussian Refinement
+Gaussian input attributes.
+For each Gaussian, the re-
+finement network (Fig. S10) concatenates the uplifted 64-
+channel feature with the 16 properties in Table S16. Let σ
+be the per-axis standard deviation of the Gaussian centers in
+a scene and ¯σ its mean. Position and timestamp determine
+the sparse coordinates, and diffusion-time information en-
+ters through the uplifted features.
+Sparse coordinates. Gaussian centers are normalized as
+z = (x −µ)/σ and voxelized on a 2563 grid with voxel
+width σk/32, covering ±4σ around the scene center. The
+temporal coordinate is the index of the Gaussian’s times-
+tamp group. Gaussians that fall into the same 4D site are
+averaged, and only occupied sites are stored.
+Sparse backbone and head. Three submanifold 4D con-
+volutions (Table S17) give a receptive field of seven sites
+along each axis. The output is gathered back to each Gaus-
+sian and concatenated with its 80-channel input (M × 144),
+then passed through a pointwise MLP (144 →128, SiLU,
+128 →65) whose first 64 outputs are feature residuals and
+whose last output controls opacity. The skip connection
+(Fig. S10) preserves differences between Gaussians in the
+same voxel. The last layer is zero-initialized, so refinement
+starts as the identity.
+Sharing and opacity range.
+One refinement network
+(1.1M parameters) is shared across the eight GeoDYN
+blocks. In each block it receives the features uplifted in that
+block, and its opacity update is applied to the prior’s opac-
+ity rather than accumulated across blocks. Gaussian posi-
+tions, shapes, and motion are left unchanged, and the sparse
+coordinates are computed once per prior and reused across
+blocks. The refined opacity lies in (0, 2αj) and is clipped at
+0.99 per Gaussian–pixel contribution during compositing.
+G.2. Control Routing, Projectors, and Fusion
+Control branch.
+The control branch receives the clean
+source-video latents, the text context, and the backbone’s
+timestep embedding. In GeoDYN (14B), the backbone’s
+current noisy latent, warped back to the source views, is
+also added to the patch-embedded source latents before the
+first control block (noise-inverse mixing, Sec. H.3). Each
+control block updates the source-aligned stream, whose out-
+put is uplifted, refined, and rendered into a target-aligned
+stream; the next block continues from the source-aligned
+output. Both streams have 21 latent frames and a 30 × 52
+token grid, and transport operates at 60 × 104 (r = 2) in
+GeoDYN (1.3B) and at 120 × 208 (r = 4) in GeoDYN
+(14B).
+Projection and unprojection. Each GeoDYN block has
+its own projector, LayerNorm–Linear(1536, 256)–SiLU–
+Linear(256, 256), where 256 = r2c with r = 2 and c =
+64, and its own unprojector, LayerNorm–Linear(304, 512)–
+SiLU–Linear(512, 1536).
+At each transport location, the
+rendered feature (64 channels) is concatenated with nor-
+malized depth (1), binary coverage (1), the Pl¨ucker ray (6),
+and source correspondence (4), and folding the r × r lo-
+cations of a token yields 76r2 channels, which is 304 for
+r = 2. In GeoDYN (14B), r = 4, so the projector out-
+puts r2c = 1,024 channels per token and the unprojector
+23
+
+
+Table S15. Feature transport and pixel rendering under the same corrupted depth. Every model builds its prior from the ground-truth
+intrinsics and depth of the 24 BlenderObj queries of Table S14, corrupted in the same way. The two 1.3B pairs share the backbone and
+the WorldMirror prior: the 15K pair is the matched pair of Tab. 2, which also shares the training datasets and the number of steps, and
+the final pair compares the last checkpoint of each run (32K steps for GeoDYN (1.3B), trained on four more datasets in its second stage,
+and 20K for NeoVerse (1.3B)). Net output change is the mean absolute change of the 21 keyframes from the clean run minus the model’s
+run-to-run variation (0.004 and 0.005 for the two GeoDYN (1.3B) models and 0.032 for GeoDYN (14B); NeoVerse is deterministic). Each
+comparison column gives the ratio GeoDYN/NeoVerse for the net output change and the difference GeoDYN −NeoVerse otherwise, with
+its 95% bootstrap interval below; for the net output change of the 1.3B pairs, the interval is that of the paired difference (∆).
+15K pair (1.3B)
+Final pair (1.3B)
+14B pair
+GeoDYN
+NeoVerse
+Comparison
+GeoDYN
+NeoVerse
+Comparison
+GeoDYN
+NeoVerse
+Comparison
+Clean PSNR (dB)
+15.30
+16.25
+−0.95
+[−1.49, −0.41]
+16.12
+16.04
++0.08
+[−0.37, 0.58]
+16.43
+15.63
++0.80
+[−0.15, 1.80]
+Local scale ×1.5
+Net output change
+0.048
+0.047
+×1.02
+∆[−0.006, 0.008]
+0.048
+0.045
+×1.07
+∆[−0.003, 0.010]
+0.055
+0.120
+×0.46
+[0.36, 0.56]
+∆PSNR (dB)
+−0.33
+−0.38
++0.05
+[−0.23, 0.33]
+−0.35
+−0.38
++0.03
+[−0.21, 0.25]
+−0.72
+−0.48
+−0.24
+[−0.79, 0.25]
+Exaggerated relief
+Net output change
+0.037
+0.034
+×1.10
+∆[−0.006, 0.018]
+0.032
+0.031
+×1.05
+∆[−0.005, 0.008]
+0.033
+0.090
+×0.36
+[0.29, 0.47]
+∆PSNR (dB)
++0.19
+−0.40
++0.58
+[0.10, 1.35]
+−0.01
+−0.29
++0.29
+[0.07, 0.55]
+−0.36
+−0.89
++0.53
+[0.01, 1.11]
+Source
+WorldMirror
+BulletTime
+NeoVerse
+SpaceTimePilot
+Ours
+GT
+backward
+slow motion
+bullet time
+bullet time
+zigzag
+same scene
+PSNR 14.41
+PSNR 19.96
+PSNR 11.82
+PSNR 24.09
+PSNR 12.32
+PSNR 14.92
+PSNR 13.11
+PSNR 16.84
+PSNR 15.28
+PSNR 18.74
+PSNR 11.92
+PSNR 24.24
+PSNR 12.55
+PSNR 11.32
+PSNR 14.71
+PSNR 22.48
+PSNR 11.06
+PSNR 15.20
+PSNR 12.44
+PSNR 20.08
+Figure S6. Qualitative results on Cam×Time [27]. Each example shows the source video, the WorldMirror prior, the results of the
+compared methods and GeoDYN (14B) with their PSNR, and the ground-truth target. The first three rows show one scene under three
+temporal controls; GeoDYN achieves higher PSNR and lower LPIPS than all compared methods on all six queries of this scene.
+receives 1,216 channels per token. The same unprojector is
+used for source reconstruction and target conditioning.
+Gated fusion.
+Each fusion module applies eight-head
+cross-attention with backbone tokens as queries and target-
+aligned control tokens as keys and values, both normalized
+by LayerNorm. Attention is computed within each latent
+frame, with 2D rotary position embeddings. The gate takes
+the backbone feature and the attention output and applies
+Linear(3072, 1536), SiLU, Linear(1536, 1), and tanh, pro-
+ducing one scalar per token. The final gate layer is zero-
+initialized so that fusion starts inactive. Fusion is inserted
+after each selected backbone block.
+G.3. 4D Slicing and Feature Transport
+Each Gaussian is indexed by its timestamp group and its in-
+dex within the group. At a query time, groups are activated
+by their temporal support, and positions, opacity, scale, and
+rotation are evaluated with the prior’s motion model; the
+24
+
+
+Source
+WorldMirror
+Vista4D
+NeoVerse
+SpaceTimePilot
+Ours
+push in
+tilt up
+pan left
+pan left
+pan right
+same scene
+FVD 684.76
+FVD 532.84
+FVD 661.02
+FVD 350.79
+FVD 684.76
+FVD 532.84
+FVD 661.02
+FVD 350.79
+FVD 684.76
+FVD 532.84
+FVD 661.02
+FVD 350.79
+FVD 518.27
+FVD 600.84
+FVD 869.03
+FVD 457.95
+FVD 471.02
+FVD 441.53
+FVD 845.34
+FVD 369.53
+Figure S7. Qualitative results on DynPose [51]. Each example shows the source video, the WorldMirror prior, and the results of
+the compared methods and GeoDYN (14B) along a novel camera trajectory. The first three rows show one video under three camera
+trajectories, and GeoDYN has the lowest FVD on this video; FVD is computed per video over its six trajectories with the source video as
+reference, so the first three rows show the same value.
+Source
+WorldMirror
+NeoVerse
+Vista4D
+TrajectoryCrafter
+Ours
+tilt up
+orbit left
+pan left
+orbit right
+orbit left
+same scene
+FVD 1512.56
+FVD 1671.90
+FVD 1790.11
+FVD 1228.27
+FVD 1512.56
+FVD 1671.90
+FVD 1790.11
+FVD 1228.27
+FVD 1512.56
+FVD 1671.90
+FVD 1790.11
+FVD 1228.27
+FVD 574.92
+FVD 634.93
+FVD 1062.53
+FVD 491.77
+FVD 1282.11
+FVD 1381.95
+FVD 1985.77
+FVD 1251.86
+Figure S8. Qualitative results on SpatialVID [57]. Each example shows the source video, the WorldMirror prior, and the results of
+the compared methods and GeoDYN (14B) along a novel camera trajectory. The first three rows show one video under three camera
+trajectories, and GeoDYN has the lowest FVD on this video; FVD is computed per video over its six trajectories with the source video as
+reference, so the first three rows show the same value.
+25
+
+
+Source
+WorldMirror
+BulletTime
+NeoVerse
+SpaceTimePilot
+Ours
+GT
+T4 → T0
+(early)
+bullet time
+T0 → T4
+(early)
+bullet time
+T0 → T4
+zigzag
+T0 → T4
+slow motion
+T0 → T4
+(mid)
+bullet time
+bullet time
+zigzag
+same scene
+spatial control
+temporal control
+PSNR 16.09
+PSNR 14.98
+PSNR 16.10
+PSNR 18.05
+PSNR 13.80
+PSNR 14.90
+PSNR 13.20
+PSNR 16.94
+PSNR 15.45
+PSNR 15.58
+PSNR 14.22
+PSNR 17.71
+PSNR 13.11
+PSNR 14.90
+PSNR 12.22
+PSNR 17.06
+PSNR 13.85
+PSNR 13.73
+PSNR 13.08
+PSNR 17.38
+PSNR 12.13
+PSNR 8.49
+PSNR 12.17
+PSNR 16.83
+PSNR 15.49
+PSNR 15.54
+PSNR 12.87
+PSNR 19.18
+Figure S9. Qualitative comparison on BlenderObj. The first five rows show one scene: rows 1 and 2 change only the camera path
+(T4→T0 and T0→T4) under the same bullet-time control, and rows 2–5 change only the temporal control along T0→T4. GeoDYN
+achieves higher PSNR and lower LPIPS than all compared methods on all five queries. The last two rows show two other scenes. All
+videos are those of the BlenderObj results in Tab. 4: NeoVerse and GeoDYN use the WorldMirror prior with the ground-truth intrinsics
+and depth, and the WorldMirror column shows this reconstruction with the source cameras (blue) and the requested path (red). Each row
+shows one frame selected to highlight the differences, and each badge gives the PSNR of that frame against the ground-truth render.
+Table S16. Gaussian properties. The refinement network re-
+ceives these properties for each Gaussian.
+Property
+Width
+Parameterization
+Opacity
+1
+Opacity of the prior.
+Subvoxel
+offset
+3
+Offset from the voxel center, scaled to
+[−1, 1].
+Scale
+3
+log s −log ¯σ per axis.
+Rotation
+4
+Quaternion with non-negative real part.
+Motion
+3
+Forward-motion vector of the prior di-
+vided by ¯σ.
+Temporal
+support
+2
+(t −tback)/nframes and (tforward −
+t)/nframes.
+geometry itself is not learned. Because features are stored
+per Gaussian, features uplifted from the source frames are
+shared across all target times. Latent frame k corresponds
+to video frame 4k. For DL3DV, precomputed static Gaus-
+sians are assigned to the nearest source keyframe with zero
+motion.
+Rasterization returns sparse pixel–Gaussian weights (up
+to 256 per pixel) rather than a dense transport matrix, and
+Table S17.
+Refinement backbone.
+Kernel sizes are given in
+(t, x, y, z) order.
+Layer
+Width
+Operator
+Convolution 1
+80 →64
+Submanifold
+convolution,
+(3, 3, 3, 3), SiLU
+Convolution 2
+64 →64
+Submanifold
+convolution,
+(3, 3, 3, 3), SiLU
+Convolution 3
+64 →64
+Submanifold
+convolution,
+(3, 3, 3, 3)
+features are accumulated in FP32.
+The base geometry,
+correspondence, and rays are computed without gradients,
+while the compositing weights are recomputed from the re-
+fined opacity so that gradients flow to both the features and
+the opacity updates. At each target time, GeoDYN renders
+the Gaussians of the views selected for that time (Sec. C.7).
+G.4. Source Correspondence
+To trace each target feature to the source video, GeoDYN
+renders a soft source-correspondence map.
+Let qsrc
+p
+=
+(¯τp, ¯up, ¯vp) ∈[−1, 1]3 denote the normalized space–time
+26
+
+
+M×64
+M×16
+M×80
+V×80
+V×64
+M×64
+M×144
+residual addition
+skip connection
+trainable
+parameter-free
+tensor
+F
+lifted feature
+P
+Gaussian props
+concat
+voxelize
+(t, x, y, z)
+SubMConv4D
+(k = 3)
+SubMConv4D
+(k = 3)
+SubMConv4D
+(k = 3)
+devoxelize
+concat
+MLP
+MLP
+MLP
+F′ = F + Δf
+α′ = α(1 + tanh Δα)
+4D Gaussians <T groups × N points × C channels>
+t = 1
+t = i−1
+t = i
+t = i+1
+t = T
+k = 3 along t → receptive field t ± 1
+t — per-frame Gaussian group
+M
+Gaussians (T × N)
+V
+occupied 4D voxels
+C
+64 feature + 16 property channels
+P
+[α, offset, scale, rot, velocity, lifespan]
+• Shared across all 8 control blocks · 1.1M params
+• Zero-init head → identity at init (F′ = F, α′ = α)
+• Refined α′ re-weights alpha compositing
+4D Gaussian Refinement Network
+point–voxel refinement of 4D Gaussian features and opacity
+SubMConv4D ×3
+MLP head
+Figure S10. 4D Gaussian refinement. Each of the M Gaussians carries its uplifted feature F (64 channels) and 16 prior properties P
+(Table S16). The inputs are averaged into the V occupied sites of a sparse 4D grid indexed by timestamp group and voxelized position,
+processed by three submanifold 4D convolutions [11], and gathered back to each Gaussian, where a skip connection concatenates them
+with the Gaussian’s own input (M × 144). A pointwise MLP head then predicts a feature residual ∆f and an opacity update ∆α, giving
+F′ = F + ∆f and α′ = α(1 + tanh ∆α).
+coordinate of source location p, and W src
+pj its base-prior ren-
+dering weight for Gaussian j. Each Gaussian is assigned the
+weighted-average source coordinate
+dj =
+X
+p
+W src
+pj ,
+¯qj =
+( P
+p W src
+pj qsrc
+p
+dj
+,
+dj > 0,
+0,
+otherwise,
+(S1)
+which is rendered into the target view using the base-prior
+target weights:
+sp =
+X
+j
+W tar
+pj ⊮[dj > 0],
+Qtar,p =
+"P
+j W tar
+pj ⊮[dj > 0]¯qj
+sp
+; sp
+#
+,
+(S2)
+with the coordinate term set to zero when sp = 0. Qtar,p
+thus encodes the corresponding source space–time location
+and its support, and it is shared across GeoDYN blocks.
+G.5. Camera Conventions and Descriptors
+Intrinsics. Intrinsics are mapped from the WorldMirror im-
+age plane to the feature plane as
+Kf = SfAvaeA−1
+wmKwm,
+(S3)
+where Awm and Avae are the image transforms of the two
+inputs and Sf is the feature-grid scaling. For 832 × 480
+input, WorldMirror resizes to 582×336 and center-crops to
+560 × 336. Rays pass through pixel centers.
+Descriptors. Cameras follow the OpenCV convention, and
+world units follow the scale of the reconstructed scene.
+Source correspondence coordinates are the source frame
+index and pixel location normalized to [−1, 1], so a tar-
+get view can refer back to any source time, including in
+reversed or repeated order.
+The fourth correspondence
+channel is the accumulated prior weight of source-observed
+Gaussians. Depth is the composited camera depth, normal-
+ized by its 98th percentile and clipped to [0, 1]. The cov-
+erage descriptor thresholds the rendered alpha at 0.05. The
+27
+
+
+Pl¨ucker channels contain the ray direction and moment.
+G.6. Source Objective
+Source reconstruction shares the descriptor channels and
+block-specific unprojector with the target path, and its loss
+(Eq. (8)) is computed in FP32 and used only during train-
+ing. The diffusion objective is flow matching [17, 43] with
+a timestep shift of 5, and text dropout is 0.1.
+H. Training, Inference, and Parameters
+H.1. Data and Training Stages
+GeoDYN (1.3B). GeoDYN (1.3B) is trained for 32K steps
+in two stages. Stage 1 (steps 0–15K) uses Cam×Time and
+SpatialVID, and Stage 2 (steps 15K–32K) continues on six
+datasets in three phases with different mixtures (Table S18).
+Cam×Time provides 417 training scenes with both same-
+trajectory and cross-trajectory pairs. For SpatialVID and
+Stereo4D, where source and target coincide, we degrade the
+reconstructed prior (random culling and occlusion) so that
+the model learns to handle incomplete geometry; the degra-
+dation is strengthened in Stage 2c. Ego-Exo4D pairs are
+used in both directions, and DL3DV uses precomputed 3D
+Gaussians. Training priors use 11–21 context views, and
+evaluation uses 21. Within each frame, GeoDYN keeps one
+in four of the per-pixel WorldMirror Gaussians (index stride
+four) in training and evaluation, with all frames retained,
+whereas NeoVerse renders the full set.
+GeoDYN (14B). GeoDYN (14B) is trained for 39K steps
+in two stages (Table S19). Steps 0–20K use Cam×Time,
+SpatialVID, and Stereo4D. Steps 20K–39K add Multi-
+CamVideo [3] and DL3DV, sampling all five equally.
+Cam×Time provides 1,668 training trajectories (417
+scenes with four trajectories each), from which we form
+source–target pairs on the same trajectory and across tra-
+jectories, with source, backward, zigzag, slow-motion, fast-
+motion, and bullet-time targets. From step 29K, we use a
+revised set of pairs in which bullet-time targets freeze time
+at fixed instants and fast-motion targets are removed.
+MultiCamVideo [3] provides 13.6K dynamic scenes ren-
+dered with Unreal Engine 5, each captured by 10 syn-
+chronized cameras. We select four cameras per scene by
+farthest-point sampling of the camera positions and use or-
+dered camera pairs whose mean viewing directions differ
+by 10–60◦as source–target pairs at the same time (140,650
+pairs from 13,557 scenes). DL3DV pairs come from 6,484
+scenes. The last column of Table S19 gives the source of
+the camera parameters for each dataset, and Table S20 com-
+pares the optimization settings of the two models.
+Data separation.
+All 50 SpatialVID evaluation videos
+come from a 200-video holdout that is excluded from train-
+ing. Of the 2,000 SpatialVID clips held out at first, the other
+1,800, which were never used for validation, join the train-
+ing set in Stage 2 of GeoDYN (1.3B) and in GeoDYN (14B)
+(99,799 clips, against 97,999 in Stage 1 and for NeoVerse
+(1.3B)). The 31 Cam×Time evaluation scenes are disjoint
+from the 417 training scenes.
+DynPose and BlenderObj
+are not used for training; the BlenderProc data of GeoDYN
+(1.3B) is a separate set, and GeoDYN (14B), which Tab. 4
+evaluates on BlenderObj, uses no BlenderProc data.
+H.2. Models Used for Each Result
+GeoDYN (14B) is the final model after 39K steps in ev-
+ery result. GeoDYN (1.3B) is the 15K-step model at the
+end of Stage 1 in the matched comparison (Tab. 2 and Ta-
+ble S1), and Fig. 2 uses the final 32K-step model.
+The
+component ablation and the temporal analysis (Sec. C.3)
+use variants trained for 8K steps on Cam×Time (Sec. E.1),
+and the NeoVerse (1.3B) re-implementation is trained for
+15K steps (Sec. D). Sec. E.4 also compares the final Geo-
+DYN (1.3B) with NeoVerse (1.3B) after 20K steps. The
+videos on the project page use GeoDYN (14B). For the
+baselines, we use the officially released checkpoints: Bul-
+letTime with CogVideoX1.5-5B, SpaceTimePilot, ReCam-
+Master, GEN3C, TrajectoryCrafter with CogVideoX-Fun-
+5B, Vista4D with Wan2.1-14B, and NeoVerse (14B). Code
+and checkpoints will be released upon publication.
+H.3. Inference
+GeoDYN (1.3B) samples with 50 flow-matching steps
+and no classifier-free guidance, generating 81 frames at
+480 × 832, and uplifts features onto the Gaussians of
+21 context views (Sec. C.7).
+The NeoVerse (1.3B) re-
+implementation uses the same number of steps and reso-
+lution, and both models reconstruct the WorldMirror prior
+from all 81 source frames. Following NeoVerse [67], Geo-
+DYN (14B) and NeoVerse (14B) instead use 4 steps distilled
+with LightX2V [39], and GeoDYN (14B) uses a classifier-
+free guidance scale of 1.0 and the target view selection
+(Sec. C.7). Time in Tab. 3 is the mean wall-clock generation
+time per output frame, measured for every method under the
+same conditions on a single NVIDIA RTX A6000 GPU at
+a generation resolution of 336 × 560. Because the meth-
+ods use different numbers of denoising steps and generate
+different numbers of frames, the time per frame compares
+their generation cost more directly than the time per step.
+Noise-inverse mixing. In GeoDYN (14B), at every sam-
+pling step, the current noisy latent of the backbone, xt =
+(1 −σ)x0 + σϵ with σ = t/1000, is warped from the target
+trajectory back to the source views. The warp follows the
+inverse of the geometric transport, a correspondence from
+the target cameras to the source keyframes that is built once
+per sample from the same WorldMirror Gaussians, without
+optical flow. Since a weighted-average warp would shrink
+the noise variance, we use the noise-warping operator of
+Go-with-the-Flow [6]: many-to-one contributions are com-
+28
+
+
+Table S18. Training data of GeoDYN (1.3B). The table lists the training datasets and their sampling weights in percent for each stage.
+Dataset
+Units
+Stage 1
+Stage 2a
+Stage 2b
+Stage 2c
+Cam×Time [27]
+51,708 pairs
+33
+15
+15
+15
+SpatialVID [57]
+99,799 clips
+67
+22
+15
+35
+Ego-Exo4D [19]
+8,614 pairs
+–
+12
+20
+–
+DL3DV [42]
+20,712 pairs
+–
+18
+15
+10
+Stereo4D [30]
+70,515 clips
+–
+18
+10
+40
+BlenderProc [15] (synthetic)
+23,880 pairs
+–
+15
+25
+–
+Stage 2a covers steps 15K to 19K, Stage 2b covers steps 19K to 26K, and Stage 2c covers steps 26K to 32K. Stage 1 uses 97,999 of the SpatialVID clips.
+Table S19. Training data of GeoDYN (14B). The table lists the training datasets and their sampling weights in percent for the two stages.
+Dataset
+Unit
+Count
+0–20K
+20K–39K
+Cameras
+Cam×Time [27] (until 29K)
+source–target pairs
+51,708
+20
+20∗
+WorldMirror
+Cam×Time, revised pairs (from 29K)
+source–target pairs
+46,900
+–
+WorldMirror
+SpatialVID [57]
+clips (source = target)
+99,799
+40
+20
+dataset annotation
+Stereo4D [30]
+clips (source = target)
+70,515
+40
+20
+WorldMirror
+MultiCamVideo [3]
+cross-view pairs
+140,650
+–
+20
+ground truth
+DL3DV [42]
+pairs
+19,452
+–
+20
+COLMAP
+∗The Cam×Time share uses the original pairs until step 29K and the revised pairs afterwards.
+bined as P
+k wkϵk/
+pP
+k w2
+k, one-to-many copies are re-
+drawn as independent Gaussian samples, and source posi-
+tions without a correspondence receive fresh noise σϵ′, so
+the noise variance stays σ2 everywhere. The warped la-
+tent is patch-embedded with the frozen patch embedding
+of the backbone and added, with weight 1 and no learned
+parameters, to the input tokens of the control branch, the
+patch-embedded clean source latents, before the first con-
+trol block. This follows VACE [29], which adds the noisy
+latent of the backbone to the control input, except that Geo-
+DYN first aligns it with the source views. The noise of the
+backbone itself is not modified, and GeoDYN (14B) uses
+this input in both training and inference.
+H.4. Baseline Evaluation
+All methods run through one evaluation harness with their
+public checkpoints and released inference code. Adapters
+convert the inputs into the format of each method, the three
+point-cloud methods share one geometry estimator (Geom-
+etry below), and Table S21 lists the settings.
+Common inputs. Each case provides the same inputs to
+every method:
+• an 81-frame, 30 fps, 832 × 480 source video;
+• one caption;
+• the source and requested camera trajectories, as OpenCV
+camera-to-world matrices;
+• the requested scene time τj of every output frame j, in
+source-frame units.
+SpatialVID, Cam×Time, and BlenderObj clips natively
+have 81 frames, and DynPose sources (83–256 frames) are
+uniformly subsampled to 81 frames for all methods. On
+spatial-control benchmarks, τj = j; on Cam×Time and
+BlenderObj, τj may decrease, repeat, or be fractional.
+Output resolution and frame count. All metrics are com-
+puted on 81 frames at 832 × 480. Outputs of a different
+size are resized with a Lanczos filter and are not cropped;
+where the working resolution of a method has a different
+aspect ratio, this rescales the width by less than 5%. Bullet-
+Time, SpaceTimePilot, ReCamMaster, and NeoVerse gen-
+erate 81 frames, so output frame j is compared with refer-
+ence frame j without temporal resampling. Every baseline
+that enters a ground-truth metric (PSNR, SSIM, and LPIPS
+on Cam×Time and BlenderObj) is one of them, so no frame
+resampling affects these numbers.
+TrajectoryCrafter and Vista4D generate 49 frames, and
+native frame k is rendered for source frame sk
+=
+round(80k/48) with the requested camera of that frame.
+Output position j takes native frame round(48j/80), by
+frame repetition and without interpolation, so 49 of the 81
+frames show exactly the requested camera and the other 32
+are one frame (1/30 s) early or late. GEN3C is conditioned
+on the same 49 reconstructed frames, mapped to 81 posi-
+tions in the same way; it generates a fixed 121-frame chunk
+for these 81 cameras followed by 40 copies of the last cam-
+era, and we keep the first 81 frames. These three meth-
+ods appear only in the spatial-control comparison of Tab. 3,
+which has no ground-truth video, and there a one-frame off-
+set changes the requested pose by at most 1/80 of the trajec-
+tory, which is 0.19◦for the 15◦rotations.
+Camera and time inputs. Methods that take camera poses
+directly receive them relative to the first source camera:
+• ReCamMaster receives the requested camera relative to
+the first source frame, at frames 0, 4, . . . , 80.
+• SpaceTimePilot receives the source and requested cam-
+29
+
+
+Table S20. Optimization settings of GeoDYN (1.3B) and GeoDYN (14B). An entry of Same means the setting of GeoDYN (1.3B).
+Setting
+GeoDYN (1.3B)
+GeoDYN (14B)
+Hardware and batch
+Four H200 GPUs; effective batch size 16 (4 per GPU).
+Four H200 GPUs; effective batch size 16 (1 per GPU
+with 4 accumulation steps).
+Optimizer
+AdamW, β = (0.9, 0.999), weight decay 10−2.
+Same.
+Learning rate
+10−5 for modules initialized from VACE and 10−4 for
+new modules.
+Same.
+Schedule
+300 warmup steps, and 75 again when Stage 2 starts at
+15K; cosine decay, restarted at 26K and ending at 0.1×
+at 32K.
+500 warmup steps, then a constant learning rate until
+39K.
+Gradient clipping
+Norm 1.0.
+Norm 10, with rescaling of gradient spikes.
+Precision
+BF16 mixed precision; refinement and feature trans-
+port in FP32.
+BF16 stochastic rounding from 8K steps.
+Training time
+About 101 h for Stage 1 and 222 h for Stage 2 (about
+1,300 GPU hours).
+About 753 h (about 3,000 GPU hours).
+Initialization
+Control block i is initialized from VACE [29] block 2i;
+the gate and refinement head are zero-initialized.
+Control block weights are initialized from VACE-14B.
+Frozen modules
+Diffusion backbone, VAE, text encoder, and WorldMir-
+ror.
+Same.
+eras in the same way, with both translations divided by the
+largest source translation unless that translation is below
+0.01.
+• BulletTime receives them converted to its Blender cam-
+era basis, with the first source and target intrinsics for its
+Pl¨ucker rays; its loader divides translations by 10 only
+when the first requested camera is farther than 20 units
+from the origin.
+Methods that reconstruct the scene (NeoVerse, Trajecto-
+ryCrafter, GEN3C, and Vista4D) render in the gauge of
+their own reconstruction.
+For these methods, we apply
+the requested change of each frame, [Rrel
+j
+|
+trel
+j ]
+=
+(Psrc
+j )−1Pdesired
+j
+with the camera notation of Sec. I.3, to
+the estimate ˆPsrc
+j
+of the source camera made by the method:
+Tj = ˆPsrc
+j
+[Rrel
+j
+| s trel
+j ],
+where s is the scale of a Sim(3) fit from the dataset
+source trajectory to ˆPsrc. GeoDYN applies the same rule
+to its WorldMirror estimate of the source cameras, so on
+Cam×Time, where the requested and source cameras coin-
+cide, it receives no ground-truth pose; there, NeoVerse in-
+stead maps the ground-truth target cameras to its gauge with
+the same fit. The intrinsics are each method’s estimate:
+• NeoVerse: the per-frame intrinsics of WorldMirror, sam-
+pled at τj.
+• Vista4D and GEN3C: the per-frame intrinsics of Depth
+Anything 3 [40] (DA3; see Geometry below).
+• TrajectoryCrafter: the first-frame intrinsics of DA3.
+Time control is given as follows:
+• SpaceTimePilot receives τj as its target time indices.
+• NeoVerse rasterizes its 4D reconstruction at τj.
+• BulletTime receives τj/30 s.
+• ReCamMaster,
+TrajectoryCrafter,
+GEN3C,
+and
+Vista4D have no time input and are evaluated only with
+τj = j.
+GeoDYN receives the same prepared inputs.
+Geometry. NeoVerse uses its WorldMirror reconstructor
+on all 81 source frames; on BlenderObj, NeoVerse and
+GeoDYN give WorldMirror the ground-truth intrinsics and
+depth of the source frames as prior (Sec. I.2). For the three
+point-cloud methods, we replace the default estimators with
+one shared estimator, so that they differ only in how they
+render and refine: DA3 (DA3-LARGE-1.1), run on 49 uni-
+formly sampled source frames at 384×672, provides depth,
+source cameras, and intrinsics.
+• TrajectoryCrafter warps the source with this depth
+along the full per-frame target path; by default, it would
+use DepthCrafter [23] depth and a fixed anchor camera.
+• GEN3C seeds its multi-frame Cache4D with this RGB-
+D; by default, it would use a single-image MoGe [60]
+estimate.
+• Vista4D builds its point cloud with its own preprocessing
+in DA3 mode (its default is Pi3X, the updated release of
+π3 [62]), with dynamic masks from SAM 3 [9] and sky
+masks from DA3.
+The other three methods take no explicit geometry.
+Prompts. Each case gives all methods the same caption:
+• SpatialVID and DynPose: the caption distributed with
+the dataset.
+• Cam×Time: a scene description followed by the cam-
+era and time sentences of the clip; paired cases use the
+caption of the target clip.
+• BlenderObj: the scene caption written by Qwen3-VL-
+8B-Instruct followed by the description of the camera
+path and the sentence for the temporal pattern (Sec. I.2).
+TrajectoryCrafter appends the quality phrase of its released
+30
+
+
+code to the caption, GEN3C runs without prompt upsam-
+pling, and negative prompts are each method’s default.
+Sampling. Each method uses its released sampler, number
+of steps, and guidance scale, with one sample per case and
+a fixed seed (Table S21).
+H.5. Parameters
+Table S22 lists the trainable parameters of GeoDYN (1.3B).
+Together with the frozen DiT backbone, the model has
+1.92B parameters; as in Tab. 3, the frozen VAE and text
+encoder are not counted. The Gaussian refinement network
+accounts for only 0.2% of the trainable parameters. Geo-
+DYN (14B) has 18.54B parameters: a 14.29B backbone and
+4.25B control modules. Our implementation builds on Py-
+Torch, spconv [12], FlashAttention [13, 14], and Acceler-
+ate [21].
+I. Benchmark and Evaluation Details
+I.1. Benchmarks
+For temporal control, Cam×Time [27] contains 31 evalu-
+ation scenes with six temporal-control queries each (186
+clips), whose camera path is that of the source video, and
+provides ground-truth target videos. For spatial control on
+SpatialVID and DynPose [51], we select 50 source videos
+each and apply six camera trajectories per video (300 clips
+per dataset). Using only the source videos, we rank the can-
+didates, the 200-video SpatialVID holdout (Sec. H.1) and
+the DynPose videos, by their fraction of dynamic pixels
+(Sec. C.5) and select videos at evenly spaced ranks from
+the upper half, so that the benchmarks emphasize dynamic
+content. Table S23 summarizes the four evaluation sets.
+I.2. BlenderObj Benchmark
+Overview.
+BlenderObj complements Cam×Time [27],
+whose queries do not cover diverse camera control, with
+exact ground truth for videos that change both the camera
+path and the scene time. In each scene, rigid objects are
+dropped into a static indoor environment and simulated un-
+til they come to rest. Instead of a single moving camera,
+100 static cameras along each of two arcs render the scene,
+and every camera records the whole simulation. A video
+is therefore a path through this grid of cameras and scene
+times: its n-th frame is the image of the n-th camera of
+an arc at the scene time τ that the temporal pattern assigns
+to that frame. Since all cameras observe the same simula-
+tion in one metric world frame, every combination of view-
+point and scene time has an exact rendering, which serves
+as the ground truth. Table S24 summarizes the composition,
+Fig. S11 gives an overview, and Fig. S12 shows one scene
+in every configuration. We will release the benchmark.
+Static backgrounds.
+The 50 scenes are built on 14 in-
+door Blender environments (Table S25 and Fig. S11a): liv-
+ing rooms, a bedroom, a studio apartment, a train compart-
+ment, dojos, laboratories, hallways, a blacksmith’s work-
+shop, and a game room. All of them were downloaded from
+BlendSwap1; thirteen are released under CC0 and one under
+CC-BY-SA. Each background is imported unchanged with
+its own lights, to which we add a local area light and a point
+light, and it never moves, so only the objects are dynamic.
+For every scene, the objects are dropped onto a horizontal
+support surface of the background, such as a floor, a table
+top, a seat, a step, or a bed, which is chosen from a manu-
+ally verified set of support patches. The support mesh and
+all background meshes within 2.5 m act as passive mesh col-
+liders, so the objects land on and bounce off the actual furni-
+ture rather than an invisible ground plane. Each background
+hosts one to seven scenes, which differ in the support sur-
+face, the objects, and the camera placement.
+Dynamic objects. The objects come from Google Scanned
+Objects [16], using the 1,033 models of the Kubric con-
+version [20]. Each scene contains 10–18 objects drawn uni-
+formly at random, and each object is rescaled to a maximum
+extent of 0.08–0.24 m. The 50 scenes contain 733 object in-
+stances of 383 distinct models, including consumer goods,
+toys, bottles, cans, cups, shoes, bags, media cases, and ac-
+tion figures. The objects start on a 0.24 m grid above the
+support, stacked in layers from a height of 0.65 m in steps
+of 0.30 m, and fall as rigid bodies under a reduced gravity
+of −0.3 m/s2 with linear and angular damping of 0.25 and
+0.65. These settings slow down the falls and contacts so
+that the objects come to rest within the 6 s simulation, with
+a median of 5.75 s, and the 2.7 s covered by a video there-
+fore show the objects falling and colliding.
+Cameras and rendering. All cameras of a scene look at
+one point above the support surface. We use two arcs on a
+sphere around this point (Fig. S11b and c): T0, a low arc at
+a constant elevation of 14◦, and T4, a spherical figure-eight
+whose elevation oscillates between 26◦and 38◦. The ra-
+dius is 1.4 m in most scenes and is adjusted to 1.25–1.67 m
+where the arc would otherwise come too close to the ge-
+ometry. Each arc carries 100 static cameras spaced 0.75◦
+apart, and a video uses cameras 0–80 in order, which cover
+60◦of the arc in 81 frames. The azimuth of each arc is
+fitted per scene so that the whole path keeps a clearance
+of 20 cm from the geometry and an unobstructed view of
+the objects. The scenes are rendered with Blender Cycles
+through BlenderProc [15] at 832 × 480 and 30 fps with a
+90◦horizontal FOV, using up to 32 samples per pixel with
+adaptive sampling and Intel Open Image Denoise.
+Temporal patterns. A temporal pattern fixes the scene time
+τ shown at each output frame, where τ is measured in ren-
+dered frames at 30 frames per second (Fig. S11d and Ta-
+ble S24). Forward plays τ from 0 to 80, backward from 80
+to 0, zigzag from 0 to 40 and back to 0, and slow motion
+1https://www.blendswap.com
+31
+
+
+Table S21. Baseline settings. Native gives the output that each method generates; all outputs are mapped to 81 frames at 832 × 480 as
+described in Sec. H.4. In the camera column, ˆP · ∆applies the requested per-frame camera change to the source-camera estimate of the
+method, with the translation scaled by the dataset-to-estimate Sim(3) scale. Every method receives the same caption per case.
+Method
+Checkpoint
+(backbone)
+Native →evaluation
+Camera / time input
+Geometry
+Steps / CFG /
+seed
+ReCamMaster
+step 20K
+(Wan2.1-1.3B)
+81 × 480 × 832, as
+is
+target relative to the first source
+frame, frames 0, 4, . . . , 80; no
+time input
+none
+50 / 5.0 / 0
+TrajectoryCrafter
+TrajectoryCrafter
+(CogVideoX-Fun-5B-
+InP)
+49 × 384 × 672;
+frame repetition to 81
+ˆP · ∆on DA3 cameras, 49
+frames; no time input
+DA3-LARGE-1.1 depth (default:
+DepthCrafter)
+50 / 6.0 / 0
+GEN3C
+GEN3C-Cosmos-7B∗
+(Cosmos 7B)
+121 × 704 × 1280;
+first 81 frames
+ˆP · ∆on DA3 cameras, 49
+frames mapped to 81 and 40
+endpoint copies; no time input
+DA3-LARGE-1.1 RGB-D in
+Cache4D (default: MoGe)
+35 / 1.0∗/ 0
+Vista4D
+384p49, step 30K
+(Wan2.1-14B)
+49 × 384 × 672;
+frame repetition to 81
+ˆP · ∆on DA3 reconstruction
+cameras; no time input
+DA3-LARGE-1.1 point cloud
+(default: Pi3X)
+50 / 5.0 / 0
+BulletTime
+BulletTime
+(CogVideoX1.5-5B)
+81 × 384 × 640,
+resized
+first-source gauge in the Blender
+basis; time τj/30 s
+none
+50 / 6.0 / 666
+SpaceTimePilot
+1.3B v1
+(Wan2.1-1.3B)
+81 × 480 × 832, as
+is
+first-source gauge, divided by the
+largest source translation, frames
+0, 4, . . . , 80; time indices τj
+none
+20 / 5.0 / 0
+NeoVerse
+14B and distilled
+LoRA (Wan2.1-14B)
+81 × 336 × 560,
+resized
+ˆP · ∆on WorldMirror cameras
+(Cam×Time: ground-truth target
+in the WorldMirror gauge);
+render time τj
+WorldMirror (own); BlenderObj:
+ground-truth K and depth as
+prior
+4 / 1.0 / 0
+∗Default of the released GEN3C code.
+Table S22. Trainable parameters of GeoDYN (1.3B). The frozen
+backbone, VAE, and text encoder are not included.
+Component
+Parameters
+Input patch embedding
+0.10M
+Input linear projection
+2.36M
+Eight control blocks
+371.53M
+Eight projectors
+3.70M
+Eight unprojectors
+7.56M
+Eight adaptive fusion modules
+113.28M
+Shared Gaussian refinement network
+1.11M
+Total
+499.63M
+Table S23. Evaluation sets. The dynamic-pixel fraction is com-
+puted per source video (Sec. C.5), and the weak-prior fraction per
+case as the share of target pixels where the accumulated alpha of
+the WorldMirror prior is below 0.1, averaged over frames (Sec. A);
+on BlenderObj, the prior uses ground-truth intrinsics and depth, as
+in Tab. 4. Entries give the median and, below, the range.
+Benchmark
+Control
+Videos /
+cases
+Ground
+truth
+Dynamic
+pixels (%)
+Weak-prior
+pixels (%)
+Cam×Time
+Temporal
+31 / 186
+✓
+2.8
+[0.7, 19.3]
+12.6
+[0.6, 65.4]
+SpatialVID
+Spatial
+50 / 300
+✗
+10.6
+[5.4, 38.8]
+8.7
+[0.7, 89.8]
+DynPose
+Spatial
+50 / 300
+✗
+17.4
+[10.7, 36.6]
+7.9
+[0.3, 43.1]
+BlenderObj
+Both
+100 / 600
+✓
+4.1
+[0.1, 11.5]
+40.5
+[9.6, 69.8]
+from 0 to 40 at half speed, whereas bullet time holds τ at
+10, 40, or 70 while the camera keeps moving. Every τ of
+a target lies in [0, 80], the range observed by the forward
+source video, so no target extrapolates the motion.
+Pairs and cases. A case pairs a forward source video on one
+arc with a target video on the other arc under one temporal
+pattern. The source and the target share the output-frame
+index, while the target changes both the camera arc and the
+scene time (Fig. S12). We evaluate both directions in ev-
+ery scene without any selection, which gives 100 directed
+pairs, 50 from T0 to T4 and 50 from T4 to T0. The source
+and target cameras differ in viewing direction by 58.7◦on
+average (30–106◦per pair and 12–137◦per frame), with
+a mean baseline of 1.36 m. The forward pattern yields 100
+view-only cases, which test novel view synthesis at matched
+scene times, and the six other patterns yield 600 view-time
+cases, 100 per pattern. Tab. 4 and Table S4 evaluate all 600
+view-time cases, grouped by the type of temporal control
+(Sec. B.1); the view-only cases are not evaluated here, since
+SpatialVID and DynPose evaluate spatial control.
+Geometry prior. NeoVerse and GeoDYN build the World-
+Mirror prior from the source video with the ground-truth
+intrinsics and depth of the source frames, which the ren-
+derings provide exactly, so that the comparison separates
+how the prior is delivered from errors of the reconstruction;
+Sec. C.6 repeats it with WorldMirror’s own depth. Bullet-
+Time and SpaceTimePilot use no geometry prior.
+Prompts. Every video has a three-part prompt: a scene cap-
+tion, a description of the camera path, and a fixed sentence
+32
+
+
+14
+26
+38
+elevation (°)
+0
+40
+80
+output frame
+0
+50
+100
+T0–T4 (°)
+0
+40
+80
+output frame
+0
+10
+40
+70
+80
+scene time τ (frame)
+forward
+backward
+zigzag
+slow motion
+bullet time 10
+bullet time 40
+bullet time 70
+(a)
+(b)
+(c)
+(d)
+Trajectory T0
+Trajectory T4
+Figure S11. Overview of BlenderObj. Panel (a) shows 32 of the 50 scenes, which cover all 14 static backgrounds, at output frame 50,
+and the strip at the left edge of each image marks its camera arc, blue for T0 and orange for T4. Panels (b) and (c) use scene 12. Panel (b)
+shows the capture rig, in which each arc has 100 static cameras on a sphere around the look-at point (⋆). A video uses the 81 cameras on
+the solid part of each arc, from the first camera (•) to the last (▶), and the dotted lines from these two cameras are lines of sight. Panel (c)
+plots the camera elevation along a video in its upper part and, in its lower part, the angle between the T0 and T4 viewing directions at the
+same output frame. Panel (d) plots the scene time τ shown at each output frame for the seven temporal patterns, and the shaded band marks
+the range observed by the forward source video.
+for the temporal pattern. Qwen3-VL-8B-Instruct [4] writes
+the caption once per scene from the T0 forward video.
+I.3. Camera and Time Queries
+Spatial control. For SpatialVID and DynPose, each tra-
+jectory moves from the source camera to an endpoint over
+80 frames, interpolating rotation spherically and translation
+linearly. We use six trajectory families: pan and tilt (15◦),
+lateral, vertical, and forward translation (0.1 scene units),
+and orbit (15◦with unit radius). Each video uses one di-
+rection per family, alternating directions across videos. The
+target camera is Pdesired
+t
+= Psrc
+t Ct, where Ct is the rela-
+tive motion, and the source intrinsics are kept.
+Temporal control. Cam×Time queries specify a requested
+scene time for each of the 81 output frames, covering di-
+rection (backward, zigzag), bullet time (early, middle, late),
+and motion speed (slow motion). Requested times are ex-
+pressed on the source frame axis and may be fractional;
+camera paths and scene times are given as separate inputs.
+I.4. Metrics
+Reconstruction
+metrics.
+PSNR,
+SSIM
+[63],
+and
+LPIPS [72] (AlexNet) are computed per frame against the
+ground-truth target at 480 × 832 and averaged over clips.
+FID and FVD. FID [22] uses Inception features of all
+frames, and FVD [55] uses I3D features of 16 uniformly
+sampled frames of each video. On Cam×Time and Blender-
+Obj (Table S4), the ground-truth targets serve as references;
+on SpatialVID and DynPose, which have no target views,
+the source videos are used instead.
+VBench. We report five VBench 1.0 [26] dimensions: sub-
+ject consistency, background consistency, aesthetic quality,
+33
+
+
+τ=0
+τ=16
+τ=32
+τ=48
+τ=64
+τ=80
+forward
+τ=0
+τ=16
+τ=32
+τ=48
+τ=64
+τ=80
+backward
+τ=80
+τ=64
+τ=48
+τ=32
+τ=16
+τ=0
+zigzag
+τ=0
+τ=16
+τ=32
+τ=32
+τ=16
+τ=0
+slow motion
+τ=0
+τ=8
+τ=16
+τ=24
+τ=32
+τ=40
+bullet time 10
+τ=10
+τ=10
+τ=10
+τ=10
+τ=10
+τ=10
+bullet time 40
+τ=40
+τ=40
+τ=40
+τ=40
+τ=40
+τ=40
+bullet time 70
+τ=70
+τ=70
+τ=70
+τ=70
+τ=70
+τ=70
+0
+16
+32
+48
+64
+80
+source
+Figure S12. Configurations of BlenderObj for scene 12. The top row shows the forward source video on the T0 arc, and each row below
+shows the target video on the T4 arc under one temporal pattern at output frames 0, 16, 32, 48, 64, and 80. The badge on each image gives
+its scene time τ. The forward row is the view-only case, and the other rows change both the camera and the scene time.
+imaging quality, and temporal flickering (Table S2).
+I.5. Camera Evaluation
+We estimate the camera trajectories of the source and gen-
+erated videos with ViPE [25] using Depth Anything 3 [40]
+depth on Cam×Time, SpatialVID, DynPose, and Blender-
+Obj (Sec. C.6). For the monocular benchmarks, the target
+trajectory is obtained by composing the estimated source
+trajectory with the instructed relative motion. The generated
+trajectory is aligned to the target with Sim(3) Umeyama
+alignment, and we report the camera-center error relative
+to the median scene depth (translation, %) and the geodesic
+rotation error (degrees). In Tab. 2, camera errors average
+all cases (186 Cam×Time and 300 SpatialVID cases), as
+in Tab. 3: a case whose similarity fit is degenerate, that is,
+whose least-squares scale is not positive or not finite (for
+example, for a reversed or static generated trajectory), is
+scored with the scale clamped to zero, translation error is
+capped at 100% of the scene depth, and rotation error does
+not depend on the scale. The scale is clamped to zero in 36,
+49, 14, 31, and 15 Cam×Time cases for WorldMirror, Neo-
+Verse (1.3B), NeoVerse (14B), GeoDYN (1.3B), and Geo-
+DYN (14B), and in 20, 4, 11, and 6 SpatialVID cases for the
+last four. Tab. 5 averages over all 186 Cam×Time cases.
+J. Differences from GeoNVS
+GeoDYN shares three elements with GeoNVS [32]: fea-
+tures are uplifted onto Gaussians by a rendering-weighted
+average at every denoising step, their renderings enter the
+backbone through gated cross-attention (Eq. (7)), and train-
+ing renders the uplifted features back to the input views
+and aligns them with the original features by a cosine
+loss (Eq. (8)).
+The two methods differ in five respects.
+First, GeoNVS synthesizes novel views of a static scene
+from posed reference images, with static 3D Gaussians
+as the prior, so it controls only the camera.
+GeoDYN
+34
+
+
+Table S24. Composition of BlenderObj. The scene time τ is
+measured in rendered frames at 30 frames per second and is listed
+from the first to the last output frame.
+Scenes
+Scenes
+50 on 14 static indoor backgrounds
+Objects
+10–18 per scene; 733 instances of 383 Google
+Scanned Objects models
+Object size
+Maximum extent of 0.08–0.24 m
+Dynamics
+Rigid-body fall under a gravity of −0.3 m/s2; at
+rest by 5.4–6.0 s
+Capture
+Arcs
+T0 at an elevation of 14◦; T4, a figure-eight at
+elevations of 26–38◦
+Cameras
+100 static cameras per arc, 0.75◦apart, at a radius
+of 1.4 m in most scenes
+Rendering
+Cycles at 832 × 480 and 30 frames per second
+with a 90◦horizontal field of view; 180 frames per
+camera
+Video
+81 frames (2.7 s) from cameras 0–80 of one arc
+Temporal patterns
+Forward (view only)
+τ from 0 to 80
+Backward
+τ from 80 to 0
+Zigzag
+τ from 0 to 40 and back to 0
+Slow motion
+τ from 0 to 40 at half speed
+Bullet time
+τ fixed at 10, 40, or 70
+Cases
+Source
+Forward video on one arc
+Pairs
+All 100 directed pairs: 50 from T0 to T4 and 50
+from T4 to T0
+Cases
+700: 100 view-only and 600 view-time cases (100
+per pattern)
+View change
+58.7◦mean difference in viewing direction;
+1.36 m mean baseline
+Table S25. Static backgrounds of BlenderObj. All backgrounds
+come from BlendSwap; the table gives the BlendSwap ID, license,
+and number of scenes of each background.
+Background
+BlendSwap ID
+License
+Scenes
+Modern living room
+67465
+CC0
+7
+Living room
+86344
+CC0
+6
+Bachelor’s quarters
+84443
+CC0
+4
+Space hallway
+87980
+CC0
+4
+Karate dojo
+92673
+CC0
+3
+Secret laboratory
+68393
+CC0
+3
+Train compartment
+85062
+CC0
+3
+Concrete hallway
+84399
+CC0
+3
+Warm bedroom
+70652
+CC0
+2
+Living room 2
+84817
+CC0
+1
+Blacksmith interior
+26466
+CC0
+4
+Laboratory
+9285
+CC0
+4
+Game room
+30212
+CC-BY-SA
+3
+Dojo
+30652
+CC0
+3
+Total
+50
+synthesizes videos of a dynamic scene from a monocu-
+lar source video along a camera–time trajectory, which
+adds temporal control, such as bullet time, slow motion,
+and backward or zigzag playback, to camera control. It
+uplifts the features of each source time onto the match-
+ing slice of the 4D Gaussians, renders them at the re-
+quested time, and also renders a Gaussian-indexed source-
+correspondence map that gives each target pixel its source
+time and location (Sec. G.4). Second, GeoNVS fine-tunes
+camera-conditioned U-Net backbones with LoRA, so its
+backbone already receives the target camera, and the ren-
+dered features correct the backbone features. GeoDYN uses
+a frozen Wan2.1 DiT [56] that takes no trajectory input, so
+the camera and the time reach the backbone only through
+the target-aligned tokens of the control branch.
+Third,
+GeoNVS uplifts the backbone’s own reference-view fea-
+tures, aggregated from its multi-scale encoder into one map
+at the latent resolution. GeoDYN uplifts control-branch fea-
+tures computed from the clean source video, after a pro-
+jector maps each token to r2 features of 64 channels on a
+grid r times finer (Eq. (1)), with r = 2 in GeoDYN (1.3B)
+and r = 4 in GeoDYN (14B), so the per-Gaussian fea-
+ture stays small while transport runs above the token res-
+olution. Fourth, GeoNVS applies its adapter once per de-
+noising step, between the encoder and the decoder of its
+U-Net: it uplifts the aggregated encoder features and adds
+the corrected features to the decoder through skip connec-
+tions. GeoDYN applies transport after each of its eight con-
+trol blocks, uplifting, refining, and rendering the output of
+that block anew and fusing the result into a different back-
+bone block. Fifth, GeoNVS refines the rendered 2D features
+with a ResNet, after adding a positional encoding of the
+Gaussian that contributes most to each pixel, and keeps the
+opacities of the prior. GeoDYN refines the Gaussians them-
+selves before rendering, with 4D sparse convolutions that
+update their features and opacities (Sec. G.1), so the com-
+positing weights of the transport also adapt. The adaptive
+fusion taken from GeoNVS is effective but does not explain
+the advantage of GeoDYN on its own (Sec. D). In place
+of the additive injection of NeoVerse (1.3B), it improves
+PSNR, SSIM, LPIPS, FID, and FVD on Cam×Time, low-
+ering FID from 100.63 to 65.89 and FVD from 715.91 to
+534.21, yet GeoDYN (1.3B) remains better in all five with
+fewer trainable parameters than NeoVerse (1.3B) + adap-
+tive fusion (Table S11). The remaining gap is largest where
+the prior covers the target: 1.47 dB in strong-prior PSNR,
+against 0.20 dB in weak-prior regions.
+K. What the Backbone Can Copy
+Section J shows that the adaptive fusion taken from
+GeoNVS does not explain the advantage of GeoDYN and
+that the remaining gap is largest where the prior covers the
+target. We trace it to what the backbone receives. Pixel ren-
+dering gives the backbone a color image of the prior at the
+target view, so the backbone can copy it, including its holes,
+speckle, and misplaced content. Feature transport forms
+no rendered color: the Gaussians only decide where the
+source-video features go, and the backbone can only weigh
+35
+
+
+0%
+50%
+100%
+Prior missing
+Misplaced 2–4 px
+4–8 px
+8–16 px
+16–32 px
+≥ 32 px
+0
+1
+2
+3
+PSNR gain (dB)
+Prior missing
+Holes, speckle
+Misplaced
+(a)
+Prior missing
+Holes, speckle
+Misplaced
+GT
+Geometry Prior
+(NeoVerse Input)
+NeoVerse
+GeoDYN
+(b)  Prior's error kept in the output
+0%: matches GT,  100%: keeps the prior's error
+GeoDYN
+NeoVerse
+(c)  PSNR gain over NeoVerse
+Figure S13. What the backbone can copy. (a) Examples of the three render errors of (c) on Cam×Time. The first two columns compare
+GeoDYN (14B) with NeoVerse (14B), and the third the matched 1.3B pair. (b) Share of the prior’s error kept in the output by the matched
+1.3B pair, where the prior is missing and where it misplaced the content, binned by the shift. (c) PSNR gain of GeoDYN (1.3B) over
+NeoVerse (1.3B) in the patches of each render error, with 95% scene-bootstrap intervals.
+what arrives (Eq. (7)). If this difference explains the gap,
+GeoDYN should gain where the render is wrong, and both
+models should follow a prior whose geometry is wrong but
+consistent.
+We test both predictions on the 186 Cam×Time clips
+with the matched 15K-step models of Tab. 2, which share
+the backbone, the WorldMirror prior, and the training data.
+At frames 0, 4, . . . , 80, we classify each 32×32 patch of the
+target view by what is wrong with the prior render there, us-
+ing the accumulated alpha of the prior and the optical flow
+from the ground truth to the render: the prior is missing
+where the alpha is below 0.1, has holes and speckle where
+it lies between 0.1 and 0.9, and has misplaced the content
+where the flow shifts it by 8 px or more. For each patch,
+we measure the share of the prior’s error that remains in the
+output: where the prior is missing, how much of the hole
+the output keeps, and where the prior misplaced the content,
+where the output puts it between the ground-truth position
+(0%) and the position in the prior (100%). Intervals are 95%
+bootstrap intervals over the 31 scenes.
+Fig. S13 supports the first prediction. Where the prior
+is missing, NeoVerse (1.3B) keeps 20% of the prior’s er-
+ror in the output, against 2% for GeoDYN (1.3B). Neo-
+Verse (1.3B) also leaves misplaced content near the posi-
+tion in the prior at every shift, whereas GeoDYN (1.3B)
+moves it toward the ground truth, most of all for small shifts
+(Fig. S13b). GeoDYN (1.3B) gains 1.95 dB of PSNR where
+the prior is missing and 1.42 dB where it has holes and
+speckle, both with intervals above zero, and 0.58 dB in mis-
+placed patches, where the interval includes zero (Fig. S13c).
+In the examples of Fig. S13a, the hole and the misplaced
+person of the render reappear in the output of NeoVerse, and
+its speckle turns into streaks and a ghost, while the output
+of GeoDYN shows none of them.
+The adaptive fusion alone does not produce these gains:
+the gate can turn off a missing prior, but it cannot remove
+the wrong colors of a prior that is present. With the adaptive
+fusion in place of its additive injection (Sec. D), NeoVerse
+(1.3B) keeps 4% of the prior’s error where the prior is miss-
+ing (against 20%) and follows the misplacement less (50%
+against 89% on average), but it gains nothing over the orig-
+inal NeoVerse (1.3B) in patches with holes and speckle or
+misplaced content (−0.06 and −0.44 dB).
+The second prediction holds as well: the fusion weight
+of GeoDYN follows the coverage of the prior rather than
+its correctness (Sec. E.4), and under a depth prior that is
+wrong but consistent, the matched pair follows the error
+to the same extent (Table S15). The advantage of feature
+transport is therefore specific to errors that a rendered im-
+age carries, such as holes, speckle, and misplaced content.
+Pixel rendering hands them to the backbone as colors it can
+copy, whereas feature transport delivers features that the
+backbone can only weigh.
+36

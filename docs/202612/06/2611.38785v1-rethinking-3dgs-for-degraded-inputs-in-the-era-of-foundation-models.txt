@@ -1,0 +1,852 @@
+Title: Rethinking 3DGS for Degraded Inputs in the Era of Foundation Models
+
+URL Source: https://arxiv.org/pdf/2611.38785v1
+
+Published Time: Tue, 01 Dec 2026 02:16:32 GMT
+
+Number of Pages: 25
+
+Markdown Content:
+# Rethinking 3DGS for Degraded Inputs in the Era of Foundation Models 
+
+## Xingyu Meng 1,* , Fei Yu 1,2,* , Minyi Liu 1, Haisen Zhao 1, Qiong Zeng 1, Wenzheng Chen 2
+
+1Shandong University 2Peking University        
+
+> (a)
+> CoR-GS
+> VGGT-Ω+ 3DGS
+> LL-GS
+> DarkIR + 3DGS
+> Sparse Views Low Light (Exposure)
+> (b)
+> Original Inputs Improved Inputs
+> +9 +4 0PSNR Gain over 3DGS (dB)
+> Sparse Views Pose-Free Distractors Exposure
+> (c)
+> -1 0+2 +4 +6 0.05 0.1 0.2 0.5
+> Hurts
+> Accurate Cameras
+> Helps
+> Large Errors
+> Initial Camera Rotation Error ( ◦)
+> PSNR Gain over 3DGS (dB)
+
+Figure 1. Recovering degraded inputs changes the value of task-specific 3DGS training components. (a) Standard 3DGS with recovered inputs is compared with CoR-GS on sparse views and LL-GS on low-light images, both using their native inputs. (b) With matched inputs, the mean PSNR gain of task-specific methods shrinks in all four tasks and becomes negative for unknown poses and poor exposure. (c) In a controlled pose experiment, updating cameras improves test PSNR at large initial rotation errors and lowers it when the initial poses are already accurate. 
+
+## Abstract 
+
+3D Gaussian Splatting (3DGS) enables high-quality 3D reconstruction, but often struggles with degraded inputs, such as sparse views, unknown camera poses, or corrupted images. To handle these problems, many methods add depth guidance, camera refinement, or mechanisms for handling unreliable image regions during 3DGS training. However, recent vision foundation models can now recover much of the missing or unreliable information before 3DGS train-ing, raising the question of whether these additional com-ponents are still needed. To investigate this question, we use pretrained vision models to improve the inputs, then compare standard 3DGS with task-specific methods on both the original and im-proved inputs. The PSNR gain of task-specific methods over standard 3DGS shrinks in 338 of 394 matched comparisons (86%). On improved inputs, this gain turns negative on av-erage for unknown camera poses and poor exposure. Why do some components still help while others hurt? Controlled experiments show that, as the inputs improve, errors that arise during 3DGS training can limit further gains. Early rendering errors can drive pose or exposure updates that disturb already accurate cameras or restored images. Some gains that persist after input recovery can be traced to common 3DGS fitting problems, including float-ing Gaussians and inconsistent colors across views. These findings motivate training methods that preserve accurate inputs and address the remaining errors in Gaussian fitting. 
+
+## 1. Introduction 
+
+3D Gaussian Splatting (3DGS) [27] enables high-quality 3D reconstruction, but often struggles with degraded inputs, such as sparse views, unknown camera poses, or corrupted images. To handle these problems, many methods add depth guidance, camera refinement, or mechanisms for handling unreliable images during 3DGS training [10, 18, 35, 70]. These methods can substantially improve reconstruction on degraded inputs. When reliable inputs were difficult to obtain before re-construction, it was natural to address their defects during 3DGS training. However, recent advances in vision founda-tion models have changed this situation. Geometric founda-tion models can now estimate scene geometry and camera poses from images [67–69], while segmentation and image restoration models can identify temporary occlusions or im-prove corrupted images [5, 16]. With these models, we can now improve the inputs first and then train standard 3DGS without adding those extra components. Once the inputs improve, how much do the task-specific training compo-nents still help? To investigate this question, we study 148 test cases across four settings: sparse views [83], unknown cam-era poses [18], temporary occlusions [56], and poor expo-sure [10]. For each setting, we use pretrained vision models to improve the inputs and then run standard 3DGS with-out changing its optimizer. We find that this simple ap- 
+
+> *Equal contribution.
+
+1arXiv:2611.38785v1 [cs.CV] 28 Nov 2026 proach completes all 148 test cases and gives results that are competitive with methods designed for each setting (Fig. 1 and Tab. 1). To isolate the effect of the extra components, we then give the task-specific methods and standard 3DGS the same recovered information for each task. The PSNR gain of the task-specific methods shrinks in 338 of 394 matched comparisons (86%, Tab. 2). For unknown camera poses and poor exposure, the average gain turns negative. Why do some extra components now hurt reconstruction, and where do the remaining gains come from? Our con-trolled experiments show that, as inputs become more ac-curate, errors that arise during 3DGS training can limit reconstruction quality . Some components give the opti-mizer the freedom to refine camera poses or modify the im-ages used for supervision. When the inputs are poor, these additional degrees of freedom can correct errors in the cam-eras or images. Early in training, however, even accurate inputs produce rendering residuals because the Gaussians have not yet learned the scene. Updates that reduce those residuals can move cameras away from accurate poses or distort a restored image. In our probes, pose optimization improves coarse cam-era estimates but degrades accurate ones, while a learnable exposure target improves reconstruction from dark images but reduces the contrast of restored targets (Fig. 4). For components that still help after input recovery, part of the remaining advantage comes from mitigating weak-nesses in standard 3DGS training itself . Consider the temporary-occlusion task, in which people or other objects obscure the static scene in some training views. One pos-sible explanation for the remaining advantage is that task-specific methods identify temporary objects missed by the recovered masks. When we exclude more regions suspected of containing missed objects, however, the mean advantage shrinks only slightly in six diagnostic scenes. In several of these scenes, we identify near-camera floating Gaussians or inconsistent colors across views. Keeping the masks fixed and changing the standard densification strategy to 3DGS-MCMC [28] closes over two-thirds of the mean PSNR gap to RobustSplat across the six scenes (Fig. 6). Together, these findings suggest a further question for 3DGS: how can training make better use of the informa-tion that pretrained vision models have already recovered? This calls for better 3DGS training methods that can cor-rect remaining input errors without disturbing accurate in-puts, while also addressing problems in Gaussian fitting it-self. We believe improving this shared training process is a promising direction for future research. 
+
+## 2. Related Work 
+
+2.1. 3D Reconstruction for Degraded Inputs 
+
+Standard 3D Gaussian Splatting (3DGS) [27] reconstructs a scene from images, calibrated cameras, and an initial point cloud. When these inputs are incomplete, task-specific methods introduce additional constraints or modify scene optimization, including geometry regularization and fre-quency annealing [46, 72]. For sparse views, depth pri-ors are widely used [7, 12, 62], as in DNGaussian [35] and FSGS [83], while CoR-GS [78] regularizes agreement be-tween Gaussian fields and DropGaussian [50] uses stochas-tic dropout. Related work uses stereo and feature correspon-dences [19, 21, 51, 76]. These designs, together with struc-tured updates and density-aware regularization [48, 58], ad-dress geometric ambiguity that is poorly constrained by the observed views alone. When camera poses are unknown, pose and scene esti-mation become coupled. BARF [36] and NoPe-NeRF [2] optimize camera parameters together with radiance fields, while SPARF [61] uses multiview correspondences to re-fine camera estimates. For 3DGS, CF-3DGS [18], HT-3DGS [25], and 3R-GS [22] combine pose recovery with Gaussian fitting, while GloSplat [71] uses SfM tracks as geometric anchors. These methods differ in the constraints and initialization available to pose optimization. Unreliable images introduce a separate challenge. For transient distractors, methods use appearance and un-certainty cues [42, 54, 55, 77] or static–transient sep-aration [34, 37], while SpotLessSplats [56], WildGaus-sians [32], DeSplat [70], and RobustSplat [17] provide rep-resentative Gaussian formulations. Under adverse expo-sure, methods explore sensor-aware and illumination-based reconstruction [45, 64], as well as attenuation and appear-ance modeling in Aleth-NeRF [9], Luminance-GS [10], LITA-GS [81], LL-Gaussian [59], and related Gaussian methods [65, 74]. Together, these lines of work show how task-specific optimization compensates for unreliable geo-metric and photometric inputs. 
+
+2.2. Input Recovery and Reconstruction Evaluation 
+
+Recent vision models make it possible to recover use-ful scene information before 3DGS training begins. DUSt3R [69], MASt3R [33], VGGT [67], and VGGT-
+
+Ω [68] recover geometric information directly from images, alongside other feed-forward approaches [3, 26, 73]. VG-GSfM [66], MASt3R-SfM [14], and related methods [49] further combine learned predictions with geometric opti-mization. For unreliable images, SAM [5, 52] and DI-NOv2 [47] provide segmentation and visual features, while DarkIR [16], Retinexformer [4], and LCDPNet [63] help restore image quality. These advances have already influenced 3DGS recon-struction. InstantSplat [15] and ZeroGS [6] use learned geometric predictions to reconstruct scenes from sparse or unposed images, while other methods improve the ini-tial geometry through point-cloud augmentation and mul-tiview information [11, 23]. NexusGS [79] constructs stronger sparse-view geometry using epipolar depth pri-2Four Degraded-Input Tasks   
+
+> Sparse Views Unknown Poses Distractors Exposure
+
+Input Recovery (Pretrained Models)       
+
+> Initial Points PCameras ˆΠ
+> Valid Pixels ΩTargets ˆI
+
+Standard 3DGS Trainer V 
+
+> Gaussians Render
+> Limage
+> Update
+> Same loss, densification, and 30k-step schedule
+
+Reconstruction 
+
+> Novel-View Rendering
+> G⋆
+
+(a) Stage 1: End-to-End Comparison (b) Stage 2: Matched-Input Comparison (c) Stage 3: Controlled Component Probes   
+
+> Native Recovered
+> Task-Specific
+> S
+> Standard
+> V
+> Snative vs . V recovered
+> Native Recovered
+> SVSVgnative
+> grec
+
+∆g      
+
+> ∆g=grec −gnative
+> Depth Prior Pose Updates Robust Mask Appearance Shared 3DGS Trainer PSNR / Training Behavior One Component Varied at a Time
+
+Figure 2. Overview of our study design separating input recovery from 3DGS training. Depending on the task, pretrained vision models recover initial points P, camera poses ˆΠ, valid pixel masks Ω, or target images ˆI before standard 3DGS training. (a) Stage 1 
+
+compares task-specific methods on the original degraded inputs ( Snative ) against standard 3DGS on recovered inputs ( V recovered ). (b) Stage 2 compares the relative PSNR gain ( g) under native inputs and under matched recovered inputs. (c) Stage 3 tests individual components inside a shared trainer to explain why some hurt while others help. 
+
+ors, and studies of initialization [13, 80] further show that the starting geometry influences subsequent 3DGS training. Other work addresses distractors and difficult lighting con-ditions [20, 41, 82]. Meanwhile, NerfBaselines [31], Re-alX3D [40], and related benchmarks [8, 38, 39, 75] support broader and more consistent reconstruction evaluation. These studies show that improving the inputs can sub-stantially change the results of 3DGS reconstruction. Build-ing on these studies, we ask how input recovery changes the value of task-specific 3DGS training components. 
+
+## 3. Study Design 
+
+We now describe our study design. To understand whether extra training components are still needed in the era of foun-dation models, our core idea is to separate the benefits of improving the inputs from those of modifying 3DGS training . As illustrated in Fig. 2, we study four representa-tive degraded-input tasks: sparse views [83], unknown cam-era poses [18], temporary occlusions (distractors) [56], and poor exposure [10]. In Sec. 3.1, we first review the inputs required by standard 3DGS and describe how we use pre-trained vision models to recover the degraded inputs before 3DGS training. Then, in Sec. 3.2, we introduce our three-stage evaluation protocol (Fig. 2a–c), which progressively tests (1) whether standard 3DGS with recovered inputs can compete with specially-designed methods, (2) how much extra gain these methods still provide, when given the same recovered inputs, and (3) why certain components remain helpful while others become harmful. 
+
+3.1. Recovering Degraded Inputs with Models 
+
+Standard 3DGS [27] reconstructs a 3D scene G⋆ from a set of input images. Specifically, a standard 3DGS train-ing pipeline V takes four inputs (Fig. 2, top): (1) an initial point cloud P (typically from Structure-from-Motion [57]), (2) calibrated camera parameters ˆΠ, (3) training target im-ages ˆI, and (4) valid pixel masks Ω indicating which pixels are used for loss computation (all pixels by default): 
+
+G⋆ = V (P, ˆΠ, ˆI, Ω) . (1) In degraded-input tasks, standard 3DGS struggles because one or more of these four inputs are missing or unreliable. We use the same rendering loss, densification strategy, and 30k-step training schedule across tasks. We recover each task’s inputs from the training observations before Gaussian optimization begins. • Sparse Views: When only a few training images are available (with known camera poses), traditional SfM fails or produces an overly sparse point cloud. We use the geometric foundation model VGGT-Ω [68] to predict dense depth maps and confidence scores from the training views, and unproject high-confidence pixels using known camera poses to obtain a dense initial point cloud P.• Unknown Camera Poses: When camera extrinsics are unknown (with known intrinsics), both camera poses and the initial point cloud are missing. We use VGGT-Ω [68] to predict initial camera poses and dense depth maps from the unposed images, refine the predicted extrinsics via fast bundle adjustment (BA, [60]) with fixed intrinsics, 3and supply the refined cameras ˆΠ and unprojected dense point cloud P to standard 3DGS. • Temporary Occlusions (Distractors): When moving people or temporary objects occlude parts of the scene in training images, they corrupt both the initial SfM points and the image supervision. We use SAM 3.1 [5] to seg-ment candidate regions and identify temporary objects us-ing DINOv2 [47] features and multiview geometric con-sistency. We exclude the identified distractors from the supervision mask Ω. For the end-to-end comparison, we construct P by back-projecting VGGT-Ω depth at re-tained pixels and filtering the resulting points using mul-tiview evidence. The matched-input comparison uses a common training-only SfM cloud to isolate the effect of the masks. • Poor Exposure: When training images are severely under- or over-exposed, the supervision targets ˆI become unreliable. We restore the degraded training images us-ing DarkIR [16] for low-light scenes and LCDPNet [63] for over-exposed scenes, and scale each restored image to a common mean luminance before clipping to produce the target images ˆI. For the end-to-end comparison, the initial points are obtained from VGGT-Ω depth on the re-stored images. All input recovery steps use only task-permitted training ob-servations, and finish completely before 3DGS training be-gins. Section A gives the recovery parameters, including the scale-relative near plane used for nine pose-free scenes. 
+
+3.2. Three-Stage Evaluation Protocol 
+
+With our input recovery pipeline in place, both standard 3DGS ( V ) and specially-designed methods ( S) can be trained on either the original degraded inputs ( native ) or the foundation-model-improved inputs ( recovered ). Using this setup, we evaluate reconstructions on held-out test views across three progressive stages (Fig. 2a-c): 
+
+Stage 1: End-to-End Comparison (Fig. 2a). We first test whether simply recovering the inputs before training makes standard 3DGS competitive with specially-designed methods. In this stage, we run standard 3DGS on the recov-ered inputs ( V recovered ) and compare its held-out rendering quality against specially-designed methods running on the original degraded inputs ( Snative ). 
+
+Stage 2: Matched-Input Comparison (Fig. 2b). Since the methods in Stage 1 use different inputs, that comparison cannot tell us how much their extra training components still help. We therefore compare S and V under the same inputs and measure the PSNR gain for each condition c ∈{native , recovered }:
+
+gc = PSNR  Sc − PSNR  V c,
+
+∆g = grecovered − gnative . (2) Here, gc > 0 means S outperforms standard 3DGS under input condition c, while gc < 0 means it performs worse. A negative ∆g means that the advantage of S shrinks after in-put recovery, even if its absolute PSNR improves. For each task, both methods receive the same designated recovered input: dense points P for sparse views, refined cameras ˆΠ
+
+and points P for unknown poses, static masks Ω for tempo-rary occlusions, or restored images ˆI for poor exposure. 
+
+Stage 3: Controlled Component Probes (Fig. 2c). Fur-ther, as we will show in Sec. 4, when given recovered in-puts, some specially-designed methods outperform standard 3DGS ( grecovered > 0), but others actually perform worse (grecovered < 0). However, because existing method code-bases often bundle multiple components and hyperparame-ter changes together, pipeline-level comparisons alone can-not isolate why a specific design helps or hurts. Therefore, in our third stage (Sec. 5), we implement representative training components, such as depth priors, camera pose op-timization, robust occlusion masking, and learnable expo-sure adjustment, individually inside the same shared 3DGS trainer V . By varying one component and one input-quality factor at a time, we examine why some components damage already accurate inputs while others continue to help. Sections B, D and E give the evaluation protocol, matched-input comparisons, and component-probe settings, respectively. 
+
+## 4. Experiments 
+
+4.1. Experimental Setup 
+
+Datasets and baselines. We evaluate 148 test cases (configurations) across our four degraded-input tasks on 10 datasets (Tab. 1). Specifically, we use LLFF [43], DTU [24], Mip-NeRF 360 [1], and Blender [44] for sparse views; Tanks and Temples [30], CO3D [53], Mip-NeRF 360, and DTU for unknown camera poses (pose-free); Ro-bustNeRF [55], On-the-go [54], and RealX3D [40] for tem-porary occlusions (transient distractors); and LOM [9] and RealX3D for poor exposure. 
+
+Evaluation details. We evaluate all methods on held-out test views using PSNR, SSIM, and LPIPS. To prevent test-view leakage, initial SfM points are built from training views only, and pose-free test cameras are aligned via a similarity transform fitted solely on training cameras. We compare our unmodified 30k-step 3DGS pipeline against official implementations of specially-designed methods. If a baseline fails completely on a test case, we assign it the worst score among compared methods on that case. Section B details the splits, metrics, adapters, and han-dling of failed runs. 4(a) Sparse Views (91)                                                                                                                                                                                                                                                                                                                                                             
+
+> LLFF (24) DTU (45) Mip360 (14) Blender (8) Method PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓
+> 3DGS [27] 18.00 0.579 0.305 19.21 43 0.821 0.149 19.51 0.574 0.345 22.84 60.866 0.106 DNGaussian [35] 20.95 0.671 0.272 13.61 30.684 0.280 14.59 30.364 0.669 24.10 0.884 0.090
+> FSGS [83] 21.58 0.702 0.210 21.96 43 0.865 0.133 20.90 0.633 0.353 18.88 10.837 0.147 CoR-GS [78] 21.11 0.680 0.218 22.11 43 0.881 0.102 20.91 0.635 0.354 23.00 60.869 0.111 DropGS [50] 21.57 0.704 0.202 22.35 43 0.881 0.113 20.94 0.638 0.357 22.80 50.867 0.112 Ours 19.77 0.678 0.226 23.61 0.899 0.077 19.97 0.605 0.309 22.98 0.875 0.101
+> (b) Pose-Free (21)
+> T&T (8) CO3D (5) Mip360 (4) DTU (4) Method PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓
+> COLMAP [57] 28.62 0.895 0.101 32.30 0.932 0.134 28.32 0.866 0.172 31.74 0.943 0.067 CF-3DGS [18] 16.42 0.442 0.332 14.04 0.460 0.553 14.48 00.271 0.469 16.83 0.628 0.315 HT-3DGS [25] 16.49 0.441 0.327 14.55 0.465 0.530 14.48 20.271 0.469 16.87 0.577 0.338 MASt3R+GS [33] 20.12 0.604 0.214 24.52 0.734 0.215 18.35 0.480 0.355 25.12 0.848 0.117 3R-GS [22] 22.12 0.663 0.160 25.92 0.764 0.192 20.68 0.605 0.331 25.89 0.862 0.111 Ours 27.89 0.890 0.090 30.25 0.900 0.140 27.98 0.859 0.166 32.14 0.945 0.058 (c) Transient (19)
+> RobustNeRF (5) On-the-Go (6) RealX3D (8) All (19) Method PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓
+> 3DGS [27] 27.17 0.885 0.161 18.35 0.661 0.316 20.55 0.780 0.244 21.60 0.770 0.245 SpotLess [56] 29.70 0.908 0.148 22.02 0.742 0.267 25.25 0.825 0.240 25.40 0.821 0.224 WildGS [32] 28.20 0.903 0.156 22.43 0.771 0.221 23.72 0.824 0.225 24.49 0.828 0.205 DeSplat [70] 31.03 0.921 0.106 22.32 0.783 0.186 25.81 0.846 0.173 26.08 0.846 0.159 RobustSplat [17] 31.25 0.926 0.117 23.01 0.801 0.179 25.90 0.843 0.191 26.39 0.852 0.168 Ours 30.14 0.917 0.097 22.70 0.787 0.171 25.30 0.836 0.153 25.75 0.842 0.144 (d) Exposure (17)
+> LOM Low (5) RealX3D Low (9) Low Light (14) Over-Exp. (3) Method PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓PSNR ↑SSIM ↑LPIPS ↓
+> 3DGS [27] 6.88 0.155 0.541 6.70 0.061 0.676 6.77 0.095 0.628 10.36 0.733 0.242 Luminance-GS [10] 19.14 0.826 0.284 12.98 0.454 0.498 15.18 0.587 0.421 20.85 0.843 0.158 LITA-GS [81] 17.85 0.767 0.366 –––––––––LL-GS [59] 18.30 0.798 0.297 13.88 0.424 0.519 15.46 0.558 0.440 –––Aleth-NeRF [9] –––––––––19.46 0.788 0.311 Ours 23.78 0.871 0.225 17.33 0.671 0.369 19.63 0.743 0.318 23.97 0.888 0.121
+
+Table 1. Stage 1 (End-to-End): Standard 3DGS with recovered inputs (Ours) is highly competitive with methods specially designed for each degraded-input task. It leads all three reported metrics on average for sparse-view DTU and for poor exposure, and approaches the COLMAP-pose reference on pose-free scenes. Parentheses show the number of test cases. Subscripts show valid-run counts as defined in Sec. B. Best , Second , and Third mark the top three results per column (excluding the gray COLMAP-pose reference). Section C gives the per-scene results. 
+
+> Sparse Views
+
+Specially-Designed Ours (Rec. + 3DGS) GT 
+
+> Pose-Free
+
+Specially-Designed Ours (Rec. + 3DGS) GT 
+
+> Distractors
+
+Specially-Designed Ours (Rec. + 3DGS) GT 
+
+> Exposure
+
+Specially-Designed Ours (Rec. + 3DGS) GT 
+
+Figure 3. With inputs recovered by foundation models, unmodified standard 3DGS (Ours) produces sharper geometry and cleaner appearance than specially-designed methods. Each group compares a representative method trained on the original degraded inputs (CoR-GS, 3R-GS, RobustSplat, and LL-GS) against standard 3DGS trained on recovered inputs. Figure A7 shows the input or reference image and the standard 3DGS rendering for each example. 
+
+4.2. Reconstruction with Recovered Inputs 
+
+We begin with Stage 1 (Fig. 2a), comparing standard 3DGS on recovered inputs against specially-designed methods running on the original degraded inputs. As shown in Tab. 1 and Fig. 3, this simple approach completes all 148 test cases without failure and achieves results highly competitive with methods designed for each task. Even when compared against the best-performing specially-designed method on each individual test case, standard 3DGS with recovered in-puts still achieves higher PSNR on 43% (63/146) of com-parable cases and lower LPIPS on 69% (101/146). The two excluded cases had no valid specialized baseline (Sec. C). Looking closer across tasks (Tab. 1), we find that when foundation models can cleanly resolve the input defects be-fore training, standard 3DGS alone outperforms specially-designed methods. For unknown camera poses, refining VGGT-Ω predictions with fixed-intrinsics BA reduces the mean camera rotation error from 0.567 ◦ to 0.068 ◦. With these accurate cameras, standard 3DGS reaches 29.28 dB across all pose-free scenes, beating the strongest pose-free baseline 3R-GS by +5 .81 dB and coming within 0.75 dB of the COLMAP-pose reference. For poor exposure, standard 3DGS with restored inputs yields the best average PSNR, SSIM, and LPIPS on both low-light and over-exposed scenes. Even scalar brightness alignment alone improves on LL-Gaussian by 1.43 dB across the 14 low-light scenes (Sec. C). Meanwhile, sparse views and temporary occlusions re-main more challenging, as unobserved regions and oc-cluded backgrounds still leave 3D ambiguities during Gaus-sian fitting. Even so, input recovery closes most of the gap (Tab. 1). In sparse views, dense initialization prevents sparse-point failures and achieves the best results on DTU, though it trails FSGS on forward-facing LLFF. For tempo-rary occlusions, using recovered static masks and a filtered VGGT-Ω point cloud boosts standard 3DGS by +4 .15 dB and yields the best overall LPIPS (0.144), trailing the top baseline RobustSplat by only 0.64 dB in PSNR. 
+
+4.3. Gains from Extra Components 
+
+Since standard 3DGS with recovered inputs has already matched or beaten many specially-designed methods, we next move to Stage 2 (Fig. 2b): How much do the extra training components help when both methods receive the same recovered information for a given task? As shown in Tab. 2, comparing each method against standard 3DGS with the designated inputs shared (Eq. (2)) reveals that the PSNR advantage of specially-designed methods shrinks ( ∆g < 0)in 338 out of 394 matched comparisons (86%). More strik-ingly, the four tasks split into two clear regimes: First, for unknown camera poses and poor exposure, the 
+
+5.05 .1 .2 .5       
+
+> 22 24 26 28 30
+> Initial rotation error ( ◦)Test PSNR (dB)
+> (a) Pose Opt. Hurts Accurate Cameras
+> Fixed Cameras Pose Refinement
+> 00.20.40.610 20
+> Mean training-image intensity Test PSNR (dB)
+> (b) Learnable Target Hurts Restored Images
+> Fixed Target Learnable Target
+> .05 .1 .2 .5
+> −20246
+> Initial rotation error ( ◦)Pose gain (dB)
+> (c) Crossover Shifts with Pose LR
+> 3×10 −510 −43×10 −4
+
+Figure 4. Extra components that modify cameras or target images switch from helpful to harmful as input errors decrease. Because unconverged Gaussians produce large rendering errors early in training, joint optimization can mistakenly alter already accurate inputs: (a) pose refinement improves coarse cameras but pushes accurate BA cameras away from their true poses; (b) learnable exposure targets help dark images but degrade restored ones; and (c) larger pose learning rates shift the zero-gain crossover to larger initial rotation errors. 
+
+average extra gain turns negative (grecovered < 0), mean-ing that specially-designed methods perform even worse than standard 3DGS on the same improved inputs. No-tably, better inputs do improve the absolute performance of these baselines—for example, giving recovered cam-eras and points to 3R-GS raises its PSNR from 23.47 to 28.39 dB. However, standard 3DGS improves even more on the same inputs (reaching 29.28 dB), flipping 3R-GS’s rel-ative gain from +1 .69 to −0.89 dB. Likewise, on restored images, the average relative gain of exposure-specific meth-ods drops from +9 .11 to −1.38 dB across 36 comparisons. Second, for sparse views and temporary occlusions, specially-designed methods retain a positive average gain (grecovered > 0), but this advantage shrinks substantially (Tab. 2). In sparse views, dense VGGT-Ω points resolve 19 baseline initialization failures. On the 261 matched pairs, sharing the dense points cuts the mean PSNR ad-vantage from +2 .57 to +0 .78 dB (Sec. D). For temporary occlusions, providing the same recovered static masks to both sides (while keeping the original SfM points fixed) re-duces the mean advantage of robust methods from +3 .99 to 
+
++0 .61 dB. These results raise two key questions: Why do some extra components hurt reconstruction once the inputs are accurate, and where do the remaining positive gains come from? We investigate both in Sec. 5. 
+
+## 5. Analysis of Extra Components 
+
+To understand the split observed in Tab. 2, we move to Stage 3 (Fig. 2c) and test individual training components in-side our shared 3DGS trainer. The probes show how 3DGS training errors can limit reconstruction once the inputs improve . We examine when extra updates disturb accu-rate inputs (Sec. 5.1) and which fitting artifacts account for some of the remaining gains (Sec. 5.2). The probe settings and supporting results appear in Sec. E. 
+
+5.1. Why Do Some Components Become Harmful? 
+
+We first vary the input quality while keeping the training component and scenes fixed, which cleanly reproduces the                             
+
+> Task-Specific PSNR Gain (dB) Setting Shared Input Pairs Native Recovered Shrinks Sparse Views Points 261 +2.57 +0.78 214 Pose-Free Cams., Points 21 +1.69 −0.89 18 Transient Masks 76 +3.99 +0.61 70 Exposure Images 36 +9.11 −1.38 36 Total Matched Pairs 394 –338
+
+Table 2. Stage 2 (Matched Inputs): When both methods share the recovered input listed for each task, the PSNR gain over standard 3DGS shrinks in 338 of 394 comparisons (86%). No-tably, average relative gains even turn negative ( grecovered < 0)for pose-free reconstruction and poor exposure, meaning standard 3DGS performs better on the same improved inputs. Here, positive values indicate an advantage over standard 3DGS under the same inputs (Eq. (2)), and Shrinks counts comparisons where ∆g < 0.Figure A2 shows all 394 pairs. 
+
+reversal from Tab. 2. As shown in Fig. 4a, joint cam-era pose optimization improves test PSNR by +5 .87 dB when initial cameras have coarse errors ( 0.497 ◦), but re-duces PSNR by 0.74 dB when the BA cameras are already accurate ( 0.052 ◦). Similarly, adding a Luminance-GS-style learnable image target [10] boosts PSNR by +13 .84 dB on severely dark images (intensity scale k = 0 .1), yet loses 
+
+7.53 dB once exposure is recovered ( k = 1 .0, Fig. 4b). In the official pipelines, 3R-GS [22] increases BA rotation er-ror in 14 of 21 scenes. In converged Luminance-GS runs on restored LOM chair and sofa , enabling the learnable target reduces PSNR by 2.2–3.6 dB (Secs. E.1 and E.2). Why does an optimization that helps poor inputs hurt ac-curate ones? Early in 3DGS training, unconverged Gaus-sians produce blurry renderings with large photometric residuals even with accurate cameras or restored images. Jointly optimizing camera poses or target images lets the optimizer reduce those residuals by altering the supplied in-puts. 
+
+Pose updates overshoot before the scene adapts. In camera optimization, one might suspect that early pose gra-dients from unconverged Gaussians point in wrong direc-60.1 0.5 1.0               
+
+> 20 25 30
+> Input Intensity Scale k
+> cc-PSNR (dB)
+> (a) Reconstruction Quality
+> Fixed Target Full Learnable Target (Photo + Prior) Learnable (Photo Only) Stop Photo. Grad. (Prior Only)
+> 0.1 0.5 1.0
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> Input intensity scale k
+> Target std / input std
+> (b) Target Contrast
+> 1k 2k 5k 10k
+> 10 −1
+> 10 0
+> Training step Target std / input std
+> (c) Contrast During Training
+> (d) Full Learnable Target (Contrast Collapses)
+> Input Target Rendering
+> (e) Stop Photo. Gradients (Contrast Preserved)
+> Input Target Rendering
+
+Figure 5. Allowing photometric gradients to update learnable target images collapses image contrast toward blurry early render-ings. On restored LOM images scaled by brightness k: (a) the full learnable target lowers mean color-calibrated PSNR (cc-PSNR) at 
+
+k = 0 .5 and k = 1 .0. (b) Target contrast varies with exposure. (c–d) On restored bike images, contrast declines during training and the target loses visible detail. (e) Simply stopping photometric gradients to the target (updating it only via the brightness prior) prevents contrast collapse and restores reconstruction quality across brightness levels. 
+
+tions. Surprisingly, during the first 100 steps on accurate BA cameras, the negative pose gradient on the sampled view still correlates positively with the true correction di-rection (mean cosine +0 .28 ), and about six in ten sampled-camera updates reduce its error. Instead, the problem lies in the step size of the executed gradient-descent updates. For a local rotation error e and an update step u making an an-gle ϕ with the ideal correction −e, the squared pose error changes by: 
+
+∥e + u∥2 − ∥ e∥2 ≈ ∥ u∥2 − 2∥e∥∥ u∥ cos ϕ.  (3) Thus, even a correctly directed update ( cos ϕ > 0) increases camera error whenever its step size ∥u∥ exceeds 2∥e∥ cos ϕ.When initial cameras are accurate, ∥e∥ is small. Accumu-lated Adam [29] momentum also moves unsampled cam-eras. During the first 100 steps, 81% of these moves oppose the correction direction. By step 500, mean BA rotation er-ror rises from 0.052 ◦ to 0.081 ◦ (Sec. E.1). Consequently, raising the pose learning rate shifts the zero-gain crossover toward larger initial errors (Fig. 4c). Waiting for the Gaussians to converge before updating cam-eras is not a simple fix either: after roughly 3k steps, the Gaussians have already adapted to the initial cameras, so pose gradients lose alignment with the true correction di-rection (cosine near zero) and the gain on coarse VGGT-Ω
+
+cameras drops from +2 .38 to +0 .66 dB. 
+
+Learnable targets collapse toward early renderings. 
+
+Modifying supervision images during training offers an even more direct failure path. In methods like Luminance-GS [10], a learnable tone curve Φθ (I) adjusts the training image under a brightness prior while the photometric loss 
+
+Lphoto (R(G), Φθ (I)) updates both the Gaussians G and θ.Early in training, the easiest way for θ to reduce Lphoto 
+
+against a blurry rendering R(G) is to flatten the contrast of the target image itself. Testing this across three LOM scenes (Fig. 5), we find that on restored images ( k = 1 .0), enabling the full learn-able target lowers mean color-calibrated PSNR (cc-PSNR) by about 4.6 dB (Fig. 5a and Tab. A11). On bike , the target image’s contrast collapses to 14% of the input by step 10k, washing out image details to match the blurry early render-ing (Fig. 5b–d). Simply stopping the photometric gradient to θ—so the tone curve is updated only by the brightness prior—preserves 92% of the target contrast and restores cc-PSNR across brightness levels (Fig. 5a, e). 
+
+5.2. Why Do Other Components Remain Helpful? 
+
+We now turn to our second question: for sparse views and temporary occlusions, why do specially-designed meth-ods still outperform standard 3DGS after input recovery? The following probes link some of the remaining gains to two weaknesses of standard 3DGS: overfitting under sparse views and fitting artifacts under temporary occlusions. 
+
+From recovering missing geometry to preventing over-fitting. In sparse views, monocular depth priors ( e.g ., 7(a) Depth Prior Helps Less with Dense Points       
+
+> LLFF DTU
+> 012
+> Sparse Points (MVS) Dense Points (Recovered)
+> 0.70 2.16 0.30 0.63
+> Depth-Prior Gain (dB)
+> (b) Better 3DGS Trainer Closes the Gap
+> Standard 3DGS 3DGS-MCMC RobustSplat
+> 24 .525 25 .526 26 .5
+> 24.74 25.86 26.38
+> Mean PSNR (dB)
+> (c) Standard 3DGS Suffers from Floaters (on the scene Yoda )
+> GT Standard 3DGS RobustSplat
+
+Figure 6. The remaining gains of specially-designed methods after input recovery largely come from mitigating general 3DGS training weaknesses. (a) Once dense initial points are recovered, the tested depth-correlation loss provides less gain in sparse views. (b) With the same recovered masks, 3DGS-MCMC closes over two-thirds of the mean PSNR gap to RobustSplat across six scenes. (c) One example of such fitting problems is shown here, where near-camera floaters plague standard 3DGS. 
+
+FSGS [83]) are designed to fill in missing geometry when starting from sparse SfM points. Our controlled probe uses an FSGS-style depth-correlation loss with VGGT-Ω
+
+training-view depth (Sec. E.3). Once initialized with dense VGGT-Ω points, the initial geometry already covers all training pixels and correlates strongly with the depth prior (r ≥ 0.82 in 7 of 8 scenes), cutting the depth-loss PSNR gain by more than half on both LLFF and DTU (Fig. 6a). Instead, the main challenge shifts to preventing dense Gaus-sians from overfitting to the few training views: random Gaussian dropout [50], which hurts under sparse points (−1.41 dB on LLFF), becomes beneficial ( +0 .51 dB) once dense initialization is provided. 
+
+From finding missed occlusions to fixing generic 3DGS artifacts. Temporary occlusions reveal this shift even more clearly. Across six diagnostic scenes where both methods receive the exact same recovered masks and initial SfM points, RobustSplat [17] still leads standard 3DGS by 
+
++1 .64 dB. One natural hypothesis is that RobustSplat’s on-line masking catches moving objects missed by our recov-ered masks. A 102-run control study tests several ways of expanding the masks. Excluding all high-residual regions flagged by the missed-distractor proxy narrows the mean gap by 0.31 dB (Tab. A13). If missed occlusions are not the main cause, where does the remaining gap come from? The worst 10% of test views account for approximately 91% of the MSE gap on 
+
+yoda and 83% on Cupcake . Per-view inspection reveals near-camera floating Gaussians that obscure the scene on 
+
+yoda (Fig. 6c) and cross-view color inconsistencies on 
+
+MilkCookie (Fig. A5). To verify this, we keep the re-covered masks and initial points completely fixed, and sim-ply replace standard 3DGS training strategy with the task-agnostic 3DGS-MCMC one [28]. Without any occlusion-specific modules, this general training improvement closes over 2/3 of the PSNR gap to RobustSplat (Fig. 6b and Tab. A14) and achieves a lower mean LPIPS ( 0.118 vs. 
+
+0.138 ). Likewise, adding a generic per-view affine color adjustment on MilkCookie boosts standard 3DGS by 
+
++2 .74 dB, outperforming RobustSplat without altering the occlusion masks at all. Together, these findings suggest that once foundation models recover degraded inputs, future progress depends less on adding task-specific input fixes during training, and more on improving the optimization dynamics of standard 3DGS itself—such as preserving accurate inputs early in training and suppressing floaters, overfitting, and cross-view color drift. 
+
+## 6. Conclusion 
+
+In this paper, we revisited 3DGS reconstruction for de-graded inputs in the era of vision foundation models. Across 148 test cases spanning four degraded-input tasks, we found that recovering the inputs with pretrained vi-sion models makes standard 3DGS competitive with task-specific methods. When both sides receive the same recovered information, the PSNR gain of task-specific methods shrinks in 86% of matched comparisons. The average gain becomes negative for unknown camera poses and poor exposure. Controlled experiments illustrate how this reversal can arise. Early ren-dering errors from unconverged Gaussians can drive joint optimization to alter accurate camera poses or reduce con-trast in restored images. Where gains persist, some can be traced to general 3DGS fitting problems, including overfit-ting, floating Gaussians, and cross-view color differences. These findings point to two priorities for 3DGS training: preserving accurate inputs during early optimization and re-ducing artifacts in Gaussian fitting. 
+
+## LLM Usage Statement 
+
+We used OpenAI GPT models, Google Gemini, and An-thropic Claude to assist with manuscript drafting and lan-guage polishing, narrative organization, LaTeX and figure preparation, and technical and citation consistency checks. These tools also assisted with experimental scripting, de-bugging, result aggregation, and analysis, and provided reviewer-style feedback on clarity, technical consistency, and presentation. The authors designed the study, deter-mined the experimental protocol, verified the reported re-8sults and references, and take responsibility for the final manuscript. 
+
+## References 
+
+[1] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P. Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded anti-aliased neural radiance fields. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5470–5479, 2022. 4 [2] Wenjing Bian, Zirui Wang, Kejie Li, Jia-Wang Bian, and Victor Adrian Prisacariu. NoPe-NeRF: Optimising neu-ral radiance field with no pose prior. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 4160–4169, 2023. 2 [3] Yohann Cabon, Lucas Stoffl, Leonid Antsfeld, Gabriela Csurka, Boris Chidlovskii, J´ erˆ ome Revaud, and Vincent Leroy. MUSt3R: Multi-view network for stereo 3d recon-struction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 1050–1060, 2025. 2 [4] Yuanhao Cai, Hao Bian, Jing Lin, Haoqian Wang, Radu Tim-ofte, and Yulun Zhang. Retinexformer: One-stage retinex-based transformer for low-light image enhancement. In 
+
+Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 12504–12513, 2023. 2 [5] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-hik Debnath, Ronghang Hu, Didac Suris Coll-Vinent, Chai-tanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, An-drew Huang, Jie Lei, Tengyu Ma, Baishan Guo, Arpit Kalla, Markus Marks, Joseph Greer, Meng Wang, Peize Sun, Roman R¨ adle, Triantafyllos Afouras, Effrosyni Mavroudi, Katherine Xu, Tsung-Han Wu, Yu Zhou, Liliane Momeni, Rishi Hazra, Shuangrui Ding, Sagar Vaze, Francois Porcher, Feng Li, Siyuan Li, Aishwarya Kamath, Ho Kei Cheng, Piotr Dollar, Nikhila Ravi, Kate Saenko, Pengchuan Zhang, and Christoph Feichtenhofer. SAM 3: Segment anything with concepts. In International Conference on Learning Repre-sentations , 2026. 1, 2, 4, 13 [6] Yu Chen, Rolandos Alexandros Potamias, Evangelos Ververas, Jifei Song, Jiankang Deng, and Gim Hee Lee. Ze-rogs: Training 3d gaussian splatting from unposed images. 
+
+arXiv preprint arXiv:2411.15779 , 2024. 2 [7] Jaeyoung Chung, Jeongtaek Oh, and Kyoung Mu Lee. Depth-regularized optimization for 3d gaussian splatting in few-shot images. In Proceedings of the IEEE/CVF Con-ference on Computer Vision and Pattern Recognition Work-shops (CVPRW) , pages 811–820, 2024. 2 [8] Wenyan Cong, Yiqing Liang, Yancheng Zhang, Ziyi Yang, Yan Wang, Boris Ivanovic, Marco Pavone, Chen Chen, Zhangyang Wang, and Zhiwen Fan. E3D-Bench: A bench-mark for end-to-end 3d geometric foundation models. arXiv preprint arXiv:2506.01933 , 2025. 3 [9] Ziteng Cui, Lin Gu, Xiao Sun, Xianzheng Ma, Yu Qiao, and Tatsuya Harada. Aleth-NeRF: Illumination adaptive NeRF with concealing field assumption. In Proceedings of the AAAI Conference on Artificial Intelligence (AAAI) , pages 1435–1444, 2024. 2, 4, 5, 14 [10] Ziteng Cui, Xuangeng Chu, and Tatsuya Harada. Luminance-GS: Adapting 3D Gaussian splatting to challenging lighting conditions with view-adaptive curve adjustment. In 2025 IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 26472–26482. IEEE, 2025. 1, 2, 3, 5, 6, 7, 14 [11] Dongrui Dai and Yuxiang Xing. EAP-GS: Efficient aug-mentation of pointcloud for 3d gaussian splatting in few-shot scene reconstruction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 16498–16507, 2025. 2 [12] Kangle Deng, Andrew Liu, Jun-Yan Zhu, and Deva Ra-manan. Depth-supervised NeRF: Fewer views and faster training for free. In Proceedings of the IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) ,pages 12882–12891, 2022. 2 [13] Ivan Desiatov and Torsten Sattler. The role of initialization in 3d gaussian splatting, 2026. 3 [14] Bardienus Duisterhof, Lojze ˇZust, Philippe Weinzaepfel, Vincent Leroy, Yohann Cabon, and J´ erˆ ome Revaud. MASt3R-SfM: A fully-integrated solution for unconstrained structure-from-motion. In International Conference on 3D Vision (3DV) , 2025. 2 [15] Zhiwen Fan, Kairun Wen, Wenyan Cong, Kevin Wang, Jian Zhang, Xinghao Ding, Danfei Xu, Boris Ivanovic, Marco Pavone, Georgios Pavlakos, Zhangyang Wang, and Yue Wang. InstantSplat: Sparse-view SfM-free gaussian splat-ting in seconds, 2024. 2 [16] Daniel Feijoo, Juan C. Benito, Alvaro Garcia, and Marcos V. Conde. DarkIR: Robust low-light image restoration. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 10879–10889, 2025. 1, 2, 4, 14 [17] Chuanyu Fu, Yuqi Zhang, Kunbin Yao, Guanying Chen, Yuan Xiong, Chuan Huang, Shuguang Cui, and Xiaochun Cao. RobustSplat: Decoupling densification and dynamics for transient-free 3DGS. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 27126–27136, 2025. 2, 5, 8, 14 [18] Yang Fu, Sifei Liu, Amey Kulkarni, Jan Kautz, Alexei A. Efros, and Xiaolong Wang. COLMAP-free 3D gaussian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 20796–20805, 2024. 1, 2, 3, 5, 14 [19] Meiying Gu, Jiawei Zhang, Jiahe Li, Xiaohan Yu, Haonan Luo, Jin Zheng, and Xiao Bai. Sparsesurf: Sparse-view 3d gaussian splatting for surface reconstruction. In Proceed-ings of the AAAI Conference on Artificial Intelligence , pages 4311–4319, 2026. 2 [20] Yi Gu, Zhaorui Wang, Jiahang Cao, Jiaxu Wang, Mingle Zhao, Dongjun Ye, and Renjing Xu. Sparse view distractor-free gaussian splatting. arXiv preprint arXiv:2603.01603 ,2026. 3 [21] Liang Han, Junsheng Zhou, Yu-Shen Liu, and Zhizhong Han. Binocular-guided 3d gaussian splatting with view con-sistency for sparse view synthesis. In Advances in Neural Information Processing Systems (NeurIPS) , 2024. 2 
+
+9[22] Zhisheng Huang, Peng Wang, Jingdong Zhang, Yuan Liu, Xin Li, and Wenping Wang. 3R-GS: Best practice in op-timizing camera poses along with 3DGS. arXiv preprint arXiv:2504.04294 , 2025. 2, 5, 6, 14 [23] Youngkyoon Jang and Eduardo P´ erez-Pellitero. CoMapGS: Covisibility map-based gaussian splatting for sparse novel view synthesis. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2[24] Rasmus Jensen, Anders Dahl, George Vogiatzis, Engin Tola, and Henrik Aanæs. Large scale multi-view stereopsis eval-uation. In Proceedings of the IEEE Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 406– 413, 2014. 4 [25] Bo Ji and Angela Yao. SfM-free 3D Gaussian splatting via hierarchical training. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2, 5, 14 [26] Nikhil Keetha, Norman M¨ uller, Johannes Sch¨ onberger, Lorenzo Porzi, Yuchen Zhang, Tobias Fischer, Arno Knapitsch, Duncan Zauss, Ethan Weber, Nelson Antunes, et al. Mapanything: Universal feed-forward metric 3d re-construction. In 2026 International Conference on 3D Vision (3DV) , pages 499–509. IEEE, 2026. 2 [27] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D gaussian splatting for real-time radiance field rendering. ACM Transactions on Graphics , 42 (4), 2023. 1, 2, 3, 5 [28] Shakiba Kheradmand, Daniel Rebain, Gopal Sharma, Wei-wei Sun, Yang-Che Tseng, Hossam Isack, Abhishek Kar, Andrea Tagliasacchi, and Kwang Moo Yi. 3D gaussian splat-ting as Markov chain Monte Carlo. Advances in Neural In-formation Processing Systems , 37:80965–80986, 2024. 2, 8, 23 [29] Diederik P Kingma and Jimmy Ba. Adam: A method for stochastic optimization. arXiv preprint arXiv:1412.6980 ,2014. 7 [30] Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen Koltun. Tanks and temples: Benchmarking large-scale scene reconstruction. ACM Transactions on Graphics , 36(4), 2017. 4[31] Jonas Kulhanek and Torsten Sattler. NerfBaselines: Con-sistent and reproducible evaluation of novel view synthesis methods. In Advances in Neural Information Processing Sys-tems (Datasets and Benchmarks Track) , 2025. 3 [32] Jonas Kulhanek, Songyou Peng, Zuzana Kukelova, Marc Pollefeys, and Torsten Sattler. WildGaussians: 3D gaussian splatting in the wild. In Advances in Neural Information Pro-cessing Systems , pages 21271–21288, 2024. 2, 5, 14 [33] Vincent Leroy, Yohann Cabon, and J´ erˆ ome Revaud. Ground-ing image matching in 3D with MASt3R. In European Con-ference on Computer Vision (ECCV) , pages 71–91, 2024. 2, 5, 14 [34] Chengqi Li, Zhihao Shi, Yangdi Lu, Wenbo He, and Xiangyu Xu. Robust neural rendering in the wild with asymmetric dual 3d gaussian splatting. In Advances in Neural Informa-tion Processing Systems (NeurIPS) , 2025. 2 [35] Jiahe Li, Jiawei Zhang, Xiao Bai, Jin Zheng, Xin Ning, Jun Zhou, and Lin Gu. DNGaussian: Optimizing sparse-view 3D gaussian radiance fields with global-local depth normaliza-tion. In Proceedings of the IEEE/CVF Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 20775– 20785, 2024. 1, 2, 5, 14 [36] Chen-Hsuan Lin, Wei-Chiu Ma, Antonio Torralba, and Si-mon Lucey. BARF: Bundle-adjusting neural radiance fields. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 5741–5751, 2021. 2 [37] Jingyu Lin, Jiaqi Gu, Lubin Fan, Bojian Wu, Yujing Lou, Renjie Chen, Ligang Liu, and Jieping Ye. HybridGS: De-coupling transients and statics with 2d and 3d gaussian splat-ting. In Proceedings of the IEEE/CVF Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 788– 797, 2025. 2 [38] Xin Lin, Shi Luo, Xiaojun Shan, Xiaoyu Zhou, Chao Ren, Lu Qi, Ming-Hsuan Yang, and Nuno Vasconcelos. HQGS: High-quality novel view synthesis with Gaussian splatting in degraded scenes. In International Conference on Learning Representations , pages 30169–30185, 2025. 3 [39] Shuhong Liu, Chenyu Bao, Ziteng Cui, Xuangeng Chu, Bin Ren, Lin Gu, Xiang Chen, Mingrui Li, Long Ma, Mar-cos V. Conde, Radu Timofte, Yun Liu, Ryo Umagami, Tomo-hiro Hashimoto, Zijian Hu, Yuan Gan, Tianhan Xu, Yusuke Kurose, Tatsuya Harada, et al. NTIRE 2026 3d restora-tion and reconstruction in real-world adverse conditions: Re-alX3D challenge results. arXiv preprint arXiv:2604.04135 ,2026. 3 [40] Shuhong Liu, Chenyu Bao, Ziteng Cui, Yun Liu, Xuan-geng Chu, Lin Gu, Marcos V. Conde, Ryo Umagami, Tomo-hiro Hashimoto, Zijian Hu, Tianhan Xu, Yuan Gan, Yusuke Kurose, and Tatsuya Harada. RealX3D: A physically-degraded 3D benchmark for multi-view visual restoration and reconstruction. International Journal of Computer Vi-sion , 134(8):382, 2026. 3, 4 [41] Yuhao Liu, Dingju Wang, and Ziyang Zheng. ELoG-GS: Dual-branch gaussian splatting with luminance-guided en-hancement for extreme low-light 3d reconstruction. arXiv preprint arXiv:2604.12592 , 2026. 3 [42] Ricardo Martin-Brualla, Noha Radwan, Mehdi S. M. Sajjadi, Jonathan T. Barron, Alexey Dosovitskiy, and Daniel Duck-worth. NeRF in the wild: Neural radiance fields for uncon-strained photo collections. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 7210–7219, 2021. 2 [43] Ben Mildenhall, Pratul P. Srinivasan, Rodrigo Ortiz-Cayon, Nima Khademi Kalantari, Ravi Ramamoorthi, Ren Ng, and Abhishek Kar. Local light field fusion: Practical view syn-thesis with prescriptive sampling guidelines. ACM Transac-tions on Graphics , 38(4), 2019. 4 [44] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF: Representing scenes as neural radiance fields for view synthesis. In European Conference on Computer Vision (ECCV) , pages 405–421, 2020. 4 [45] Ben Mildenhall, Peter Hedman, Ricardo Martin-Brualla, Pratul P Srinivasan, and Jonathan T Barron. Nerf in the dark: 
+
+10 High dynamic range view synthesis from noisy raw images. In 2022 IEEE/CVF conference on computer vision and pat-tern recognition (CVPR) , pages 16169–16178. IEEE, 2022. 2[46] Michael Niemeyer, Jonathan T. Barron, Ben Mildenhall, Mehdi S. M. Sajjadi, Andreas Geiger, and Noha Radwan. RegNeRF: Regularizing neural radiance fields for view syn-thesis from sparse inputs. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5480–5490, 2022. 2 [47] Maxime Oquab, Timoth´ ee Darcet, Th´ eo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, Mah-moud Assran, Nicolas Ballas, Wojciech Galuba, Russell Howes, Po-Yao Huang, Shang-Wen Li, Ishan Misra, Michael Rabbat, Vasu Sharma, Gabriel Synnaeve, Hu Xu, Herv´ eJ´ egou, Julien Mairal, Patrick Labatut, Armand Joulin, and Piotr Bojanowski. DINOv2: Learning robust visual fea-tures without supervision. arXiv preprint arXiv:2304.07193 ,2023. 2, 4, 13 [48] Avinash Paliwal, Wei Ye, Jinhui Xiong, Dmytro Kotovenko, Rakesh Ranjan, Vikas Chandra, and Nima Khademi Kalan-tari. CoherentGS: Sparse novel view synthesis with coherent 3d gaussians. In European Conference on Computer Vision (ECCV) , pages 19–37, 2024. 2 [49] Linfei Pan, Johannes L. Sch¨ onberger, and Marc Polle-feys. Global structure-from-motion meets feedforward re-construction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2026. 2[50] Hyunwoo Park, Gun Ryu, and Wonjun Kim. DropGaussian: Structural regularization for sparse-view Gaussian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2, 5, 8, 14 [51] Rui Peng, Wangze Xu, Luyang Tang, Liwei Liao, Jianbo Jiao, and Ronggang Wang. Structure consistent gaussian splatting with matching prior for few-shot novel view syn-thesis. In Advances in Neural Information Processing Sys-tems (NeurIPS) , 2024. 2 [52] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman R¨ adle, Chlo´ e Rolland, Laura Gustafson, Eric Mintun, Junt-ing Pan, Kalyan Vasudev Alwala, Nicolas Carion, Chao-Yuan Wu, Ross Girshick, Piotr Doll´ ar, and Christoph Feicht-enhofer. SAM 2: Segment anything in images and videos. In International Conference on Learning Representations (ICLR) , 2025. 2 [53] Jeremy Reizenstein, Roman Shapovalov, Philipp Henzler, Luca Sbordone, Patrick Labatut, and David Novotny. Com-mon objects in 3D: Large-scale learning and evaluation of real-life 3D category reconstruction. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 10901–10911, 2021. 4 [54] Weining Ren, Zihan Zhu, Boyang Sun, Jiaqi Chen, Marc Pollefeys, and Songyou Peng. NeRF on-the-go: Exploiting uncertainty for distractor-free NeRFs in the wild. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 8931–8940, 2024. 2, 4 [55] Sara Sabour, Suhani Vora, Daniel Duckworth, Ivan Krasin, David J. Fleet, and Andrea Tagliasacchi. RobustNeRF: Ig-noring distractors with robust losses. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 20626–20636, 2023. 2, 4 [56] Sara Sabour, Lily Goli, George Kopanas, Mark Matthews, Dmitry Lagun, Leonidas Guibas, Alec Jacobson, David J. Fleet, and Andrea Tagliasacchi. SpotLessSplats: Ignoring distractors in 3D Gaussian splatting. ACM Transactions on Graphics , 2025. 1, 2, 3, 5, 14 [57] Johannes L. Sch¨ onberger and Jan-Michael Frahm. Structure-from-motion revisited. In Proceedings of the IEEE Confer-ence on Computer Vision and Pattern Recognition (CVPR) ,pages 4104–4113, 2016. 3, 5, 14 [58] Meixi Song, Xin Lin, Dizhe Zhang, Haodong Li, Xiangtai Li, Bo Du, and Lu Qi. D2GS: Depth-and-density guided gaussian splatting for stable and accurate sparse-view recon-struction. In International Conference on Learning Repre-sentations (ICLR) , 2026. 2 [59] Hao Sun, Fenggen Yu, Huiyao Xu, Tao Zhang, and Changqing Zou. LL-Gaussian: Low-light scene reconstruc-tion and enhancement via gaussian splatting for novel view synthesis. In Proceedings of the 33rd ACM International Conference on Multimedia , pages 4261–4270, 2025. 2, 5, 14 [60] Bill Triggs, Philip F McLauchlan, Richard I Hartley, and An-drew W Fitzgibbon. Bundle adjustment—a modern synthe-sis. In International workshop on vision algorithms , pages 298–372. Springer, 1999. 3, 13 [61] Prune Truong, Marie-Julie Rakotosaona, Fabian Manhardt, and Federico Tombari. SPARF: Neural radiance fields from sparse and noisy poses. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 4190–4200, 2023. 2 [62] Guangcong Wang, Zhaoxi Chen, Chen Change Loy, and Zi-wei Liu. SparseNeRF: Distilling depth ranking for few-shot novel view synthesis. In Proceedings of the IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , pages 9065–9076, 2023. 2 [63] Haoyuan Wang, Ke Xu, and Rynson W. H. Lau. Local color distributions prior for image enhancement. In Euro-pean Conference on Computer Vision (ECCV) , 2022. 2, 4, 14 [64] Haoyuan Wang, Xiaogang Xu, Ke Xu, and Rynson WH Lau. Lighting up nerf via unsupervised decomposition and en-hancement. In 2023 IEEE/CVF International Conference on Computer Vision (ICCV) , pages 12598–12607. IEEE, 2023. 2[65] Haoran Wang, Jingwei Huang, Lu Yang, Tianchen Deng, Gaojing Zhang, and Mingrui Li. LLGS: Unsupervised gaus-sian splatting for image enhancement and reconstruction in pure dark environment. In IEEE International Conference on Robotics and Automation (ICRA) , pages 13957–13963, 2025. 2 [66] Jianyuan Wang, Nikita Karaev, Christian Rupprecht, and David Novotny. VGGSfM: Visual geometry grounded deep 
+
+11 structure from motion. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21686–21697, 2024. 2 [67] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. VGGT: Visual geometry grounded transformer. In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5294–5306. IEEE, 2025. 1, 2 [68] Jianyuan Wang, Minghao Chen, Shangzhan Zhang, Nikita Karaev, Johannes Sch¨ onberger, Patrick Labatut, Piotr Bo-janowski, David Novotny, Andrea Vedaldi, and Christian Rupprecht. VGGT-Ω. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21486–21499, 2026. 2, 3, 13 [69] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. DUSt3R: Geometric 3D vision made easy. In Proceedings of the IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) ,pages 20697–20709, 2024. 1, 2 [70] Yihao Wang, Marcus Klasson, Matias Turkulainen, Shuzhe Wang, Juho Kannala, and Arno Solin. DeSplat: Decomposed gaussian splatting for distractor-free rendering. In Proceed-ings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 722–732, 2025. 1, 2, 5, 14 [71] Tianyu Xiong, Rui Li, Linjie Li, and Jiaqi Yang. GloSplat: Joint pose-appearance optimization for faster and more ac-curate 3d reconstruction. arXiv preprint arXiv:2603.04847 ,2026. 2 [72] Jiawei Yang, Marco Pavone, and Yue Wang. FreeNeRF: Im-proving few-shot neural rendering with free frequency reg-ularization. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 8254–8263, 2023. 2 [73] Jianing Yang, Alexander Sax, Kevin J. Liang, Mikael Henaff, Hao Tang, Ang Cao, Joyce Chai, Franziska Meier, and Matt Feiszli. Fast3R: Towards 3d reconstruction of 1000+ im-ages in one forward pass. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21924–21935, 2025. 2 [74] Sheng Ye, Zhen-Hui Dong, Yubin Hu, Yu-Hui Wen, and Yong-Jin Liu. Gaussian in the dark: Real-time view synthe-sis from inconsistent dark images using gaussian splatting. 
+
+Computer Graphics Forum , 43(7):e15213, 2024. 2 [75] Youngho Yoon and Kuk-Jin Yoon. ReSplat: Degradation-agnostic feed-forward gaussian splatting via self-guided residual diffusion. In International Conference on Learning Representations (ICLR) , 2026. 3 [76] Wenhao Yuan, Yiyuan Ge, and Deli Cai. StereoGS: Sparse-view 3D Gaussian splatting via stereo priors. In European Conference on Computer Vision (ECCV) , 2026. 2 [77] Dongbin Zhang, Chuming Wang, Weitao Wang, Peihao Li, Minghan Qin, and Haoqian Wang. Gaussian in the wild: 3d gaussian splatting for unconstrained image collections. In 
+
+European Conference on Computer Vision , pages 341–359. Springer, 2024. 2 [78] Jiawei Zhang, Jiahe Li, Xiaohan Yu, Lei Huang, Lin Gu, Jin Zheng, and Xiao Bai. CoR-GS: Sparse-view 3D Gaussian splatting via co-regularization. In European Conference on Computer Vision (ECCV) , 2024. 2, 5, 14 [79] Yulong Zheng, Zicheng Jiang, Shengfeng He, Yandu Sun, Junyu Dong, Huaidong Zhang, and Yong Du. NexusGS: Sparse view synthesis with epipolar depth priors in 3D gaus-sian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 26800–26809, 2025. 2 [80] Feng Zhou, Wenkai Guo, Pu Cao, Zhicheng Zhang, and Jian-qin Yin. Initialize to generalize: A stronger initialization pipeline for sparse-view 3DGS. IEEE Transactions on Visu-alization and Computer Graphics , 2026. 3 [81] Han Zhou, Wei Dong, and Jun Chen. LITA-GS: Illumination-agnostic novel view synthesis via reference-free 3D Gaussian splatting and physical priors. In Proceed-ings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2025. 2, 5, 14 [82] Runyu Zhu, Sixun Dong, Zhiqiang Zhang, Qingxia Ye, and Zhihua Xu. Naka-GS: A bionics-inspired dual-branch naka correction and progressive point pruning for low-light 3DGS, 2026. 3 [83] Zehao Zhu, Zhiwen Fan, Yifan Jiang, and Zhangyang Wang. FSGS: Real-time few-shot view synthesis using Gaussian splatting. In European Conference on Computer Vision (ECCV) , 2024. 1, 2, 3, 5, 8, 14 
+
+12 Supplementary Material 
+
+## Overview 
+
+The following sections document the experiments reported in the main text.       
+
+> Main text Supporting material
+> Input recovery (Sec. 3.1) Sec. A Evaluation protocol (Secs. 3.2 and 4.1) Sec. B End-to-end results (Tab. 1) Sec. C Matched inputs (Tab. 2) Sec. D Component probes (Sec. 5) Sec. E Qualitative examples (Fig. 3) Sec. F
+
+## A. Input Recovery Details                 
+
+> Task Available Inputs Missing or Unreliable Infor-mation Sparse Views Few RGB views and known cam-eras Incomplete geometric initial-ization Pose-Free RGB views and known intrinsics Camera extrinsics and initial geometry Transient RGB views and known cameras Static-scene supervision ob-scured by distractors Exposure Low-light or over-exposed RGB views and known cameras Photometrically degraded su-pervision
+
+Table A1. Task definitions. Inputs refer to the training views only. Every task outputs a static 3D reconstruction evaluated on held-out images. 
+
+Tab. A1 summarizes what each task provides and what is missing, and Fig. A1 shows an example of the recovered inputs for each task. Each task uses the same recovery procedure across its scenes. All procedures use only the permitted training ob-servations and finish before Gaussian optimization begins. The recovery steps never read test images or test cameras. All recovered inputs are then passed to the same unmodified 3DGS trainer (Sec. B). 
+
+Sparse views. We run VGGT-Ω [68] on the training views only and obtain per-view depth and confidence maps. The predicted depth is brought to the scale of the known cam-eras with one global factor per scene. When a training-only SfM cloud projects onto at least 50 training pixels, the fac-tor is the median ratio between SfM depth and predicted depth on those pixels; otherwise it is the scale of a Sim(3) (Umeyama) fit between predicted and known training cam-era centers. Each training pixel is back-projected with the known intrinsics and pose of its view. We drop the 20% of pixels with the lowest confidence in each scene, take colors from the original training RGB, voxel-downsample with a voxel equal to one processed-pixel footprint at the median depth, and keep at most 300k points with a deterministic subsampling. For Blender, pure-white background pixels are not back-projected, since otherwise they form a white shell around the object. 
+
+Unknown camera poses (pose-free). VGGT-Ω predicts initial extrinsics and depth from the unposed training im-ages. Because VGGT-Ω also predicts its own intrinsics, er-rors in its focal length are partly absorbed into the poses. We therefore refine the extrinsics with the dataset’s known in-trinsics held fixed. We extract SIFT features on the training images and match pairs that are pose neighbors or depth co-visibility neighbors under the VGGT-Ω prediction. Tracks are triangulated with the VGGT-Ω poses held fixed, fol-lowed by two rounds of bundle adjustment [60] over poses and points with intrinsics fixed, re-triangulating between rounds and removing points with mean reprojection error above 4 pixels. Views that cannot be registered keep their VGGT-Ω pose. The initial point cloud back-projects the VGGT-Ω depth with the known intrinsics and the refined poses, with each view’s depth rescaled by its median ratio to the BA points (at most 300k points). This step reduces the mean rotation error of the training cameras from 0.567 ◦ to 
+
+0.068 ◦ over the 21 scenes. The trainer uses near plane 0.2 as in the other tasks. On the nine scenes whose predicted scene extent is far below 1 (all eight Tanks and Temples scenes and CO3D 110), this near plane clips the scene, so Ours is trained on them with a near plane relative to the ex-tent ( 0.2 × min( extent , 1) ); on the other scenes the extent is at least 0.59, so the two settings are nearly the same (and identical when the extent is at least 1). 
+
+Temporary occlusions (distractors). For temporary oc-clusions, we build binary object-level masks from the train-ing images only. SAM 3.1 [5] proposes complete candi-date object regions; semantic labels only propose regions and never decide deletion on their own. Each candidate is then accepted or rejected as a distractor from multiview evidence computed with VGGT-Ω depth and DINOv2 [47] features: RGB and feature correspondence across training views, and geometric consistency, where a projected point within 15% of the observed depth in another view counts as support and a point more than 20% in front of reliable observed depth counts as a contradiction. A geometric con-tradiction is considered strong only if it appears in at least three views from at least two pose groups, with a group-balanced contradiction fraction of at least 0.35. Candidates 13 (a) Sparse views (LLFF fortress , 3 views): initial points splatted into a training camera         
+
+> Training view Training-only SfM (990 points) VGGT-Ω(300k points)
+> (b) Unknown poses (21 scenes)
+> 0.01 0.1 1Scenes (sorted) Rotation error ( ◦) VGGT-Ω
+> + BA
+> (c) Distractors (On-the-go patio )
+> Training view Removed pixels (red)
+> (d) Poor exposure (RealX3D Cupcake )
+> Raw low-light view DarkIR + per-image gain
+
+Figure A1. Inputs recovered by pretrained vision models before standard 3DGS training (Sec. 3.1 in the main text; training views only). (a) Dense VGGT-Ω points replace the sparse training-only SfM cloud (gray: no point). (b) Fixed-intrinsics BA reduces the mean rotation error of the VGGT-Ω training cameras from 0.567 ◦ to 0.068 ◦ and lowers it on every pose-free scene. (c) Object-level masks remove distractors from the photometric loss. (d) Restoration followed by a per-image gain gives well-exposed targets. 
+
+without sufficient evidence are kept as supervision, so miss-ing evidence is never a reason to delete. The accepted masks remove distractor pixels from the photometric loss. Specif-ically, in the end-to-end comparison (Stage 1), the initial cloud back-projects VGGT-Ω depth from masked-in train-ing pixels only, so points on removed distractors never en-ter it. We keep only pixels with confidence above the 20th percentile and small relative depth gradient ( < 0.05 ), re-quire support from at least two other views and reject points with strong geometric contradictions (same thresholds as above), and voxel-downsample to at most 600k points. In the matched-input comparison (Stage 2) and the transient probes of Sec. 5.2 in the main text, both sides instead use the same training-only SfM cloud, so that only the masks are shared. The same models, thresholds, and seed are used for all 19 scenes, without per-scene selection. 
+
+Poor exposure. For low light, each training image is en-hanced by a frozen DarkIR [16] model. For over-exposure, we use a frozen LCDPNet [63] model. Each restored im-age is then multiplied by its own scalar gain, chosen so that its Rec. 709 mean luminance would be 0.49 before clipping to [0 , 1] ; this removes exposure differences between views. The initial point cloud comes from VGGT-Ω depth on the restored images, scaled with a fixed-camera training-only SfM cloud of the same images, with confidence filtering as in the sparse-view setting. Evaluation uses the normal-exposure ground truth of each dataset.          
+
+> Setting (Configs) Datasets Compared Methods Sparse Views (91) LLFF, DTU, Mip360, Blender DNGaussian [35], FSGS [83], CoR-GS [78], DropGaussian [50] Pose-Free (21) T&T, CO3D, Mip360, DTU CF-3DGS [18], HT-3DGS [25], MASt3R [33]+3DGS, 3R-GS [22] Transient (19) RobustNeRF, On-the-go, RealX3D SpotLessSplats [56], WildGaussians [32], DeSplat [70], RobustSplat [17] Low Light (14) LOM, RealX3D Luminance-GS [10], LITA-GS [81] (LOM), LL-Gaussian [59] Over-Exposure (3) LOM Luminance-GS, Aleth-NeRF [9]
+
+Table A2. Evaluation coverage across 148 test cases and 10 distinct datasets. A test case (configuration) is one scene, or one scene at one training-view count for sparse views. Standard 3DGS is included in every setting; pose-free reconstruction additionally reports a COLMAP-pose reference [57]. 
+
+## B. Evaluation Protocol 
+
+Datasets and splits. Tab. A2 lists the datasets and com-pared methods. For sparse views, LLFF (8 scenes) and DTU (15 scans) use 3, 6, and 9 training views, Mip-NeRF 360 (7 scenes) uses 12 and 24 views, and Blender (8 scenes) uses 8 views. LLFF and Mip-NeRF 360 follow the FSGS split: every 8th image is a test view and the training views are sampled uniformly from the rest. DTU uses the stan-dard training-view order and 25 test views, and is evaluated 14 with object masks at 400 ×300. Blender uses the 8 training views of DietNeRF and every 8th image of the official test set, at 400 ×400 with a white background. For pose-free reconstruction, Tanks and Temples (8) and CO3D (5) fol-low the CF-3DGS/HT-3DGS protocol, and Mip-NeRF 360 (4) and DTU (4) follow the 3R-GS protocol. Temporary-occlusion scenes use the official clean test views of Ro-bustNeRF (5), On-the-go (6), and the RealX3D dynamic subset (8). Poor-exposure scenes use LOM (5 low-light, 3 over-exposed) and the RealX3D extreme low-light sub-set (9), evaluated against the normal-exposure images. Two further LOM over-exposure scenes ( buu , sofa ) were used to choose the over-exposure restorer and are excluded from the reported over-exposure results. 
+
+Metrics. All methods are evaluated by the same evalua-tor on the same held-out views. We report PSNR, SSIM (11 ×11 Gaussian window, σ=1 .5), and LPIPS with a VGG backbone, averaged over test views and then over scenes. 
+
+Pose-free evaluation. Test cameras are never optimized. For each method, a Sim(3) transform is fitted between its predicted training cameras and the reference training cam-eras, and the same transform maps the reference test cam-eras into the method’s frame. Rotation errors are measured on training cameras after this alignment. Predicted recon-structions have arbitrary scale, so a fixed near plane can clip scenes whose predicted scale is small. We therefore re-rendered the saved models of all pose-free methods on Tanks and Temples, CO3D, and two Mip-NeRF 360 scenes (counter , garden ) with a near plane equal to 1% of the median distance between training cameras, converted to each method’s frame by the training-only alignment. The remaining six scenes (all four DTU scans, Mip-NeRF 360 
+
+bicycle and room ) keep the original evaluation with near plane 0.2; their predicted scene extents are between 0.78 and 1.15, where this choice has little effect (on the re-rendered Mip-NeRF 360 scenes, the two evaluations differ by 0.08 dB on average). Within a scene, all methods use the same evaluation. Failed re-renderings follow the failure rule below. 
+
+Failures. A run is failed when it crashes, cannot run on the test case ( e.g ., its training-only SfM initialization is empty), or produces no renderable output. A failed run takes the worst score per metric among the compared meth-ods on the same test case (excluding the COLMAP refer-ence). Runs that finish but collapse keep their measured scores. Subscripts in Tab. 1 report coverage. For sparse views, this count also excludes completed runs whose PSNR is more than 3 dB below standard 3DGS on the same test case. These runs retain their measured scores in the reported means. Failed cells are marked in the per-scene tables (Sec. C). 
+
+Baseline implementations. We use the authors’ official code for every specially-designed method, with adapters that only convert our data format, splits, and cameras to each repository’s input format. Each method keeps its offi-cial hyperparameters, losses, and number of iterations. We checked each adapter’s camera projection against our ref-erence cameras. This check revealed that several Gaussian splatting repositories build the projection from the field of view only and assume a centered principal point. On DTU, LOM, and RealX3D, whose calibrations are off-center by up to 26 pixels, we therefore pass the full intrinsic ma-trix to FSGS, CoR-GS, DropGaussian, DNGaussian, LITA-GS, and LL-Gaussian; all reported runs use these corrected adapters. LITA-GS is reported on LOM only because of its training cost at RealX3D resolution, and Aleth-NeRF is reported on over-exposure only. 
+
+Shared 3DGS trainer. Ours and every standard 3DGS entry use the same gsplat-based trainer with the origi-nal 3DGS recipe: 30k steps, SH degree 3, loss 0.8 L1 +0.2 LD-SSIM , densification every 100 steps from step 500 to 15k with gradient threshold 2×10 −4, opacity reset every 3k steps, and the original learning rates. Pose and appearance optimization are disabled, and the trainer, its settings, and the seed are identical across tasks; only the inputs change, apart from the scale-relative near plane on nine pose-free scenes (Sec. A). 
+
+## C. Per-Scene Results 
+
+Tabs. A3 to A7 report PSNR, SSIM, and LPIPS for every test case in Tab. 1. The dataset means in these tables repro-duce the values in Tab. 1. 
+
+Per-case best method. Sec. 4.2 in the main text also com-pares standard 3DGS with recovered inputs (Ours) against the best-performing specially-designed method on each test case, chosen separately for PSNR and for LPIPS. Two of the 148 test cases, DTU scan30 and scan110 with three training views, have no completed run of any spe-cialized method. Excluding these leaves 146 comparable cases. Ours achieves higher PSNR on 63 of them (sparse views 27/89, unknown poses 19/21, temporary occlusions 1/19, poor exposure 16/17) and better LPIPS on 101 (52/89, 20/21, 13/19, 16/17). On the 14 low-light scenes, an additional baseline ap-plies only scalar brightness alignment to the training images before standard 3DGS. Its mean PSNR is 16.89 dB, com-pared with 15.46 dB for LL-Gaussian and 19.63 dB for the full input-recovery pipeline. 15 PSNR ↑ SSIM ↑ LPIPS ↓
+
+Scene 3DGS DNGS FSGS CoR Drop Ours 3DGS DNGS FSGS CoR Drop Ours 3DGS DNGS FSGS CoR Drop Ours 
+
+LLFF (24) 
+
+fern (3) 14.16 20.95 16.29 16.71 17.73 17.51 0.353 0.674 0.445 0.470 0.496 0.546 0.465 0.268 0.433 0.392 0.369 0.320 fern (6) 21.13 23.26 24.76 24.88 25.31 21.56 0.678 0.766 0.832 0.835 0.845 0.732 0.239 0.230 0.127 0.126 0.121 0.194 fern (9) 23.07 23.96 26.24 26.12 26.18 23.52 0.771 0.788 0.875 0.875 0.877 0.792 0.177 0.216 0.102 0.095 0.101 0.154 room (3) 12.04 16.67 18.68 15.43 17.56 18.48 0.383 0.622 0.669 0.559 0.650 0.723 0.569 0.425 0.337 0.415 0.340 0.277 
+
+room (6) 22.71 25.66 27.70 28.80 28.82 26.29 0.800 0.885 0.922 0.934 0.933 0.897 0.229 0.185 0.103 0.085 0.088 0.115 room (9) 22.11 24.98 28.60 29.69 29.28 25.75 0.801 0.890 0.938 0.947 0.943 0.907 0.245 0.183 0.092 0.075 0.079 0.115 trex (3) 12.21 19.39 19.79 19.35 20.12 14.16 0.383 0.689 0.720 0.711 0.741 0.526 0.468 0.276 0.222 0.197 0.186 0.362 trex (6) 14.76 21.82 23.56 23.39 23.20 19.48 0.586 0.785 0.854 0.858 0.856 0.754 0.366 0.194 0.132 0.115 0.118 0.213 trex (9) 19.96 23.00 25.22 26.32 26.44 22.32 0.793 0.820 0.897 0.916 0.916 0.839 0.204 0.177 0.103 0.079 0.077 0.151 horns (3) 15.24 18.45 17.98 16.92 17.31 16.72 0.408 0.608 0.618 0.587 0.581 0.603 0.433 0.351 0.283 0.304 0.316 0.294 horns (6) 17.94 21.92 23.94 22.97 22.93 20.05 0.591 0.751 0.840 0.826 0.824 0.707 0.320 0.269 0.150 0.154 0.155 0.239 horns (9) 22.08 23.26 25.06 24.55 24.84 22.49 0.774 0.788 0.881 0.881 0.884 0.808 0.194 0.254 0.127 0.114 0.112 0.161 flower (3) 16.02 18.80 15.77 15.37 16.90 17.45 0.387 0.571 0.355 0.365 0.419 0.475 0.424 0.312 0.432 0.420 0.384 0.365 flower (6) 22.37 23.32 23.26 22.28 22.74 22.93 0.729 0.756 0.778 0.755 0.768 0.743 0.178 0.192 0.146 0.158 0.153 0.170 flower (9) 24.79 24.59 26.25 25.32 25.49 24.57 0.814 0.794 0.854 0.828 0.833 0.805 0.124 0.176 0.098 0.122 0.117 0.133 leaves (3) 12.12 15.26 10.84 11.73 11.86 13.55 0.228 0.465 0.108 0.165 0.179 0.357 0.465 0.320 0.546 0.481 0.470 0.377 leaves (6) 14.05 17.70 15.15 13.42 15.23 15.22 0.392 0.605 0.445 0.289 0.473 0.478 0.391 0.266 0.314 0.429 0.311 0.326 leaves (9) 15.83 17.95 17.05 13.92 15.39 16.60 0.523 0.630 0.575 0.316 0.427 0.579 0.314 0.262 0.255 0.447 0.334 0.272 orchids (3) 14.30 15.35 16.04 15.27 15.80 15.50 0.392 0.440 0.488 0.460 0.484 0.490 0.347 0.319 0.271 0.284 0.270 0.259 
+
+orchids (6) 15.96 17.15 17.81 16.96 17.36 16.13 0.519 0.543 0.602 0.579 0.594 0.534 0.280 0.273 0.215 0.225 0.213 0.250 orchids (9) 16.79 18.03 18.53 18.13 18.40 16.47 0.574 0.590 0.653 0.640 0.653 0.563 0.249 0.259 0.190 0.194 0.184 0.251 fortress (3) 17.08 20.97 23.62 23.91 23.61 19.78 0.479 0.429 0.746 0.775 0.760 0.761 0.317 0.327 0.169 0.149 0.163 0.159 fortress (6) 21.17 24.80 27.09 27.34 27.15 22.71 0.741 0.596 0.865 0.873 0.871 0.827 0.181 0.389 0.106 0.088 0.098 0.130 fortress (9) 24.04 25.58 28.74 27.78 27.99 25.33 0.790 0.623 0.881 0.876 0.880 0.816 0.147 0.402 0.086 0.082 0.092 0.126 
+
+Mean 18.00 20.95 21.58 21.11 21.57 19.77 0.579 0.671 0.702 0.680 0.704 0.678 0.305 0.272 0.210 0.218 0.202 0.226 
+
+Mip-NeRF 360 (14) 
+
+room (12) 19.08 12.88 20.07 20.24 19.49 19.98 0.637 0.436 0.708 0.728 0.709 0.705 0.371 0.618 0.344 0.325 0.349 0.301 
+
+room (24) 23.42 13.96 24.55 24.76 24.39 24.17 0.788 0.493 0.834 0.840 0.830 0.812 0.248 0.617 0.214 0.210 0.228 0.212 stump (12) 15.32 16.98 17.50 17.31 17.12 16.32 0.193 0.325 0.309 0.304 0.289 0.204 0.580 0.674 0.624 0.631 0.626 0.551 
+
+stump (24) 21.07 18.43 22.24 21.68 22.55 21.54 0.520 0.348 0.574 0.547 0.582 0.559 0.367 0.656 0.405 0.420 0.406 0.338 
+
+bonsai (12) 16.96 13.85 19.14 19.56 19.10 17.65 0.592 0.404 0.649 0.658 0.658 0.635 0.375 0.601 0.352 0.360 0.350 0.325 
+
+bonsai (24) 21.80 15.18 24.27 23.88 24.08 22.80 0.790 0.478 0.827 0.819 0.823 0.823 0.231 0.596 0.215 0.222 0.229 0.190 
+
+garden (12) 17.93 14.17 19.42 19.51 19.74 18.75 0.447 0.286 0.508 0.507 0.522 0.498 0.380 0.749 0.411 0.427 0.414 0.334 
+
+garden (24) 22.36 15.91 23.46 23.18 23.60 22.05 0.705 0.305 0.731 0.723 0.732 0.702 0.204 0.717 0.225 0.234 0.250 0.198 
+
+bicycle (12) 15.71 14.51 18.03 18.35 17.93 16.21 0.252 0.273 0.365 0.369 0.367 0.239 0.516 0.713 0.565 0.577 0.572 0.500 
+
+bicycle (24) 18.78 15.65 20.65 19.50 20.93 19.69 0.396 0.299 0.462 0.448 0.471 0.457 0.413 0.709 0.495 0.503 0.491 0.349 
+
+counter (12) 16.73 12.22 18.31 19.07 18.06 17.61 0.504 0.357 0.592 0.622 0.609 0.585 0.416 0.671 0.390 0.377 0.383 0.348 
+
+counter (24) 21.20 13.12 23.03 23.10 22.91 22.42 0.720 0.409 0.768 0.767 0.774 0.755 0.257 0.668 0.244 0.236 0.248 0.219 
+
+kitchen (12) 19.68 13.18 18.85 19.73 19.81 19.61 0.665 0.330 0.694 0.722 0.729 0.715 0.299 0.692 0.293 0.273 0.274 0.266 
+
+kitchen (24) 23.03 14.18 23.05 22.92 23.47 20.73 0.825 0.355 0.835 0.835 0.842 0.786 0.170 0.679 0.164 0.164 0.173 0.201 
+
+Mean 19.51 14.59 20.90 20.91 20.94 19.97 0.574 0.364 0.633 0.635 0.638 0.605 0.345 0.669 0.353 0.354 0.357 0.309 
+
+Blender (8) 
+
+mic (8) 28.03 28.09 21.79 28.07 27.93 27.72 0.959 0.959 0.922 0.960 0.958 0.958 0.034 0.034 0.074 0.035 0.036 0.035 lego (8) 22.58 23.74 17.28 22.03 23.19 25.10 0.849 0.866 0.814 0.859 0.866 0.897 0.121 0.109 0.141 0.118 0.111 0.084 
+
+ship (8) 21.57 † 21.57 21.57 † 21.57 † 21.57 † 22.24 0.768 † 0.768 0.768 † 0.768 † 0.768 † 0.787 0.183 † 0.183 0.183 † 0.183 † 0.183 † 0.160 
+
+chair (8) 25.33 25.05 17.69 25.92 25.09 25.46 0.910 0.907 0.855 0.921 0.916 0.912 0.069 0.071 0.174 0.071 0.077 0.074 drums (8) 19.23 20.34 15.34 17.02 15.79 18.98 0.842 0.860 0.769 0.789 0.782 0.839 0.119 0.101 0.230 0.196 0.204 0.126 ficus (8) 20.11 † 25.10 20.11 † 20.11 † 20.11 † 20.11 0.870 † 0.935 0.870 † 0.870 † 0.870 † 0.870 0.106 † 0.049 0.106 † 0.106 † 0.106 † 0.106 hotdog (8) 27.45 28.88 20.00 29.36 28.65 25.51 0.930 0.944 0.905 0.946 0.942 0.921 0.066 0.055 0.099 0.055 0.063 0.079 materials (8) 18.43 20.05 17.23 19.94 20.05 18.71 0.803 0.833 0.793 0.838 0.836 0.814 0.151 0.123 0.171 0.124 0.120 0.144 
+
+Mean 22.84 24.10 18.88 23.00 22.80 22.98 0.866 0.884 0.837 0.869 0.867 0.875 0.106 0.090 0.147 0.111 0.112 0.101 
+
+Table A3. Per-scene results: sparse views (LLFF, Mip-NeRF 360, Blender). Bold marks the best method in each row. † marks failed runs, which take the worst score among the compared methods on that test case (Sec. 4.1 in the main text); dataset means include these values and match Tab. 1. The number in parentheses after each scene is the number of training views. DNGS, CoR and Drop denote DNGaussian, CoR-GS and DropGaussian. 
+
+## D. Matched-Input Comparison Details 
+
+Pair construction. A comparison pair is one specially-designed method on one test case. A pair enters the com-16 PSNR ↑ SSIM ↑ LPIPS ↓
+
+Scene 3DGS DNGS FSGS CoR Drop Ours 3DGS DNGS FSGS CoR Drop Ours 3DGS DNGS FSGS CoR Drop Ours 
+
+DTU (45) 
+
+scan8 (3) 8.48 8.00 † 8.00 16.44 15.04 21.06 0.587 0.587 † 0.606 0.769 0.747 0.850 0.375 0.403 † 0.403 0.250 0.276 0.124 
+
+scan8 (6) 18.89 18.89 † 25.11 21.61 21.92 24.28 0.781 0.781 † 0.877 0.842 0.859 0.868 0.197 0.197 † 0.156 0.157 0.155 0.102 
+
+scan8 (9) 22.27 13.62 27.11 26.29 27.08 26.55 0.864 0.709 0.913 0.890 0.902 0.889 0.132 0.308 0.117 0.121 0.115 0.092 
+
+scan21 (3) 10.01 10.01 † 12.99 12.76 13.25 17.06 0.412 0.412 † 0.521 0.577 0.591 0.722 0.459 0.459 † 0.337 0.295 0.304 0.185 
+
+scan21 (6) 17.10 10.93 17.46 17.70 17.47 20.58 0.763 0.369 0.793 0.807 0.804 0.850 0.175 0.527 0.165 0.138 0.151 0.111 
+
+scan21 (9) 19.80 11.41 21.71 21.49 21.81 22.79 0.853 0.416 0.883 0.891 0.894 0.899 0.110 0.499 0.108 0.081 0.088 0.077 
+
+scan30 (3) 19.86 † 19.86 † 19.86 † 19.86 † 19.86 † 19.86 0.933 † 0.933 † 0.933 † 0.933 † 0.933 † 0.933 0.052 † 0.052 † 0.052 † 0.052 † 0.052 † 0.052 
+
+scan30 (6) 23.52 15.73 26.72 25.99 27.82 26.80 0.943 0.891 0.959 0.964 0.964 0.963 0.045 0.106 0.051 0.035 0.042 0.029 
+
+scan30 (9) 24.09 8.45 29.85 29.41 30.27 28.20 0.956 0.842 0.977 0.976 0.977 0.969 0.038 0.164 0.030 0.022 0.024 0.024 scan31 (3) 10.66 8.08 14.34 15.38 14.17 17.81 0.620 0.490 0.702 0.745 0.732 0.816 0.317 0.462 0.242 0.196 0.218 0.128 
+
+scan31 (6) 19.65 14.42 20.52 20.83 21.05 21.74 0.822 0.653 0.867 0.869 0.875 0.878 0.135 0.308 0.108 0.093 0.098 0.085 
+
+scan31 (9) 19.52 15.27 22.70 23.54 22.54 23.36 0.873 0.680 0.908 0.913 0.911 0.903 0.094 0.300 0.080 0.063 0.072 0.069 scan34 (3) 12.35 8.17 16.16 17.81 17.17 21.35 0.552 0.428 0.707 0.771 0.765 0.808 0.339 0.484 0.252 0.179 0.205 0.132 
+
+scan34 (6) 21.32 13.96 22.56 21.84 21.24 24.25 0.807 0.481 0.841 0.835 0.832 0.860 0.133 0.382 0.157 0.127 0.158 0.098 
+
+scan34 (9) 23.57 15.81 25.51 24.44 25.23 25.66 0.875 0.525 0.900 0.903 0.897 0.890 0.087 0.339 0.115 0.079 0.108 0.077 
+
+scan38 (3) 10.98 7.36 15.26 15.03 16.37 18.60 0.449 0.347 0.625 0.674 0.683 0.775 0.433 0.617 0.339 0.264 0.279 0.168 
+
+scan38 (6) 21.17 16.08 22.34 21.02 21.93 22.98 0.785 0.544 0.839 0.831 0.838 0.851 0.161 0.384 0.184 0.139 0.158 0.109 
+
+scan38 (9) 23.03 14.90 24.51 24.37 25.22 24.28 0.866 0.463 0.891 0.895 0.896 0.888 0.101 0.432 0.135 0.089 0.111 0.083 
+
+scan40 (3) 8.36 8.36 † 15.97 14.58 16.92 22.55 0.561 0.561 † 0.635 0.641 0.651 0.840 0.374 0.374 † 0.333 0.284 0.294 0.127 
+
+scan40 (6) 19.33 13.93 19.12 21.30 22.18 23.99 0.813 0.610 0.838 0.862 0.862 0.879 0.156 0.310 0.189 0.139 0.152 0.101 
+
+scan40 (9) 17.08 17.22 25.48 24.15 25.40 25.56 0.825 0.683 0.894 0.904 0.910 0.900 0.158 0.256 0.150 0.101 0.106 0.081 
+
+scan41 (3) 10.19 10.19 † 15.61 18.21 17.18 19.75 0.587 0.587 † 0.722 0.803 0.786 0.826 0.358 0.358 † 0.275 0.169 0.207 0.130 
+
+scan41 (6) 21.98 16.03 24.77 24.42 24.11 24.58 0.820 0.712 0.883 0.880 0.876 0.882 0.142 0.309 0.137 0.105 0.129 0.086 
+
+scan41 (9) 23.76 19.08 26.81 26.29 26.99 26.51 0.892 0.766 0.927 0.926 0.931 0.910 0.093 0.238 0.099 0.072 0.084 0.067 
+
+scan45 (3) 8.42 6.25 14.45 16.82 16.65 15.39 0.641 0.452 0.767 0.831 0.825 0.819 0.306 0.466 0.176 0.125 0.135 0.125 
+
+scan45 (6) 20.39 12.59 21.14 20.79 19.77 21.53 0.878 0.603 0.897 0.896 0.890 0.903 0.090 0.355 0.080 0.076 0.084 0.068 
+
+scan45 (9) 22.67 14.11 23.14 22.53 22.98 23.29 0.920 0.686 0.933 0.927 0.935 0.924 0.057 0.283 0.056 0.054 0.052 0.053 scan55 (3) 18.20 8.77 18.16 20.15 21.14 20.46 0.832 0.634 0.844 0.888 0.897 0.874 0.134 0.265 0.140 0.098 0.101 0.090 
+
+scan55 (6) 23.09 14.61 24.84 25.17 25.18 24.96 0.936 0.717 0.954 0.950 0.953 0.952 0.060 0.188 0.053 0.048 0.049 0.042 
+
+scan55 (9) 25.95 20.25 27.84 27.33 27.92 27.07 0.957 0.865 0.969 0.967 0.970 0.964 0.039 0.127 0.041 0.034 0.036 0.032 
+
+scan63 (3) 8.34 8.34 † 16.96 20.18 20.91 21.09 0.812 0.812 † 0.896 0.936 0.939 0.945 0.178 0.178 † 0.103 0.058 0.063 0.042 
+
+scan63 (6) 20.75 13.65 25.47 23.33 25.44 25.76 0.933 0.854 0.960 0.957 0.962 0.963 0.058 0.141 0.048 0.041 0.041 0.028 
+
+scan63 (9) 24.70 8.17 29.19 26.83 28.93 27.83 0.960 0.805 0.976 0.975 0.979 0.972 0.030 0.214 0.032 0.023 0.025 0.020 
+
+scan82 (3) 6.95 6.95 † 15.19 13.91 10.86 20.35 0.785 0.785 † 0.861 0.883 0.844 0.944 0.198 0.198 † 0.124 0.101 0.137 0.047 
+
+scan82 (6) 22.10 9.52 25.69 21.10 25.67 26.03 0.943 0.834 0.955 0.949 0.964 0.963 0.045 0.178 0.059 0.046 0.043 0.028 
+
+scan82 (9) 21.22 8.00 27.37 24.48 27.06 26.65 0.949 0.820 0.972 0.970 0.975 0.969 0.040 0.206 0.040 0.028 0.031 0.022 
+
+scan103 (3) 19.37 19.08 † 19.08 22.34 20.75 26.58 0.794 0.794 † 0.836 0.899 0.897 0.928 0.196 0.196 † 0.186 0.116 0.129 0.069 
+
+scan103 (6) 25.93 14.65 27.08 27.89 24.73 29.40 0.920 0.816 0.949 0.947 0.933 0.950 0.084 0.229 0.083 0.061 0.084 0.045 
+
+scan103 (9) 28.70 15.51 30.05 30.31 30.51 29.40 0.948 0.733 0.964 0.966 0.967 0.952 0.055 0.264 0.066 0.043 0.057 0.043 
+
+scan110 (3) 19.09 † 19.09 † 19.09 † 19.09 † 19.09 † 19.09 0.880 † 0.880 † 0.880 † 0.880 † 0.880 † 0.880 0.098 † 0.098 † 0.098 † 0.098 † 0.098 † 0.098 
+
+scan110 (6) 23.38 22.47 † 23.90 23.77 22.47 24.22 0.929 0.929 † 0.941 0.941 0.934 0.943 0.071 0.089 † 0.089 0.070 0.089 0.051 
+
+scan110 (9) 25.46 16.87 26.44 26.68 26.97 26.19 0.953 0.847 0.964 0.966 0.968 0.959 0.051 0.164 0.066 0.043 0.055 0.037 
+
+scan114 (3) 20.87 14.59 19.26 22.91 23.22 24.04 0.854 0.720 0.847 0.918 0.913 0.921 0.123 0.228 0.134 0.072 0.084 0.066 
+
+scan114 (6) 26.06 20.37 26.06 26.68 26.55 26.15 0.931 0.837 0.943 0.946 0.944 0.940 0.060 0.155 0.063 0.047 0.055 0.053 scan114 (9) 25.93 22.86 27.16 27.87 26.77 26.87 0.942 0.894 0.957 0.959 0.957 0.946 0.051 0.111 0.053 0.035 0.045 0.049 
+
+Mean 19.21 13.61 21.96 22.11 22.35 23.61 0.821 0.684 0.865 0.881 0.881 0.899 0.149 0.280 0.133 0.102 0.113 0.077 
+
+Table A4. Per-scene results: sparse views (DTU). Bold marks the best method in each row. † marks failed runs, which take the worst score among the compared methods on that test case (Sec. 4.1 in the main text); dataset means include these values and match Tab. 1. The number in parentheses after each scene is the number of training views. DNGS, CoR and Drop denote DNGaussian, CoR-GS and DropGaussian. 
+
+parison when all four runs can be evaluated: the specialized method and standard 3DGS, each on native and recovered inputs. We focus on representative, competitive baselines covering different task-specific training designs. Specifi-cally, we evaluate FSGS, CoR-GS, and DropGaussian for sparse views, the strongest pose-free baseline 3R-GS, and the transient and exposure methods listed in Tab. A8. On re-covered inputs, each method receives exactly the recovered quantity of its task and otherwise runs its official pipeline: the VGGT-Ω point cloud replaces its native initialization (sparse views); the BA-refined cameras and point cloud re-place its native pose and point estimates (pose-free); the recovered static masks are multiplied into its loss, while its own masking, uncertainty, or transient modules stay ac-17 PSNR ↑ SSIM ↑ LPIPS ↓
+
+Scene COLMAP CF HT MASt3R 3R-GS Ours COLMAP CF HT MASt3R 3R-GS Ours COLMAP CF HT MASt3R 3R-GS Ours 
+
+Tanks and Temples (8) 
+
+Ballroom 32.16 17.30 17.33 20.81 23.28 32.76 0.956 0.433 0.434 0.622 0.734 0.962 0.038 0.214 0.212 0.118 0.078 0.034 
+
+Barn 29.44 18.84 18.47 22.86 24.49 30.46 0.925 0.510 0.501 0.704 0.732 0.940 0.076 0.248 0.225 0.119 0.097 0.054 
+
+Church 22.12 15.48 15.33 16.79 18.52 22.71 0.715 0.403 0.398 0.454 0.545 0.767 0.144 0.386 0.393 0.310 0.250 0.122 
+
+Family 28.45 15.40 16.19 19.77 20.14 27.42 0.925 0.451 0.444 0.584 0.590 0.888 0.113 0.335 0.316 0.198 0.178 0.091 
+
+Francis 31.51 16.44 16.91 17.43 23.14 32.00 0.914 0.492 0.505 0.516 0.679 0.921 0.151 0.442 0.425 0.402 0.227 0.134 
+
+Horse 24.81 16.41 16.26 15.78 19.21 23.59 0.881 0.564 0.560 0.555 0.640 0.869 0.153 0.270 0.282 0.311 0.197 0.127 
+
+Ignatius 30.00 17.54 17.49 20.34 20.57 25.87 0.928 0.365 0.362 0.546 0.545 0.900 0.079 0.292 0.288 0.190 0.187 0.098 
+
+Museum 30.49 13.94 13.92 27.15 27.62 28.26 0.918 0.322 0.322 0.848 0.841 0.873 0.054 0.472 0.474 0.064 0.068 0.058 
+
+Mean 28.62 16.42 16.49 20.12 22.12 27.89 0.895 0.442 0.441 0.604 0.663 0.890 0.101 0.332 0.327 0.214 0.160 0.090 
+
+CO3D (5) 
+
+106 12648 23157 28.45 13.69 12.96 23.34 24.31 26.87 0.905 0.279 0.269 0.697 0.757 0.865 0.122 0.564 0.573 0.162 0.171 0.136 
+
+110 13051 23361 33.14 13.91 15.58 26.09 26.52 31.40 0.945 0.424 0.450 0.744 0.719 0.942 0.105 0.597 0.517 0.157 0.160 0.105 
+
+245 26182 52130 34.44 12.10 12.17 16.44 22.20 32.56 0.944 0.540 0.533 0.631 0.747 0.930 0.165 0.584 0.579 0.437 0.300 0.159 
+
+34 1403 4393 33.33 15.99 17.56 31.01 27.12 31.00 0.944 0.586 0.594 0.897 0.738 0.896 0.133 0.450 0.406 0.141 0.181 0.139 
+
+415 57112 110099 32.13 14.51 14.47 25.74 29.44 29.43 0.924 0.470 0.480 0.704 0.859 0.866 0.144 0.568 0.572 0.180 0.150 0.159 
+
+Mean 32.30 14.04 14.55 24.52 25.92 30.25 0.932 0.460 0.465 0.734 0.764 0.900 0.134 0.553 0.530 0.215 0.192 0.140 
+
+Mip-NeRF 360 (4) 
+
+bicycle 25.10 20.85 † 20.85 † 20.85 23.70 24.60 0.758 0.453 † 0.453 † 0.453 0.670 0.745 0.207 0.263 † 0.263 † 0.262 0.263 0.189 
+
+counter 29.13 9.75 † 9.75 22.72 27.76 29.08 0.916 0.270 † 0.270 0.703 0.876 0.914 0.179 0.682 † 0.682 0.259 0.191 0.175 
+
+garden 27.57 18.70 † 18.70 † 18.70 19.86 27.32 0.866 0.299 † 0.299 † 0.299 0.367 0.863 0.106 0.292 † 0.292 † 0.292 0.267 0.105 
+
+room 31.48 8.62 † 8.62 11.13 11.40 30.92 0.923 0.061 † 0.061 0.463 0.508 0.915 0.196 0.638 † 0.638 0.609 0.603 0.194 
+
+Mean 28.32 14.48 14.48 18.35 20.68 27.98 0.866 0.271 0.271 0.480 0.605 0.859 0.172 0.469 0.469 0.355 0.331 0.166 
+
+DTU (4) 
+
+scan106 34.37 15.05 14.44 19.79 21.42 33.50 0.951 0.582 0.483 0.724 0.747 0.943 0.062 0.341 0.380 0.207 0.179 0.056 
+
+scan110 31.93 17.71 17.06 28.59 30.81 33.02 0.948 0.689 0.613 0.916 0.942 0.961 0.077 0.276 0.319 0.068 0.055 0.054 
+
+scan69 28.00 16.83 16.71 25.49 26.32 27.83 0.931 0.508 0.456 0.861 0.877 0.925 0.085 0.415 0.428 0.103 0.097 0.080 
+
+scan83 32.66 17.70 19.25 26.59 25.01 34.22 0.942 0.733 0.754 0.890 0.881 0.950 0.046 0.227 0.224 0.091 0.113 0.041 
+
+Mean 31.74 16.83 16.87 25.12 25.89 32.14 0.943 0.628 0.577 0.848 0.862 0.945 0.067 0.315 0.338 0.117 0.111 0.058 
+
+Table A5. Per-scene results: unknown camera poses (pose-free). Bold marks the best method in each row (excluding the gray reference).  
+
+> †
+
+marks failed runs, which take the worst score among the compared methods on that test case (Sec. 4.1 in the main text); dataset means include these values and match Tab. 1. CF, HT and MASt3R denote CF-3DGS, HT-3DGS and MASt3R+3DGS. COLMAP uses COLMAP poses and is a reference, not a competitor. 
+
+tive (temporary occlusions); and the restored, exposure-normalized images replace its training images, while its exposure modeling stays active (poor exposure). For tem-porary occlusions, both sides keep the same training-only SfM initialization so that only the masks differ. For pose-free pairs, the native comparison is 3R-GS versus standard 3DGS, both on MASt3R cameras and points. In the sparse-view benchmark, dense initialization also enabled 19 base-line runs that failed to initialize on native inputs. Those recoveries are reported separately from the 261 pairs used to compare PSNR gains. 
+
+Breakdown. Fig. A2 plots every pair, and Tab. A8 splits Tab. 2 by method and, for sparse views, by dataset. The mean gain shrinks for every method listed. For sparse views, the remaining gain is concentrated on forward-facing LLFF, while on DTU it falls from +3 .06 to +0 .35 dB. For pose-free reconstruction, the recovered-input gain of 3R-GS is negative on 13 of the 21 scenes. For exposure, every method has a negative mean gain on restored images. We retain the official implementations and hyperparam-eters when switching from native to recovered inputs, since our goal is to examine how existing training components behave as input quality improves. Sensitivity to this change is itself part of the behavior under study. 
+
+## E. Controlled Component Probes 
+
+In the shared gsplat trainer, each Stage 3 comparison in Sec. 5 in the main text varies the designated component or input condition while holding the remaining settings fixed. Additional checks use the official 3R-GS, Luminance-GS, and RobustSplat implementations, as specified below. Most probes train for 7k or 10k steps, since the effects they study appear early in training (Sec. 5.1 in the main text); the step count is given for each probe below. Seeds and scenes are fixed before any test metric is computed. 
+
+E.1. Camera Pose Optimization 
+
+Setup. We use six pose-free scenes with BA-refined cam-eras (DTU scan69 and scan106, CO3D 110 and 245, Tanks and Temples Barn and Ignatius) and the recovered point cloud of Ours. Each camera receives a 6-DoF pose offset applied on the left in the camera frame, optimized jointly with the Gaussians by Adam with learning rate 10 −4 (the same order as 3R-GS), decayed exponentially to 1% over 7k steps. Test cameras are aligned with the training-only Sim(3) protocol of Sec. B. 18 PSNR ↑ SSIM ↑ LPIPS ↓
+
+Scene 3DGS SpotLess WildGS DeSplat RobustS Ours 3DGS SpotLess WildGS DeSplat RobustS Ours 3DGS SpotLess WildGS DeSplat RobustS Ours 
+
+RobustNeRF (5) 
+
+android 24.09 24.67 25.27 24.98 25.49 25.11 0.825 0.843 0.850 0.851 0.865 0.849 0.155 0.145 0.146 0.130 0.110 0.120 crab1 30.95 33.10 31.56 36.28 36.81 34.99 0.954 0.958 0.950 0.968 0.969 0.970 0.115 0.122 0.133 0.079 0.104 0.062 
+
+crab2 30.17 33.90 30.00 35.03 34.94 34.04 0.915 0.949 0.920 0.954 0.956 0.954 0.175 0.143 0.182 0.103 0.134 0.092 
+
+statue 20.88 22.83 22.86 23.51 23.44 22.46 0.820 0.846 0.862 0.875 0.880 0.858 0.187 0.175 0.149 0.123 0.117 0.133 yoda 29.77 34.01 31.31 35.38 35.58 34.09 0.912 0.944 0.932 0.957 0.960 0.955 0.173 0.152 0.168 0.095 0.121 0.080 
+
+Mean 27.17 29.70 28.20 31.03 31.25 30.14 0.885 0.908 0.903 0.921 0.926 0.917 0.161 0.148 0.156 0.106 0.117 0.097 
+
+On-the-go (6) 
+
+corner 21.05 24.29 24.65 25.44 25.69 24.95 0.739 0.831 0.843 0.858 0.871 0.861 0.273 0.214 0.190 0.151 0.158 0.136 
+
+fountain 20.36 21.71 21.27 21.36 21.83 21.46 0.681 0.683 0.693 0.713 0.729 0.693 0.234 0.269 0.247 0.211 0.200 0.218 mountain 18.81 21.30 21.06 20.94 21.35 21.33 0.660 0.691 0.707 0.714 0.723 0.703 0.270 0.284 0.278 0.216 0.226 0.220 patio 16.78 22.19 21.52 18.62 22.08 21.25 0.692 0.819 0.816 0.782 0.840 0.826 0.261 0.171 0.171 0.186 0.140 0.134 
+
+patio high 16.57 21.08 22.09 21.96 21.89 22.32 0.583 0.732 0.763 0.789 0.793 0.794 0.387 0.268 0.223 0.189 0.190 0.177 
+
+spot 16.52 21.57 23.97 25.60 25.19 24.91 0.608 0.695 0.805 0.844 0.853 0.846 0.472 0.398 0.218 0.165 0.161 0.140 
+
+Mean 18.35 22.02 22.43 22.32 23.01 22.70 0.661 0.742 0.771 0.783 0.801 0.787 0.316 0.267 0.221 0.186 0.179 0.171 
+
+RealX3D (8) 
+
+Chocolate 20.35 22.42 21.40 22.43 22.36 22.05 0.639 0.674 0.664 0.670 0.675 0.657 0.261 0.281 0.291 0.231 0.241 0.218 
+
+Cupcake 21.77 30.28 27.45 30.44 29.30 30.09 0.889 0.934 0.924 0.944 0.941 0.945 0.156 0.127 0.133 0.095 0.108 0.075 
+
+GearWorks 17.09 17.51 19.73 20.01 17.66 19.42 0.758 0.770 0.814 0.828 0.800 0.804 0.277 0.322 0.258 0.218 0.261 0.208 
+
+Laboratory 16.86 27.98 24.76 28.96 29.16 27.81 0.755 0.885 0.870 0.908 0.901 0.899 0.274 0.182 0.181 0.124 0.149 0.117 
+
+Limon 14.68 19.88 20.88 22.18 21.39 21.55 0.573 0.672 0.692 0.708 0.695 0.669 0.431 0.360 0.291 0.247 0.270 0.249 MilkCookie 24.71 24.32 22.16 23.17 26.91 23.35 0.903 0.894 0.885 0.907 0.933 0.904 0.147 0.210 0.184 0.141 0.124 0.133 Popcorn 25.48 27.91 26.54 28.00 28.52 27.68 0.870 0.879 0.866 0.893 0.896 0.897 0.144 0.168 0.181 0.128 0.142 0.095 
+
+Ujikintoki 23.50 31.72 26.81 31.28 31.89 30.48 0.850 0.893 0.876 0.908 0.904 0.911 0.259 0.267 0.282 0.195 0.235 0.129 
+
+Mean 20.55 25.25 23.72 25.81 25.90 25.30 0.780 0.825 0.824 0.846 0.843 0.836 0.244 0.240 0.225 0.173 0.191 0.153 
+
+Table A6. Per-scene results: temporary occlusions (distractors). Bold marks the best method in each row. † marks failed runs, which take the worst score among the compared methods on that test case (Sec. 4.1 in the main text); dataset means include these values and match Tab. 1. WildGS and RobustS denote WildGaussians and RobustSplat. 
+
+PSNR ↑ SSIM ↑ LPIPS ↓
+
+Scene 3DGS Lum-GS LITA LL-GS Aleth Ours 3DGS Lum-GS LITA LL-GS Aleth Ours 3DGS Lum-GS LITA LL-GS Aleth Ours 
+
+LOM low light (5) 
+
+bike 6.39 17.70 10.96 19.45 – 27.30 0.077 0.775 0.561 0.801 – 0.861 0.533 0.365 0.629 0.330 – 0.222 
+
+buu 7.51 21.96 20.61 18.04 – 22.84 0.294 0.925 0.901 0.844 – 0.913 0.406 0.160 0.203 0.188 – 0.169 chair 6.06 18.52 20.95 18.40 – 24.24 0.150 0.858 0.860 0.834 – 0.906 0.624 0.319 0.295 0.325 – 0.253 
+
+shrub 8.18 14.32 18.33 18.28 – 20.77 0.046 0.671 0.650 0.675 – 0.754 0.577 0.284 0.383 0.286 – 0.233 
+
+sofa 6.29 23.22 18.39 17.34 – 23.74 0.208 0.903 0.862 0.839 – 0.923 0.566 0.292 0.318 0.357 – 0.249 
+
+Mean 6.88 19.14 17.85 18.30 – 23.78 0.155 0.826 0.767 0.798 – 0.871 0.541 0.284 0.366 0.297 – 0.225 
+
+RealX3D low light (9) 
+
+BlueHawaii 7.49 12.15 – 17.35 – 18.00 0.059 0.589 – 0.554 – 0.723 0.708 0.516 – 0.544 – 0.402 
+
+Chocolate 7.89 13.36 – 16.52 – 17.16 0.091 0.252 – 0.405 – 0.537 0.667 0.577 – 0.602 – 0.448 
+
+Cupcake 4.43 19.00 – 11.62 – 15.34 0.069 0.799 – 0.563 – 0.732 0.667 0.284 – 0.327 – 0.212 
+
+GearWorks 6.90 8.09 – 10.15 – 16.34 0.075 0.495 – 0.279 – 0.688 0.636 0.554 – 0.539 – 0.407 
+
+Laboratory 7.61 10.37 – 15.73 – 17.99 0.044 0.150 – 0.430 – 0.746 0.548 0.513 – 0.507 – 0.353 
+
+MilkCookie 6.20 16.45 – 10.37 – 16.62 0.056 0.619 – 0.394 – 0.718 0.606 0.501 – 0.511 – 0.352 
+
+Popcorn 7.47 13.73 – 14.36 – 18.05 0.064 0.230 – 0.399 – 0.646 0.715 0.440 – 0.559 – 0.345 
+
+Sculpture 6.06 12.86 – 11.40 – 16.69 0.027 0.337 – 0.213 – 0.540 0.722 0.528 – 0.650 – 0.414 
+
+Ujikintoki 6.24 10.77 – 17.44 – 19.78 0.065 0.615 – 0.583 – 0.711 0.810 0.564 – 0.436 – 0.389 
+
+Mean 6.70 12.98 – 13.88 – 17.33 0.061 0.454 – 0.424 – 0.671 0.676 0.498 – 0.519 – 0.369 
+
+LOM over-exposure (3) 
+
+bike 9.63 24.26 – – 21.26 26.58 0.736 0.872 – – 0.836 0.901 0.265 0.142 – – 0.291 0.093 
+
+chair 11.12 21.90 – – 20.05 23.35 0.803 0.851 – – 0.884 0.897 0.256 0.180 – – 0.304 0.146 
+
+shrub 10.34 16.37 – – 17.06 21.99 0.660 0.806 – – 0.644 0.867 0.205 0.151 – – 0.338 0.125 
+
+Mean 10.36 20.85 – – 19.46 23.97 0.733 0.843 – – 0.788 0.888 0.242 0.158 – – 0.311 0.121 
+
+Table A7. Per-scene results: poor exposure. Bold marks the best method in each row. † marks failed runs, which take the worst score among the compared methods on that test case (Sec. 4.1 in the main text); dataset means include these values and match Tab. 1. Lum-GS, LITA and Aleth denote Luminance-GS, LITA-GS and Aleth-NeRF. LITA-GS is evaluated on LOM only; Aleth-NeRF on over-exposure only. Ours uses DarkIR for low light and LCDPNet for over-exposure. 
+
+19 Setting Method / subset Pairs Native Recovered Shrinks Sparse FSGS 87 +2.27 +0.33 71 CoR-GS 87 +2.60 +0.81 75 DropGaussian 87 +2.84 +1.19 68 LLFF 72 +3.42 +2.41 48 DTU 129 +3.06 +0.35 119 Mip-NeRF 360 42 +1.41 +0.62 37 Blender 18 −1.71 −2.29 10 Pose-free 3R-GS 21 +1.69 −0.89 18 Transient SpotLess 19 +3.80 +0.36 17 WildGaussians 19 +2.89 +0.19 18 DeSplat 19 +4.48 +0.79 18 RobustSplat 19 +4.79 +1.12 17 Exposure Luminance-GS 14 +8.86 −2.20 14 LITA-GS (LOM) 5 +10.96 −0.55 5LL-Gaussian 14 +8.70 −0.70 14 Aleth-NeRF 3 +9.10 −2.11 3
+
+Table A8. Breakdown of Tab. 2. Mean PSNR gain (dB) of each specially-designed method over standard 3DGS on the same in-puts, before (Native) and after (Recovered) input recovery. Shrinks 
+
+counts pairs with ∆g < 0.     
+
+> −50510 15
+> −10
+> −505
+> shaded: gain shrinks (338 of 394 pairs)
+> gnative (dB)
+> grecovered  (dB)
+> Sparse views (261) Pose-free (21) Distractors (76) Poor exposure (36)
+
+Figure A2. Every matched pair of Tab. 2. Each point is one specially-designed method on one test case. Points below the dashed diagonal ( ∆g < 0, shaded) are pairs whose advantage over standard 3DGS shrinks after input recovery; points below the horizontal line perform worse than standard 3DGS on the same re-covered inputs. 
+
+Controlled error injection (Fig. 4a in the main text). 
+
+Starting from the BA cameras, we rotate every training cam-era about its center by a fixed angle in a random direction (0, 0.02, 0.05, 0.1, 0.2, or 0.5◦; the same perturbation per scene                      
+
+> Injected ( ◦)Error before ( ◦)Error after ( ◦)∆PSNR (dB) 00.052 0.067 −0.74 0.02 0.059 0.067 −0.63 0.05 0.075 0.063 −0.01 0.1 0.117 0.065 +1.23 0.2 0.207 0.062 +3.15 0.5 0.497 0.074 +5.87
+
+Table A9. Pose optimization versus initial camera error (six scenes, 7k steps). ∆PSNR is pose optimization minus fixed cam-eras. Errors are mean training-camera rotation errors before and after training. 
+
+for both settings). Each angle is trained once with fixed cameras and twice with pose optimization. Tab. A9 lists the results. The gain from pose optimization rises monotoni-cally with the initial error and crosses zero between 0.05 ◦
+
+and 0.1◦, just above the error left by BA ( 0.052 ◦). After training, the rotation error ends near 0.065 ◦ regardless of where it started, which explains the crossover: pose opti-mization corrects cameras whose error is above this level and adds error to cameras below it. 
+
+Gradient direction and step size. In a diagnostic run that only adds logging, we record for every step in several win-dows (steps 0–99, 500–549, 1000–1049, 3000–3049, 6950– 6999) the negative pose gradient of the sampled camera, the update actually applied by Adam to all cameras, and the per-camera error before and after the step. Errors and cor-rection directions are measured in a frame fixed at the start of training, so that the alignment does not change between steps. On BA cameras, the negative gradient of the sampled camera has a mean cosine of +0 .28 with the true correction direction in the first 100 steps, and about six in ten sampled updates reduce that camera’s error. At the same time, Adam momentum keeps moving the cameras that are not sampled in the current step; 81% of these moves point away from the correction, and they dominate the net error change. The mean BA error rises from 0.052 ◦ to 0.081 ◦ by step 500. Af-ter about 3k steps the cosine is near zero for every error level and learning rate, and the fraction of improving steps is 43– 56%, close to chance. Fig. A3 shows these cosines for all in-jected error levels. With learning rates 3 × 10 −5, 10 −4, and 
+
+3 × 10 −4, the zero-gain crossover moves to 0.059 ◦, 0.072 ◦,and 0.101 ◦ (Fig. 4c in the main text). 
+
+Delayed pose optimization. Starting pose optimization at step 3k instead of step 0 reduces the loss on BA cam-eras from −0.74 to −0.17 dB, but also reduces the gain on raw VGGT-Ω cameras from +2 .38 to +0 .66 dB, because the Gaussians have already adapted to the initial cameras. 20 k Mean intensity Fixed Learnable Gain 0.1 0.049 6.19 20.02 +13.84 0.2 0.097 7.15 18.53 +11.37 0.35 0.170 8.83 18.05 +9.21 0.5 0.243 10.89 17.75 +6.86 0.7 0.341 14.65 17.54 +2.89 0.85 0.414 18.97 17.50 −1.46 1.0 0.487 25.04 17.50 −7.53 1.15 0.558 23.66 17.50 −6.16 1.3 0.628 17.69 17.45 −0.24        
+
+> Table A10. Learnable target versus input exposure (LOM
+> bike ,chair ,sofa ; 10k steps; PSNR in dB). k= 1 is the restored input used by Ours.
+
+Optimizer. The reversal is not specific to Adam. With SGD at learning rates 10 −3 and 3×10 −3, pose optimization gives +2 .29 and +1 .26 dB on raw cameras, and −2.62 and 
+
+−4.56 dB on BA cameras (Adam: +2 .38 and −0.76 dB). Updating only the sampled camera (selective Adam) re-duces the loss on BA cameras but also removes most of the correction on raw cameras. 
+
+Official 3R-GS. Comparing the training poses written by the official 3R-GS with its BA input poses, 3R-GS increases the rotation error in 14 of 21 scenes ( e.g ., Ignatius 0.012 ◦ →
+
+0.157 ◦, Horse 0.054 ◦ → 0.452 ◦). On these 14 scenes, 3R-GS is on average 1.39 dB below Ours; on the other 7 scenes, where its poses do not get worse, the two differ by only 0.11 dB on average. 
+
+E.2. Learnable Image Targets 
+
+Setup. We use LOM bike , chair , and sofa . To vary exposure quality without adding new artifacts, we multiply the restored training images by a scale k and train for 10k steps. The learnable target follows Luminance-GS: each training view has a monotone 16-knot tone curve Φθ ap-plied to the training image, and a brightness prior pulls the mean intensity of Φθ (I) (averaged over pixels and RGB channels) towards 0.45. The loss is Lphoto (R(G), Φθ (I))+ 
+
+w (mean(Φ θ (I)) −0.45) 2. The fixed target uses Φθ (I) = I.We report PSNR and color-calibrated PSNR (cc-PSNR), where each rendering is first mapped to the ground truth by the best per-image affine color transform. cc-PSNR thus discounts global color and exposure differences, but still counts all other appearance errors. 
+
+Exposure sweep (Fig. 4b in the main text). Tab. A10 shows that the learnable target gives nearly the same PSNR (17.5–20 dB) at every exposure, while the fixed target fol-lows the input quality. The gain is large on dark inputs and negative near the restored exposure.                                 
+
+> Photo + prior Photo only Prior only
+> kFixed (full) (no prior) (photo detached) 0.1 29.48 29.99 20.96 30.46 0.5 30.52 25.81 26.74 30.47 1.0 30.51 25.93 26.59 30.40
+> Table A11. cc-PSNR (dB) of the four target variants (mean over LOM bike ,chair ,sofa ; 10k steps). k= 0 .1and 1.0average two seeds; k= 0 .5uses one seed. These values are plotted in Fig. 5a in the main text.
+
+Contrast collapse (Fig. 5 in the main text). To separate the roles of the photometric loss and the brightness prior, we run a 2 × 2 design: the photometric loss either updates θ or sees a detached target Φθ (I), and the prior is either on or off. The Gaussians always receive the full photometric gradient. We measure target contrast as the standard deviation of the target luminance divided by that of the input, on eight fixed training views. On restored inputs ( k = 1 ), whenever the photometric loss can update θ, the target contrast decreases throughout training; on bike it falls to 14% of the input after 10k steps with the full learnable target. With the prior alone, the bike target keeps 92% of its contrast at k = 1 .On dark inputs the ratio is above 1 for every variant that uses the prior, because the prior brightens the target. Tab. A11 gives cc-PSNR for all four variants: cutting the photometric gradient to θ brings cc-PSNR close to the fixed-target level at all three exposures (see Fig. A4 for the targets on all three scenes), while both variants in which the photometric loss updates θ lose 4–5 dB on restored inputs. 
+
+Official Luminance-GS. We ran the official Luminance-GS on restored LOM images with its learnable target on (native) or replaced by the fixed restored image, three seeds each. Across the runs that converge, enabling the learnable target loses 2.2–3.6 dB PSNR: 2.2–2.5 dB on sofa over three seeds and 3.6 dB on chair . On sofa , about 2.0 dB of this loss remains after affine color calibration, so it is not only a global color shift. The other two chair seeds di-verge with the learnable target. On the raw dark images, the same learnable target is 12–17 dB better than a fixed target, of which about 3 dB remains after color calibration. 
+
+Per-view affine color maps. A related appearance com-ponent applies a per-view 3 × 3 color matrix and bias to the rendering before the loss, as in exposure-compensation methods. On restored LOM images (10k steps), free per-view maps lower PSNR by 0.8–1.9 dB while cc-PSNR is unchanged, because the mean of the maps over views is not constrained and drifts during training. Fixing this mean to the identity at every step removes the loss. 21 .05 .1 .2 .5      
+
+> 00.5
+> Current rotation error ( ◦)Cosine with correction
+> (a) Negative pose gradient (sampled camera)
+> steps 0–99 step 500 step 3k step 7k
+> .05 .1 .2 .5
+> 00.5
+> Current rotation error ( ◦)
+> (b) Executed Adam update (sampled camera)
+
+Figure A3. Pose updates point toward the correction early in training and lose their direction after the Gaussians adapt. Mean cosine (error bars: std over six scenes) between the pose update and the true correction direction, at four training windows and six injected error levels (Tab. A9). Early updates are aligned even on accurate BA cameras (leftmost points); after about 3k steps the cosine is near zero at every error level.   
+
+> bike chair sofa
+> Full learnable Prior only
+
+Figure A4. Target contrast collapse on all three LOM scenes (restored inputs, k = 1 , 10k steps; extends Fig. 5b–e in the main text). Each strip shows the training input, the learned target Φθ (I), and the rendering. With the full learnable target (top), the target loses contrast and the rendering follows it; when the photometric gradient to θ is cut (bottom), the target keeps the contrast of the input.            
+
+> LLFF DTU Component −base MVS VGGT-ΩMVS VGGT-Ω
+> Depth correlation loss +0.70 +0.30 +2.16 +0.63
+
+Table A12. Gain of the depth prior under two initializations 
+
+(PSNR change in dB, four scenes per dataset, 10k steps; plotted in Fig. 6a in the main text). DTU is evaluated with object masks. 
+
+E.3. Depth Priors and Dropout in Sparse Views 
+
+We use four LLFF scenes ( fern , fortress , room ,
+
+trex ) and four DTU scans (8, 40, 63, 114) with three training views, and train for 10k steps from either a training-only MVS point cloud (similar to the native inputs of the specially-designed methods) or the VGGT-Ω point cloud of Ours. Each variant adds one component to the base recipe: an FSGS-style Pearson depth-correlation loss against VGGT-Ω depth on the training views (weight 0.05), or DropGaussian-style opacity dropout (rate increasing lin-early to 0.2 with 1/(1 − p) compensation). Tab. A12 lists the results. With the VGGT-Ω initializa-tion, the depth of the initial points already matches the depth prior (Pearson r between 0.58 and 0.998, at least 0.82 in 7 of 8 scenes, 100% pixel coverage), and the depth-loss gain falls by more than half on both datasets. With MVS ini-tialization, the correlation ranges from −0.17 to 0.91, and initial points cover 23–100% of the pixels. On LLFF, opac-ity dropout changes sign, from −1.41 dB with MVS points to +0 .51 dB with VGGT-Ω points: once the initialization is dense, the main risk shifts from missing geometry to over-fitting the three training views. 
+
+E.4. Remaining Gains under Temporary Occlusions 
+
+Setup. We use six scenes covering a range of mask qual-ity and of the advantage of specially-designed methods: RobustNeRF yoda and statue , On-the-go mountain 
+
+and patio , and RealX3D Cupcake and MilkCookie .Standard 3DGS and the official RobustSplat receive the same recovered masks and the same training-only SfM ini-tialization; the external mask is multiplied into Robust-Splat’s own mask, so its online masking and delayed densi-fication stay active. Both are trained for 30k steps with two seeds. 
+
+Repairing missed distractors. We estimate the distrac-tors missed by the recovered masks without using any specially-designed method: the residual of standard 3DGS at 7k steps on the training views, thresholded at 0.1, cleaned by morphological opening, restricted to connected regions larger than 0.1% of the image, and dilated by 2 pixels. 22 Recovered + Suspected + RobustSplat Scene masks missed regions residual regions                      
+
+> yoda +3.32 +3.18 +3.07
+> statue +0.97 +0.51 +0.82
+> mountain +1.37 +1.20 +1.13
+> patio +0.81 +0.76 +0.33
+> Cupcake +1.20 +0.01 +0.61
+> MilkCookie +2.15 +2.32 +2.02 Mean +1.64 +1.33 +1.33
+
+Table A13. RobustSplat gain over standard 3DGS (dB) after repairing missed distractors in the shared masks. Mean of two seeds. 
+
+We then additionally exclude all of these regions from the loss, or, as a cross-check, all regions that RobustSplat it-self cannot explain. The 102 control runs in the main text cover these settings together with an intermediate-repair setting and an area-matched placement control on a sub-set of scenes, for both methods and two seeds (two seed-0 reference runs are reused from the main comparison). Tab. A13 shows that excluding all suspected missed dis-tractors lowers the mean gain of RobustSplat only from 
+
++1 .64 to +1 .33 dB ( −0.31 dB, Sec. 5.2 in the main text), and excluding the RobustSplat residual regions gives the same result. Five of the six scenes keep a gain of at least 0.5 dB. 
+
+Where the remaining gap comes from. We compare standard 3DGS and RobustSplat pixel by pixel on all test views. On yoda and Cupcake , the worst 10% of test views account for 91% and 83% of the MSE gap. On yoda ,about 10% of the test views are covered by a gray haze in standard 3DGS (11–14 dB versus 32–36 dB for Robust-Splat). The haze is geometric: in these views the rendered depth of standard 3DGS is 1/5 to 1/7 of the scene depth, and it consists of many low-opacity Gaussians in front of the cameras that are nearly transparent in the training views. On MilkCookie , the gap is spread over all views and half of it disappears after a per-image affine color correction; its training images also have the largest brightness variation of the six scenes. Fig. A5 shows examples. 
+
+Generic training changes. Keeping the masks and ini-tialization fixed, we change one part of standard 3DGS at a time. 3DGS-MCMC [28] replaces the densification strategy (refinement from 500 to 25k steps, a Gaussian budget equal to the final count of standard 3DGS on the same scene, and the default opacity and scale regularizers of 0.01). A per-view 3 × 4 affine color transform is applied to the rendering in the training loss only, and not at test time. RobustSplat’s delayed densification window (10k–20k steps) is tested as a third change.                                              
+
+> Scene 3DGS +Delay MCMC +Affine RobustSplat
+> yoda 31.78 31.19 35.17 30.53 35.09
+> statue 22.04 22.38 23.09 22.27 23.01
+> mountain 20.04 16.79 22.16 20.24 21.41
+> patio 21.15 20.66 21.43 21.46 21.96
+> Cupcake 29.40 29.22 29.30 29.58 30.60
+> MilkCookie 24.02 22.26 24.02 26.76 26.17 Mean PSNR 24.74 23.75 25.86 25.14 26.38
+> Mean LPIPS 0.151 0.175 0.118 0.146 0.138
+
+Table A14. Generic 3DGS training changes under the same recovered masks and initialization (PSNR in dB). 3DGS and RobustSplat average two seeds on every scene; the three variants average two seeds on yoda and MilkCookie and use seed 0 on the other scenes. These are the values plotted in Fig. 6b in the main text. 
+
+Tab. A14 shows that 3DGS-MCMC reduces the mean gap to RobustSplat from 1.64 to 0.52 dB and gives a lower LPIPS than RobustSplat on five of the six scenes (mean 0.118 vs. 0.138). On the yoda view of Fig. A6, it removes the haze and raises PSNR from 14.30 to 36.48 dB. The per-view color transform targets cross-view color inconsistency and helps most on MilkCookie , the scene with the largest brightness variation, where it exceeds RobustSplat. In con-trast, adopting RobustSplat’s delayed densification window lowers the mean PSNR by 1.0 dB, so its advantage does not come from this schedule. 23 Figure A5. Error maps on the test view with the largest gap. Columns: GT, standard 3DGS, RobustSplat, error of 3DGS, error of RobustSplat, and their difference (red: 3DGS worse). Top: yoda , where 3DGS renders a near-camera haze. Bottom: MilkCookie ,where 3DGS has a global color shift. Both methods use the same recovered masks and initialization.    
+
+> Standard 3DGS (14.30 dB) 3DGS-MCMC (36.48 dB) RobustSplat (35.97 dB) GT
+
+Figure A6. A generic densification change removes the near-camera floaters on yoda (test view 1extra135 ; extends Fig. 6c in the main text). All three use the same recovered masks and initialization. Replacing only the densification strategy of standard 3DGS with 3DGS-MCMC removes the haze, without any occlusion-specific module. 
+
+24 F. Additional Qualitative Results 
+
+Fig. A7 extends Fig. 3 in the main text (same scenes, views, and specially-designed methods) with a degraded training input or a reference image, and the vanilla 3DGS result, for each row. For sparse views and pose-free reconstruction the training images themselves are not degraded, so the first column shows the held-out reference image of the displayed view; it is not a training input. For the pose-free row, vanilla 3DGS uses MASt3R cameras and points, because standard 3DGS needs cameras. 
+
+Input / Reference Vanilla 3DGS Task-Specific Ours GT 
+
+> Sparse Views Pose-Free Transient Exposure
+
+Figure A7. Qualitative comparisons for the held-out views in Fig. 3. The native-input task-specific methods are CoR-GS, 3R-GS, RobustSplat, and LL-GS from top to bottom; the pose-free vanilla reference uses MASt3R cameras and points. For sparse-view and pose-free tasks, the Input / Reference column displays the held-out reference image of the shown view (not a training input); for transient and exposure tasks, it shows a neighboring degraded training image. Every reconstruction and GT image within each row uses the same held-out test view. 
+
+25

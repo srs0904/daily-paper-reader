@@ -1,0 +1,983 @@
+Title: VersoGS: Editing the Hidden Side of a 3D Gaussian Scene from a Single Image
+
+URL Source: https://arxiv.org/pdf/2612.02267v1
+
+Published Time: Wed, 02 Dec 2026 04:47:15 GMT
+
+Number of Pages: 30
+
+Markdown Content:
+# VersoGS: Editing the Hidden Side of a 3D Gaussian Scene from a Single Image 
+
+## Boyu Wei ∗ Chuanzhi Xu ∗† Xuanhua Yin Yiyang Li School of Computer Science, The University of Sydney, Sydney, Australia 
+
+chuanzhi.xu@sydney.edu.au github.com/nortable/VersoGS (a) EDIT:  P changed  N unchanged  hidden    
+
+> Edited view
+> P
+> Noriginal
+> novel view
+> edited view
+> novel view: the side the edited view does not see
+> Baek et al. EbSynth Ours
+
+(b) PROPAGATE:  P spreads to hidden copies.     
+
+> novel view
+> Edited view Baek et al. Ours
+> P
+> visible copy recolored hidden copy missed hidden copy recolored
+
+(c) STOP:  N keeps visible look-alikes unchanged.     
+
+> novel view
+> Edited view EbSynth Ours
+> N
+> P
+> left copy kept by user kept copy recolored kept copy unchanged
+
+Figure 1. Each panel shows the edited view and novel-view results of VersoGS (Ours) and of the prior methods Baek et al . [2] and EbSynth [17]. In (a), the red box marks the hidden part of the edited vanity, and the blue box marks a cabinet that the user kept unchanged. 
+
+## Abstract 
+
+3D Gaussian Splatting (3DGS) scenes render in real time and are now edited as assets, most directly by editing one rendered view in a 2D image editor. However, one edited view shows only part of the edit. The view hides the far side of the object and does not show whether identical objects elsewhere in the scene should change. Most existing single-image editors fit the scene to views derived from the edit and do not reach hidden surfaces, whereas methods that spread the edit by appearance reach hidden surfaces but also recolor the background. Even so, the view also marks where the edit stops, because every pixel that the user saw and kept unchanged shows a surface that the edit does not reach. We present VersoGS, a feed-forward model that com-pares every Gaussian with the Gaussians under changed and unchanged pixels and predicts its new color in three 
+
+> ∗
+
+Equal contribution. †Corresponding author. 
+
+stages. The edit scope selects the Gaussians of the edited object, including its hidden side. The color transfer carries a local color map from the changed pixels to these Gaus-sians. An optional instance propagation extends the edit to hidden copies only when no visible copy keeps its color. Once a scene is encoded, an edit from any view takes about two seconds, without optimization or rendering. On Ver-soBench, a new benchmark with ground truth for hidden surfaces, VersoGS raises the peak signal-to-noise ratio in-side the edited region by 3.7 dB over the best of ten baselines that take a single edited view. On repeated objects, the in-stance propagation lowers the color error on hidden copies by a third and changes only 2% of the background. 
+
+## 1. Introduction 
+
+3D Gaussian Splatting (3DGS) [18] reconstructs a scene as a set of Gaussians that renders in real time, and such scenes 1arXiv:2612.02267v1 [cs.CV] 1 Dec 2026 are increasingly edited as assets. For appearance, the most direct interface is an image. A user recolors an object in one rendered view with any 2D tool and expects the whole scene to follow (Fig. 1). This interface keeps the precision of mature image editors, and recent methods adopt it. They propagate the edit to other views by matching and fine-tune the scene [2, 16], fit the scene to the edited view directly [21, 23] or as a style reference [26], or generate edited views with video and multi-view diffusion models [8, 9]. These methods share one mechanism. They turn the edit into target images and optimize the scene until its render-ings match, which gives precise edits on the surfaces that the target images show. However, the edit then reaches a Gaussian only if some target image shows that Gaussian in its new color. Surfaces that the edited view does not see have no counterpart in it, so matching does not edit them, and generated views drift away from the actual asset. Meth-ods that relate the edit to appearance behave the other way. Edit propagation in images and videos [1, 17] and recolor-ing through color networks or palettes [6, 13, 25] spread the edit to surfaces of similar color. These methods reach hid-den surfaces, but for an edit of one object they also recolor the background. As a result, existing methods either miss the hidden side of the edit or change the rest of the scene along with it (Fig. 1a). The underlying difficulty is that one view does not fully determine the edit. The view shows how the surfaces it sees have changed. It shows neither the back of a recolored chair nor the identical chairs elsewhere in the room, and the same view can come from an edit of this chair or from an edit of every chair of its kind. A segmentation of the scene [5, 37] might seem to answer these questions. However, a segmen-tation labels each Gaussian once per scene, whereas the ex-tent of an edit changes from one edit to the next. Therefore, an editor has to decide for every Gaussian, including those that the edited view does not show, whether the edit con-cerns it and what its new color should be. Despite this ambiguity, the edited view holds more evi-dence than the change itself. Every pixel that the user saw and kept unchanged shows a surface that the edit does not reach. The changed and the unchanged pixels form two sets of examples, and the extent of the edit then becomes a com-parison in which a Gaussian follows the edit when it resem-bles the changed surfaces more than the unchanged ones. The same comparison can decide where the edit ends on the visible surface, how far it extends behind that surface, and whether a hidden copy of the edited object follows. In this paper, we present VersoGS, whose name comes from verso, the back of a page. VersoGS is a feed-forward model that completes a single-image edit inside a 3DGS scene (Fig. 2). It takes the Gaussians under changed pix-els as positive seeds and those under unchanged pixels as negative seeds, and it makes the comparison above in three stages. The edit scope selects the Gaussians that the edit concerns, including those on the hidden side of the edited object, and the color transfer gives the edit to a hidden Gaussian only when the Gaussian resembles the positive seeds more than the negative ones (Fig. 1a). The optional instance propagation extends the edit to other copies only when the view shows no copy that the user kept unchanged (Fig. 1b,c). Once the scene is encoded, VersoGS returns a standard 3DGS file in about two seconds per edit. Measuring such edits requires ground truth on the sur-faces that the edited view does not see. Therefore, we build VersoBench, in which every edit of an indoor Blender scene is rendered from many views, for single objects and for objects with several copies. On single objects, VersoGS matches the ground truth in novel views more closely than ten baselines that take a single edited view. On repeated objects, it reaches the error of the best baselines on hidden copies with a small fraction of their changed background, and it extends none of the edits in which the user kept a visible copy unchanged. Our contributions can be summarized as follows. • We show that the unchanged part of an edited view is evi-dence of where the edit stops. It settles what the changed pixels leave open, namely how far the edit extends over similar surfaces and whether hidden copies follow. • We present VersoGS, which turns this evidence into a comparison of every Gaussian with the seeds under changed and unchanged pixels, and completes an edit on hidden surfaces and copies in one forward pass without per-scene optimization. • We build VersoBench, with multi-view ground truth for hidden surfaces and repeated objects. On VersoBench, VersoGS outperforms ten baselines, both 2D propagation and 3D fitting methods. 
+
+## 2. Related Work 
+
+Editing Gaussian Scenes from 2D Guidance. Text-driven editors such as Instruct-NeRF2NeRF [14], GaussianEdi-tor [11], DGE [10], GaussCtrl [33] and EditSplat [19] edit renderings of the scene with an instruction-following diffu-sion model and fit the scene to them. Given an edited view, Baek et al . [2] and ICE-G [16] propagate it by matching and fine-tune the scene, while Luo et al . [23], Instant Coloriza-tion [21] and ReGS [26] fit the scene to it directly or as a style reference. ViP3DE [8], Omni-3DEdit [9] and JointE-dit3D [42] generate edited views with video and multi-view diffusion priors. VF-Editor [28] predicts per-Gaussian changes from text in one pass, while ShapeUP [12] and SplatPainter [40] edit single objects from edited images. However, the text-driven and image-driven editors optimize or regenerate the scene for every edit, and the optimiza-tion reaches only the surfaces that their target views show, whereas the other editors take a text instruction or a single 2object rather than an edited view of a scene. In contrast, VersoGS compares every Gaussian of the given scene with the seeds of one edited view instead of matching rendered targets, so it edits a whole scene in one forward pass and also reaches the Gaussians that no target view shows. 
+
+Recoloring and Edit Propagation. VIRGi [25] recolors its own Gaussian representation by tuning its color net-work and a soft segmentation network on a recolored image, while RecolorNeRF [13] and Chao and Gingold [6] expose a few scene palette colors for editing. ReTouchGS [35] fits a scene-level color lookup table to one edited view and its original rendering. In 2D, edit propagation takes the edits at sparse user strokes as constraints and spreads them by appearance [1, 22, 36]. Learned colorization takes sparse color hints as input [38], EbSynth [17] propagates an edited frame through a video, and CHROMA [30] aligns appear-ance across views in one pass. However, these methods de-cide by appearance which surfaces an edit concerns. For an edit of one object, they also recolor other surfaces of a sim-ilar color, and they can miss a hidden part of the object that has another color. Instead, VersoGS decides for each Gaus-sian from what the user changed and what the user kept un-changed, so surfaces that resemble the kept ones stay out of the edit, while the hidden side of the edited object stays in it. 
+
+Feed-Forward 3D Models and Segmentation. Feed-forward networks such as pixelSplat [7], LRM [15] and VGGT [32] reconstruct objects and scenes from images in one pass, while SceneSplat [20] predicts semantic features directly from the Gaussians of a scene. Gaussian Group-ing [37], SAGA [5] and LangSplat [29] assign Gaussians to objects or concepts by lifting 2D masks or language features into the scene, and SAM 3 [4] finds all image instances that match an exemplar. However, these models answer from the scene or the prompt alone, whereas the extent of an edit depends on the edit itself, because one edit covers half of an object, another one of two identical objects, and a third every copy. Therefore, VersoGS keeps their feed-forward setting and semantic features but conditions every decision on the edited view, so the same scene gets a different selec-tion for every edit. 
+
+## 3. VersoGS 
+
+VersoGS edits the appearance of a 3DGS scene from one edited view in a single forward pass (Fig. 2). The input is a scene with its cameras, the original view I rendered from one of these cameras, and the edited view E that the user made from I. The output is the same scene with a new view-independent color for every Gaussian. The network weights are shared by all scenes, the semantic features and a voxel table are computed once per scene, and all other quantities per edit. Every stage reads the images only at the projected Gaussian centers, so the scene is rendered only during training (Sec. 3.5). 
+
+3.1. Candidate Gaussians and Seeds 
+
+Scene and Edit. A scene is a set of Gaussians 
+
+{(μi, Σi, α i, ci, hi)} with mean μi, covariance Σi, opac-ity αi, view-independent color ci ∈ [0 , 1] 3 and higher-order spherical-harmonic coefficients hi [18]. VersoGS changes 
+
+ci and keeps all other parameters, so the edited scene loads into any 3DGS renderer. The changed region D is the set of pixels where E and I differ by more than a threshold τ .
+
+Candidate Gaussians. An edit can concern Gaussians that the view does not see, such as the far side of the edited object. Therefore, the candidates are all Gaussians in front of the camera, at any depth, whose centers project into an enlarged bounding box of D. Each candidate i receives a token xi that holds its own parameters, its projected position and depth, and the colors and DINOv3 features [31] of I
+
+and E at its projected center (Appendix A.1). A pretrained SceneSplat encoder [20] gives a semantic feature si to every Gaussian, once per scene. 
+
+Positive and Negative Seeds. The seeds are the candidates on the surface that the edited view shows. Without render-ing, a candidate counts as visible when its depth lies within 3% of a depth buffer of the opaque Gaussian centers (Ap-pendix A.1). Visible candidates that project into D form the positive seeds P, the Gaussians that the user changed, and visible candidates outside D form the negative seeds N , the Gaussians that the user saw and kept unchanged. 
+
+3.2. Edit Scope 
+
+The positive seeds cover the visible part of the edited ob-ject, and the edit scope extends this selection to the hidden part and stops it at the boundary of the edit. Semantic fea-tures alone cannot draw this boundary, because a semantic segmentation selects every chair when one chair was recol-ored, and an instance segmentation selects the whole chair when only its seat was. Therefore, the edit scope reads the edit and the geometry together. 
+
+Edit-Conditioned Geometry. A global edit vector e,which a small transformer pools from the DINOv3 features of I, of E and of their difference, summarizes what changed in the image. Two point transformers [34] then compute the geometric feature gi of every candidate, the first in world coordinates and the second in the image coordinates and log depth of the camera, and feature-wise linear modula-tion (FiLM) [27] by e lets the same geometry give different features for each edit. 
+
+Comparison with the Seeds. A seed readout lets every candidate attend separately to the positive and to the nega-tive seeds. The semantic evidence computes the same com-parison in closed form, from the cosine similarities of si to the mean features of P and of N , and from the discriminant evidence, the projection of si on the linear discriminant that 3Input                            
+
+> I
+> E
+> P
+> N
+> 3DGS
+> 1Edit scope
+> Candidate tokens Edit-conditioned geometry Seeds depth buffer
+> Comparison with the seeds DINOv3
+> parameters position colors features
+> SceneSplat
+> si
+> pool e
+> FiLM
+> Point transformers
+> world space image space
+> xi
+> gi
+> PN
+> seed tokens
+> seed readout
+> attention
+> semantic evidence
+> cosine
+> identity evidence
+> MLP u
+> mean
+> zi
+> MLP p+
+> σ
+> max P− max N
+> ×β
+> pi
+> PCA view of zi
+> pi
+> P
+> N
+> P
+> N
+> 2Color transfer
+> keys
+> aik
+> write-back
+> support ρibefore
+> after
+> 3Instance propagation
+> mj0.98
+> q0.58 extended
+> mj0.97
+> q0.01 not extended
+> Rendering loss training only 4 views
+> ≈Δrendered Δground truth
+> ϕ,π
+
+Figure 2. Overview of VersoGS. Red marks the positive seeds and the edit, blue marks the negative seeds and what the user kept unchanged, and orange marks hidden Gaussians. Snowflakes mark the two frozen encoders, and the three numbered parts follow Secs. 3.2 to 3.4. 
+
+separates P from N . The geometric feature, the semantic feature, the seed readout and the semantic evidence form the candidate embedding zi, from which a scope head MLP p
+
+predicts a logit (Appendix A.2). 
+
+Identity Evidence and Scope. Semantic features tell a chair from a table, but they do not show where one chair ends and the next begins, and many false selections fall where two objects touch. Therefore, an identity head maps every candidate to a unit-length embedding ui =MLP u([ gi, si]) , trained so that the Gaussians of one object instance lie close together. The best match of a candidate among the positive seeds and among the negative seeds en-ters the scope with a learned gain β:
+
+pi = σ
+
+
+
+MLP p(zi) + β  max  
+
+> k∈P
+
+u⊤ 
+
+> i
+
+uk − max  
+
+> n∈N
+
+u⊤ 
+
+> i
+
+un
+
+
+
+, (1) where σ is the sigmoid function and pi is the scope prob-ability. A candidate that matches an object that the user kept unchanged is pushed out of the scope even when its semantics match the edited object. The scope is the binary selection pi > 12 .
+
+3.3. Color Transfer 
+
+The color transfer gives a new color to each selected Gaus-sian. Most of these Gaussians are hidden in the edited view and have no observed color, and a visible one does not own the color of its pixel either, because a pixel blends several Gaussians of different colors. Therefore, the color transfer reads the edit as a color map that may vary over the object, estimates this map from the pixels of I and E, and applies it to each Gaussian’s own color. 
+
+Keys and Kernel. The observations of the edit are the keys 
+
+K = {k ∈ P : pk > 12 }, the positive seeds inside the scope. Each key carries the color Ik of its pixel before the edit, the color Ek after the edit, and a weight wk that grows with the change between the two (Appendix A.3). A Gaussian should read the edit from the keys on the same part of the object, and a kernel over a learned embedding selects them: 
+
+aik = softmax 
+
+> k∈K
+
+ −dik +log wk
+
+, dik = ∥ϕi−ϕk∥2, (2) where the kernel embedding ϕi = W[ci, ˜μi, s16  
+
+> i
+
+] is a linear map of the color ci of the Gaussian, its position ˜μi normal-ized by the extent of the selected Gaussians, and the first 16 principal components s16  
+
+> i
+
+of its semantic feature. As a re-sult, the back of a recolored part reads from the front of the same part, while the keys of another part or another object receive little weight. 
+
+Local Color Map. For every selected Gaussian, an affine color map is fitted in closed form to the pixel pairs of the keys, weighted by the kernel: 
+
+(Ai, bi) = arg min  
+
+> A,b
+
+X
+
+> k∈K
+
+aik AIk + b − Ek
+
+> 2
+
++ λ [A b ] − [A0 b0] 2 
+
+> F
+
+,
+
+(3) where (A0, b0) is the same fit over all keys and λ keeps the local fit well posed when the keys near a Gaussian show few distinct colors. A hidden Gaussian takes the mapped color. A visible Gaussian takes the edited color Ei of the pixel it projects to, and the map adds only the deviation of the Gaussian from the color Ii of that pixel: 
+
+ˆci =
+
+(
+
+Ei + Ai(ci − Ii) if i is visible, 
+
+Aici + bi otherwise. (4) A tint, a hue rotation and a constant offset are affine in color, so the map reproduces them exactly, and the kernel lets the map change from one part of the object to the next. 4Support. Because the kernel of Eq. (2) is normalized over the keys, it decides from which keys a Gaussian reads the map, but not whether the edit should reach the Gaussian at all. As a result, a hidden Gaussian on a surface that the edited object occludes, such as the floor under a chair, would copy the edit from the nearest keys. The view still holds evidence about such a surface, because the surface usually continues around the object, where the user saw it and kept it unchanged. Therefore, the support compares the mean kernel values of the keys and of the negative seeds: 
+
+ρi = log 1
+
+|K| 
+
+X
+
+> k∈K
+
+wk e−dik − log 1
+
+|N | 
+
+X
+
+> n∈N
+
+e−din , (5) where din is the squared distance of Eq. (2) to a negative seed. A hidden Gaussian keeps the edit only if ρi ≥ 0, that is, if the kernel places it closer to the surfaces that the user changed than to those that the user kept unchanged. The support adds no learned parameter or tuned threshold. 
+
+Gate and Write-Back. A surface next to the edited object can still resemble the object and pass the support. There, a per-Gaussian gate πi = min  1, 2σ(MLP π ([ zi, t]))  can weaken the change, where t holds the mean and standard deviation of the changes Ek − Ik over the keys, so the gate depends on both the edit and the Gaussian (Appendix A.3). The final write-back uses the scope as a binary selection: 
+
+ci ← ci +1pi > 12
+
+ 1i visible ∨ρi ≥ 0 πi (ˆ ci −ci). (6) 
+
+3.4. Instance Propagation 
+
+The first two stages edit the selected object, including its hidden side. The instance propagation is a switch that the user turns on for edits meant to reach other copies, and with it off, VersoGS returns the output of the first two stages. Other copies of the object, such as a second chair across the room, are not connected to the edited one, and the unchanged part of the view decides whether they should change. If the user saw another copy and kept it unchanged, the edit is meant for one object (Fig. 1c). If every copy in view changed, the edit is meant for every copy (Fig. 1b). 
+
+Exemplar and Unchanged Set. Because this decision compares objects across the whole scene, the instance prop-agation works on voxels of 3 cm, each with the mean se-mantic feature and the mean color of its Gaussians. The exemplar X is the set of voxels of the selected Gaussians whose color agrees with their pixel in I, and the unchanged set U is the set of voxels of the visible Gaussians whose pixel the edit did not change. 
+
+Matching and Intent. Every voxel j is compared with the exemplar and the unchanged set through five similar-ity terms yj , which measure semantic and color similar-ity relative to the range that the exemplar itself spans (Ap-pendix A.4). A linear head turns these terms into the match 
+
+mj , the probability that the voxel belongs to a copy of the edited object. The match alone cannot tell whether the copies should change, so a second head decides once per edit whether the edit repeats: 
+
+mj = σ γ0 + γ⊤yj
+
+, q = σ κ (r0 − r) + ω⊤d, (7) where the unchanged share r is the fraction of the visible voxels similar to the exemplar that belong to U, and d holds statistics of other compact regions of the same kind. A large share r means that the user saw copies and kept them un-changed, which lowers the intent q. The edit is extended only if q > 12 , and then to the voxels with q m j > 12 .
+
+Color of the Copies. Position has no meaning across in-stances, so the copies cannot read their change through the kernel of Eq. (2). Instead, a color table F is fitted to the selected Gaussians, from their colors before the write-back of Eq. (6) to their colors after it, and F (ci) − ci is written into the Gaussians of the extended voxels. The edited object keeps the change of Eq. (6), so an edit that is not extended equals the output of the first two stages. 
+
+3.5. Training and Inference 
+
+VersoGS is trained in three stages, each with the earlier parts and the two pretrained encoders frozen (Appendix A.5). The first two stages learn from synthetic edits, which give an exact target color for every Gaussian, and from edits rendered in Blender, which give ground-truth images from many views. The first stage trains the edit scope with a weighted binary cross-entropy on the scope probability and a contrastive cross-entropy that groups the identity embed-dings of each object instance. The second stage trains the kernel embedding and the gate with a per-Gaussian loss on synthetic edits and a rendering loss on Blender edits, which penalizes any rendered change outside the edited region and teaches the gate where an edit stops. In this stage, the ker-nel averages color changes that an auxiliary head predicts at the keys, and at inference the local color map and the sup-port replace this average with the same weights. The third stage trains the thirteen scalars of Eq. (7) with binary cross-entropies on edits that recolor every copy of an object, one of several copies, or a unique object. At inference, VersoGS runs the network once per edit and computes the color trans-fer and the instance propagation in closed form, so no step renders the scene (Appendix A.6). 
+
+## 4. VersoBench 
+
+VersoBench measures what a single-image edit does outside the edited view. It contains two tasks, single-object edit-ing that changes the visible and hidden parts of one object, and repeated-object editing that determines whether other copies should follow the edit. Its scenes are indoor Blender scenes [41], each reconstructed as a 3DGS scene from ren-derings of the unedited scene. Each edit comes with one 5Table 1. Comparison on VersoBench single objects, real captures and NeRF Synthetic. Hidden denotes the hidden part of the edited region. Time is the median for one edit run as a fresh process on one RTX 5090 (Appendix C.5). Once loaded, VersoGS takes 1.2 s per edit and computes the semantic features (201 s) and the voxel table (3.5 s) once per scene. The time of VIRGi includes the fit of its own representation. Oracle scope is the upper bound of a segmentation with one color map (Appendix D.1). CVPR-F denotes CVPR Findings. Method Venue                                                                                                                                                                 
+
+> VersoBench, single objects Real captures NeRF Syn. Time (s) ↓Edited Hidden Full Gaussians Human edits Object edits Full PSNR ↑LPIPS ↓∆E↓PSNR ↑IoU ↑Outside ↓PSNR ↑PSNR ↑PSNR ↑
+> No edit –18.74 0.203 19.60 34.21 0.000 –19.73 16.95 22.78 –Oracle scope, one map – 26.44 0.082 9.45 36.39 ––––––2D EbSynth [17] TOG’19 24.26 0.205 11.11 22.67 ––22.54 21.64 27.20 10.7 CHROMA [30] ICLR’26 18.22 0.205 20.31 22.86 ––20.35 17.31 24.26 9.6 3D Inst. Colorization [21] CVPR-F’26 22.31 0.173 16.73 28.97 0.094 0.839 19.26 17.59 23.71 5.3
+> Baek et al . [2] TVCG’26 22.74 0.135 18.40 35.54 0.384 0.509 21.18 18.62 26.36 22.9 ICE-G [16] CVPRW’24 22.74 0.133 13.73 33.14 0.139 0.850 22.14 21.53 26.22 35.9 Luo et al . [23] ACM MM’24 20.21 0.251 19.29 30.03 0.001 0.887 18.78 16.95 16.63 73.1 ReGS [26] NeurIPS’24 22.13 0.173 14.75 22.16 0.040 0.946 18.85 20.05 25.02 141.1 ViP3DE [8] AAAI’26 14.17 0.671 27.81 15.92 0.040 0.956 13.75 16.16 13.76 259.7 Omni-3DEdit [9] CVPR’26 16.73 0.261 22.46 22.14 0.044 0.954 17.24 15.61 1.38 266.2 VIRGi [25] TPAMI’26 22.30 0.161 15.03 23.61 0.089 0.871 22.48 22.37 30.97 1441.3 VersoGS (Ours) –27.97 0.065 8.45 36.47 0.641 0.208 23.39 22.51 31.18 9.1
+
+edited view, in which the edited object is partly hidden, and 48 novel views with exact ground truth, also on the surfaces that the edited view does not see (Fig. S1 and Appendix B). 
+
+Single Objects. These edits change the materials of one object, and Blender renders the ground truth with path trac-ing. The four edit types are a color gradient over the object, a hue rotation of one part, the removal of a texture, and a composite of the rotation and the gradient. The test split has 70 edits of 22 objects in 9 scenes, in which a typical ob-ject is half hidden in the edited view, and a validation split of 32 edits in 3 other scenes serves for model selection. 
+
+Repeated Objects. A second set recolors the Gaussians of objects with several copies, and its ground truth renders the edited 3DGS scene. A propagation edit recolors every copy in view, so the hidden copies should follow, and a control edit recolors one copy while another visible copy keeps its color. The test set has 34 propagation and 15 control edits. 
+
+## 5. Experiments 
+
+5.1. Experimental Setup 
+
+Data and Metrics. Besides VersoBench, we evaluate on real captures, namely the human edits of IReNe [24] on seven Mip-NeRF 360 scenes [3] and 14 object edits of real photographs with pseudo ground truth on the same scenes, and on the NeRF Synthetic recoloring set of IReNe (Ap-pendix C.1). Following Baek et al . [2], we compute PSNR, SSIM and LPIPS [39] over the full image and inside the edited region of every novel view. On VersoBench, we mea-sure the color difference ∆E on the visible and the hidden part of the edited region, the changed background, and the IoU of the Gaussians whose color changes with those of the edited object or part (Appendix C.2). 
+
+Baselines. We compare with ten baselines that take a single edited view (Tab. 1). Two of them propagate the edit in 2D, seven fit the given 3DGS scene to the edited view or to views propagated or generated from it, and VIRGi fits its own representation of the scene. All methods edit the same scene from the same edit and allowed cameras, and we re-implement the four methods without released code, and also JointEdit3D [42] (Appendix C.4). 
+
+Implementation. All experiments use one RTX 5090, on which a loaded VersoGS edits a scene in 1.2 s, with 0.6 s added by the instance propagation (Appendix C.5). One trained model, whose training scenes are disjoint from the validation and test scenes, serves all benchmarks without per-scene tuning. The instance propagation is switched on for the repeated objects and off for the other bench-marks, which report the output of the first two stages (Ap-pendix C.3). Switched on for them, it extends 5 of 69 vali-dation and real-capture edits that no copy should follow. 
+
+5.2. Comparison with Prior Methods 
+
+Completing Single-Object Edits on Hidden Surfaces. 
+
+The single-object task tests whether an edit reaches hidden surfaces without changing the surrounding scene (Tab. 1). Baek et al ., Instant Colorization and Luo et al . fit surfaces represented in their targets, so the hidden side stays close 60–20% 468 views 20–40% 493 views 40–60% 633 views 60–80% 323 views 80–100% 219 views 
+
+> Hidden share of the edited region in a novel view
+> 0510 15 20
+> ΔE in the edited region  ↓
+> VersoGS No edit EbSynth Inst. Colorization Baek et al. ReGS
+
+Figure 3. Color error in the edited region of the 70 single-object test edits, by the share of the region that the edited view hides. Table 2. Propagation and control edits on the repeated objects of VersoBench. Hidden denotes the part of the edited region that the edited view does not show, which includes the hidden copies, and Changed bg. the share of changed pixels outside this region.                                                                                        
+
+> Propagation Control Hidden Edited Changed Hidden Edited Changed Method ∆E↓PSNR ↑bg. (%) ↓∆E↓PSNR ↑bg. (%) ↓
+> No edit 27.58 18.48 0.0 16.13 21.90 0.0 EbSynth 11.18 24.54 70.1 9.31 26.31 66.6 CHROMA 23.92 19.01 88.0 18.24 19.17 87.8 Inst. Colorization 25.34 20.38 12.5 14.22 23.71 20.3 Baek et al .26.77 20.82 0.1 14.36 27.61 0.3
+> ICE-G 11.50 25.43 13.1 11.29 25.56 11.6 Luo et al .27.10 19.66 11.2 15.24 22.88 15.4 ReGS 17.55 20.76 80.4 14.85 22.13 81.1 ViP3DE 28.77 15.01 97.0 22.67 15.85 97.5 Omni-3DEdit 27.84 16.41 72.8 19.70 18.41 73.7 VIRGi 12.47 25.62 33.2 8.57 28.04 28.0 VersoGS (Ours) 11.40 28.73 2.0 5.43 35.94 0.5
+
+to its original appearance. VersoGS transfers color maps directly to hidden Gaussians and matches the ground truth most closely across the edited region and the full image. Its color error remains the lowest as a larger share of the edited region is hidden from the edited view (Fig. 3). Reaching the hidden side also requires the edit to stop at the object boundary. EbSynth and several fitting meth-ods spread the edit to the background, whereas Baek et al .preserves much of the scene by also changing little of the edited object. The edit scope concentrates changes on the intended object or part (Fig. 4), and local color maps reduce confusion between different targets of identical objects (Ap-pendix D.2). However, selecting the right Gaussians is not sufficient, since even the ground-truth Gaussians of the edit with one color map, the upper bound of a segmentation, stay below VersoGS (Tab. 1). 
+
+Propagating Edits to Hidden Object Copies. Propaga-tion edits require hidden copies to follow, whereas control 
+
+Table 3. Ablation on the validation split. The last group retrains VersoGS with the changed pixels as its only evidence and gives the changed background on single objects, groups of objects and edits of one hue, and how many of 26 propagation edits are ex-tended (Appendices E.3 and E.5). Wrong is the wrong-target rate (Appendix C.2).                                           
+
+> Changed ∆E↓Wrong bg. (%) ↓Visible Hidden (%) ↓
+> VersoGS (Ours) 0.85 5.02 7.47 2.4
+> Boundary of the Edit
+> w/o support 1.21 5.02 7.46 2.4 w/o gate 1.06 4.87 7.13 2.5
+> Hidden Side of the Edited Object
+> visible Gaussians only 0.41 6.80 14.61 5.7 averaged key color change 0.72 6.14 8.56 3.9 one color map per edit 0.94 5.64 9.42 8.1
+> Unchanged Pixels as Evidence Single Groups Hue Copies VersoGS (Ours) 0.85 1.49 1.51 17 changed pixels only 0.80 3.50 4.08 2
+
+edits require a visible copy kept unchanged to stop the ex-tension (Tab. 2). None of the ten baselines decides whether the copies follow. VersoGS reaches the hidden copies with a hidden error close to the lowest (Fig. 4), while EbSynth, ICE-G and VIRGi, at a similar hidden error, change 6 to 35 times as much background. In control edits, the unchanged copy raises the unchanged share r and lowers the intent q of Eq. (7), preventing extension while keeping the edit. 
+
+Generalization to Real Photographs. Real photographs test the transfer from synthetic training. Without tuning to the test scenes, VersoGS attains the highest PSNR on both sets, inside the edited region and over the full image (Tabs. 1 and S8). VIRGi comes closest on the object edits, after fitting each scene for 38 min. In Fig. 4, VersoGS recolors the toy bulldozer, while prior methods miss parts of it or spread color onto the table. 
+
+Recoloring NeRF Synthetic Scenes. Without fitting a new scene representation, VersoGS matches the full-image PSNR of VIRGi and outperforms all other baselines (Ap-pendix D.4). 
+
+5.3. Ablation Study 
+
+Table 3 and Fig. 5 ablate the main parts of VersoGS, and Appendix E the other components (Fig. S9). 
+
+Boundary of the Edit. This group tests whether the edit stops where the user’s change stops, which the changed background measures. A variant retrained with the changed pixels as its only examples lets a Gaussian join the edit when it resembles the changed surfaces, so its result de-pends on how much of the scene does (last group of Tab. 3). One object is set apart by its geometry and identity, so the changed pixels suffice there, and on the validation edits the variant changes as little background as VersoGS. A group 7Edited view Ground truth VersoGS EbSynth Inst. Colorization Baek et al. ICE-G VIRGi                          
+
+> 4.64 7.36 10.43 18.33 6.67 14.84
+> 7.00 8.94 16.81 34.81 8.46 39.09
+> 5.34 6.66 27.90 36.94 44.35 20.07
+> 1.95 2.70 23.11 28.25 14.20 5.99
+> 7.29 17.76 27.69 32.98 11.59 11.65
+
+Figure 4. Novel views of a gradient, a hue rotation of one part and a composite on single objects (rows 1 to 3), a propagation edit (row 4) and a real capture (row 5). The numbers give ∆E inside the edited region, and dashed boxes mark the largest errors (Appendix C.2). Edited view Ground truth VersoGS Ablated    
+
+> Support
+> 0.2% 3.0% Local Color Map
+> 2.7% 48.7% Intent
+> 0.0% 72.7%
+
+Figure 5. Ablation examples on the validation split, with a control edit in row 3. The numbers give the changed background in rows 1 and 3 and the wrong-target rate in row 2, and dashed boxes mark the largest departures from VersoGS. 
+
+of objects is more varied, and there the variant changes about twice as much background, while transferring more of the edit. When the changed surfaces resemble much of the scene, only the kept surfaces show where the edit stops. At equal transfer, the variant then changes about three times as much background on edits that recolor all surfaces of one hue and, in its two training runs, 17.6% and 7.3% against 2.3% and 2.7% on three human edits of IReNe that cover about 90% of the view (Appendices E.1 and E.5). Without the discriminant evidence, the changed background of these three edits grows from 2.3% to 19.7%, and without the sup-port or the gate, more validation background changes. 
+
+Hidden Side of the Edited Object. This group tests whether the hidden Gaussians receive the edit in the right color, which the hidden error and the wrong-target rate mea-sure. Writing the edit only into the visible Gaussians dou-bles the hidden error, because the hidden side keeps its old color. A local color map applied to the color of each Gaus-sian gives lower errors on both sides than an average of the observed color changes. Because the map of each Gaussian is fitted to nearby keys in the kernel embedding, the two ed-its on a pair of identical objects stay apart, whereas one map per edit more than triples the wrong-target rate. 
+
+Copies of the Edited Object. The instance propagation decides whether hidden copies follow the edit, which the propagation and control edits test. Switching it on low-ers the hidden error of the test propagation edits from 16.92 to 11.40 and leaves the control edits unchanged (Ap-pendix E.3). The changed pixels alone do not tell the two kinds apart, since a single copy is changed in 26 of the 34 propagation edits and in all 15 control edits. Only a copy that the user kept unchanged shows whether hidden copies follow. A model that ignores the kept copies either extends every edit, including all 15 control edits, or, when its deci-sion is retrained on the changed pixels alone, extends only 2 of these 26 edits, against 17 for VersoGS (Tab. 3). 
+
+## 6. Conclusion 
+
+VersoGS completes a single-image appearance edit inside a 3DGS scene in one forward pass, by comparing every Gaussian with the Gaussians under the changed and the un-changed pixels of the edited view. It matches the ground truth more closely than ten baselines on the single objects of VersoBench, extends none of the edits in which the user kept a copy unchanged, and edits real captures more accu-8rately than the baselines that edit the given scene. However, VersoGS changes only the view-independent color of the given Gaussians, so highlights keep their original look. It also adds or removes no Gaussians, so geometric edits that move, duplicate or delete an object are outside its scope: they uncover surfaces the scene never observed, which have to be generated. Future work will generate these surfaces and extend the color transfer to view-dependent appearance. 
+
+## References 
+
+[1] Xiaobo An and Fabio Pellacini. AppProp: All-pairs appearance-space edit propagation. ACM Transactions on Graphics , 27(3):40:1–40:9, 2008. 2, 3 [2] Hanul Baek, Dohae Lee, Kyumin Kim, and In-Kwon Lee. 3D Gaussian splatting texture editing via single modified image. IEEE Transactions on Visualization and Computer Graphics , 32(7):6635–6644, 2026. 1, 2, 6 [3] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P. Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded anti-aliased neural radiance fields. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5470–5479, 2022. 6 [4] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-hik Debnath, Ronghang Hu, Didac Suris Coll-Vinent, Chai-tanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, An-drew Huang, Jie Lei, Tengyu Ma, Baishan Guo, Arpit Kalla, Markus Marks, Joseph Greer, Meng Wang, Peize Sun, Roman R¨ adle, Triantafyllos Afouras, Effrosyni Mavroudi, Katherine Xu, Tsung-Han Wu, Yu Zhou, Liliane Momeni, Rishi Hazra, Shuangrui Ding, Sagar Vaze, Francois Porcher, Feng Li, Siyuan Li, Aishwarya Kamath, Ho Kei Cheng, Piotr Doll´ ar, Nikhila Ravi, Kate Saenko, Pengchuan Zhang, and Christoph Feichtenhofer. SAM 3: Segment anything with concepts. In International Conference on Learning Repre-sentations (ICLR) , pages 138846–138923, 2026. 3 [5] Jiazhong Cen, Jiemin Fang, Chen Yang, Lingxi Xie, Xi-aopeng Zhang, Wei Shen, and Qi Tian. Segment any 3D Gaussians. In Proceedings of the AAAI Conference on Arti-ficial Intelligence , pages 1971–1979, 2025. 2, 3 [6] Cheng-Kang Ted Chao and Yotam Gingold. Reparametriz-ing 3D Gaussian splatting for real-time palette-based color and luminance editing. In SIGGRAPH Asia 2026 Confer-ence Papers , 2026. 2, 3 [7] David Charatan, Sizhe Lester Li, Andrea Tagliasacchi, and Vincent Sitzmann. pixelSplat: 3D Gaussian splats from im-age pairs for scalable generalizable 3D reconstruction. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 19457–19467, 2024. 3 [8] Liyi Chen, Ruihuang Li, Guowen Zhang, Pengfei Wang, and Lei Zhang. Fast multi-view consistent 3D editing with video priors. In Proceedings of the AAAI Conference on Artificial Intelligence , pages 2948–2956, 2026. 2, 6 [9] Liyi Chen, Pengfei Wang, Guowen Zhang, Zhiyuan Ma, and Lei Zhang. Omni-3DEdit: Generalized versatile 3D editing in one-pass. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 12640–12650, 2026. 2, 6 [10] Minghao Chen, Iro Laina, and Andrea Vedaldi. DGE: Direct Gaussian 3D editing by consistent multi-view editing. In 
+
+Proceedings of the European Conference on Computer Vi-sion (ECCV) , pages 74–92, 2024. 2 [11] Yiwen Chen, Zilong Chen, Chi Zhang, Feng Wang, Xi-aofeng Yang, Yikai Wang, Zhongang Cai, Lei Yang, Huaping Liu, and Guosheng Lin. GaussianEditor: Swift and control-lable 3D editing with Gaussian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21476–21485, 2024. 2 [12] Inbar Gat, Dana Cohen Bar, Guy Levy, Elad Richardson, and Daniel Cohen-Or. ShapeUP: Scalable image-conditioned 3D editing. In SIGGRAPH 2026 Conference Papers , pages 12:1–12:11, 2026. 2 [13] Bingchen Gong, Yuehao Wang, Xiaoguang Han, and Qi Dou. RecolorNeRF: Layer decomposed radiance fields for efficient color editing of 3D scenes. In Proceedings of the 31st ACM International Conference on Multimedia , pages 8004–8015, 2023. 2, 3 [14] Ayaan Haque, Matthew Tancik, Alexei A. Efros, Aleksander Holynski, and Angjoo Kanazawa. Instruct-NeRF2NeRF: Editing 3D scenes with instructions. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 19740–19750, 2023. 2 [15] Yicong Hong, Kai Zhang, Jiuxiang Gu, Sai Bi, Yang Zhou, Difan Liu, Feng Liu, Kalyan Sunkavalli, Trung Bui, and Hao Tan. LRM: Large reconstruction model for single image to 3D. In International Conference on Learning Representa-tions (ICLR) , pages 50678–50702, 2024. 3 [16] Vishnu Jaganathan, Hannah Hanyun Huang, Muham-mad Zubair Irshad, Varun Jampani, Amit Raj, and Zsolt Kira. ICE-G: Image conditional editing of 3D Gaussian splats. 
+
+arXiv preprint arXiv:2406.08488 , 2024. CVPR 2024 Work-shop on AI for Content Creation. 2, 6 [17] Ondˇ rej Jamriˇ ska, ˇ S´ arka Sochorov´ a, Ondˇ rej Texler, Michal Luk´ aˇ c, Jakub Fiˇ ser, Jingwan Lu, Eli Shechtman, and Daniel S´ ykora. Stylizing video by example. ACM Transactions on Graphics , 38(4):107:1–107:11, 2019. 1, 2, 3, 6 [18] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D Gaussian splatting for real-time radiance field rendering. ACM Transactions on Graphics , 42 (4):139:1–139:14, 2023. 1, 3 [19] Dong In Lee, Hyeongcheol Park, Jiyoung Seo, Eunbyung Park, Hyunje Park, Ha Dam Baek, Sangheon Shin, Sang-min Kim, and Sangpil Kim. EditSplat: Multi-view fusion and attention-guided optimization for view-consistent 3D scene editing with 3D Gaussian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 11135–11145, 2025. 2 [20] Yue Li, Qi Ma, Runyi Yang, Huapeng Li, Mengjiao Ma, Bin Ren, Nikola Popovic, Nicu Sebe, Ender Konukoglu, Theo Gevers, Luc Van Gool, Martin R. Oswald, and Danda Pani Paudel. SceneSplat: Gaussian splatting-based scene under-standing with vision-language pretraining. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 4961–4972, 2025. 3 
+
+9[21] Daniel Lieber, Alexander Mock, and Nils Wandel. In-stant colorization of Gaussian splats. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Findings , pages 170–180, 2026. 2, 6 [22] Dani Lischinski, Zeev Farbman, Matt Uyttendaele, and Richard Szeliski. Interactive local adjustment of tonal val-ues. ACM Transactions on Graphics , 25(3):646–653, 2006. 3[23] Guan Luo, Tian-Xing Xu, Ying-Tian Liu, Xiao-Xiong Fan, Fang-Lue Zhang, and Song-Hai Zhang. 3D Gaussian edit-ing with a single image. In Proceedings of the 32nd ACM International Conference on Multimedia , pages 6627–6636, 2024. 2, 6 [24] Alessio Mazzucchelli, Adrian Garcia-Garcia, Elena Garces, Fernando Rivas-Manzaneque, Francesc Moreno-Noguer, and Adrian Penate-Sanchez. IReNe: Instant recoloring of neural radiance fields. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5937–5946, 2024. 6 [25] Alessio Mazzucchelli, Ivan Ojeda-Martin, Fernando Rivas-Manzaneque, Elena Garces, Adrian Penate-Sanchez, and Francesc Moreno-Noguer. VIRGi: View-dependent instant recoloring of 3D Gaussians splats. IEEE Transactions on Pattern Analysis and Machine Intelligence , 48(12):16319– 16331, 2026. 2, 3, 6 [26] Yiqun Mei, Jiacong Xu, and Vishal M. Patel. ReGS: Reference-based controllable scene stylization with Gaus-sian splatting. In Advances in Neural Information Processing Systems (NeurIPS) , pages 4035–4061, 2024. 2, 6 [27] Ethan Perez, Florian Strub, Harm de Vries, Vincent Du-moulin, and Aaron Courville. FiLM: Visual reasoning with a general conditioning layer. In Proceedings of the AAAI Con-ference on Artificial Intelligence , pages 3942–3951, 2018. 3 [28] Hao Qin, Yukai Sun, Meng Wang, Ming Kong, Mengxu Lu, and Qiang Zhu. Variation-aware flexible 3D Gaussian edit-ing. In International Conference on Learning Representa-tions (ICLR) , pages 48481–48508, 2026. 2 [29] Minghan Qin, Wanhua Li, Jiawei Zhou, Haoqian Wang, and Hanspeter Pfister. LangSplat: 3D language Gaussian splat-ting. In Proceedings of the IEEE/CVF Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 20051– 20060, 2024. 3 [30] Jisu Shin, Richard Shaw, Seunghyun Shin, Zhensong Zhang, Hae-Gon Jeon, and Eduardo P´ erez-Pellitero. CHROMA: Consistent harmonization of multi-view appearance via bilateral grid prediction. In International Conference on Learning Representations (ICLR) , pages 90778–90790, 2026. 3, 6 [31] Oriane Sim´ eoni, Huy V. Vo, Maximilian Seitzer, Federico Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov, Marc Szafraniec, Seungeun Yi, Micha¨ el Ramamonjisoa, Francisco Massa, Daniel Haziza, Luca Wehrstedt, Jianyuan Wang, Timoth´ ee Darcet, Th´ eo Moutakanni, Leonel Sentana, Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt, Camille Couprie, Julien Mairal, Herv´ e J´ egou, Patrick La-batut, and Piotr Bojanowski. DINOv3. Transactions on Ma-chine Learning Research , 2026. 3 [32] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. VGGT: Visual geometry grounded transformer. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5294–5306, 2025. 3 [33] Jing Wu, Jia-Wang Bian, Xinghui Li, Guangrun Wang, Ian Reid, Philip Torr, and Victor Adrian Prisacariu. GaussC-trl: Multi-view consistent text-driven 3D Gaussian splatting editing. In Proceedings of the European Conference on Com-puter Vision (ECCV) , pages 55–71, 2024. 2 [34] Xiaoyang Wu, Li Jiang, Peng-Shuai Wang, Zhijian Liu, Xi-hui Liu, Yu Qiao, Wanli Ouyang, Tong He, and Hengshuang Zhao. Point transformer V3: Simpler, faster, stronger. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 4840–4851, 2024. 3 [35] Chuanzhi Xu, Boyu Wei, Chengkun Yue, Xuanhua Yin, Yiyang Li, Haodong Chen, Qiang Qu, and Weidong Cai. ReTouchGS: Ultralight render-free aesthetic color enhance-ment and transfer for 3D Gaussian splatting. arXiv preprint arXiv:2611.23054 , 2026. 3 [36] Kun Xu, Yong Li, Tao Ju, Shi-Min Hu, and Tian-Qiang Liu. Efficient affinity-based edit propagation using K-D tree. 
+
+ACM Transactions on Graphics , 28(5):118:1–118:6, 2009. 3 [37] Mingqiao Ye, Martin Danelljan, Fisher Yu, and Lei Ke. Gaussian grouping: Segment and edit anything in 3D scenes. In Proceedings of the European Conference on Computer Vi-sion (ECCV) , pages 162–179, 2024. 2, 3 [38] Richard Zhang, Jun-Yan Zhu, Phillip Isola, Xinyang Geng, Angela S. Lin, Tianhe Yu, and Alexei A. Efros. Real-time user-guided image colorization with learned deep pri-ors. ACM Transactions on Graphics , 36(4):119:1–119:11, 2017. 3 [39] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-man, and Oliver Wang. The unreasonable effectiveness of deep features as a perceptual metric. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recogni-tion (CVPR) , pages 586–595, 2018. 6 [40] Yang Zheng, Hao Tan, Kai Zhang, Peng Wang, Leonidas Guibas, Gordon Wetzstein, and Wang Yifan. SplatPainter: Interactive authoring of 3D Gaussians from 2D edits via test-time training. In Proceedings of the European Conference on Computer Vision (ECCV) , pages 402–422, 2026. 2 [41] Xiaoming Zhu, Xu Huang, Qinghongbing Xie, Zhi Deng, Junsheng Yu, Yirui Guan, Zhongyuan Liu, Lin Zhu, Qijun Zhao, Ligang Liu, and Long Zeng. Imaginarium: Vision-guided high-quality 3D scene layout generation. ACM Trans-actions on Graphics , 44(6):258:1–258:24, 2025. 5 [42] Xinnan Zhu, Ruijie Xu, Jiayu Ying, Daoguo Dong, Jiachen Xu, Yuan Xie, and Xin Tan. JointEdit3D: Feed-forward 3D scene editing in a unified latent space. arXiv preprint arXiv:2606.13345 , 2026. 2, 6 
+
+10 VersoGS: Editing the Hidden Side of a 3D Gaussian Scene from a Single Image 
+
+# Appendix 
+
+## A. VersoGS Details 
+
+This section follows Sec. 3 part by part, with the same names and symbols. 
+
+A.1. Candidate Gaussians and Seeds 
+
+Colors in the Scene File. The view-independent color of a Gaussian is ci = clamp( C0fi + 12 , 0, 1) , where fi holds its degree-0 spherical-harmonic coefficients and C0 = 0 .2821 
+
+is the degree-0 harmonic constant [13]. A color change ∆ci
+
+is written into the scene file as fi ← fi + ∆ ci/C 0, and every other column of the file is copied unchanged. 
+
+Changed Region and Candidate Gaussians. A pixel be-longs to the changed region D when the largest channel difference between E and I exceeds τ = 6 /255 . For an edit with fewer than 30 changed pixels, VersoGS returns the scene unchanged. The bounding box is drawn around the dilated region, which is D after an 11 × 11 maximum filter, and is enlarged by 30% of its width and height on each side. A side of the box stays open when the dilated region reaches the image border, because the object then continues outside the frame. Candidates lie at a camera depth above 0.05. VersoGS also returns the scene unchanged for an edit with fewer than 50 candidates, or with fewer than 10 candi-dates that project into the dilated region. 
+
+Tokens. The token xi has 222 values. These values are the position of the Gaussian, centered at the median of the candidates in the dilated region and scaled by their median distance to it, the log scale in the same unit, the rotation quaternion with a non-negative real part, the opacity, the color ci, the norm of the higher-order coefficients per chan-nel, the projected position normalized to [−1, 1] , the log depth relative to the median depth of the candidates in the dilated region, a flag for projecting into the dilated region, the colors of I and E and their difference, and the DINOv3 features of I and E and their difference. Image values are sampled bilinearly at the projected center. Normalizing po-sition, scale and depth by the candidates in the dilated re-gion makes the tokens independent of the scene size. The DINOv3 ViT-L/16 features [24] are computed at an image width of 896 pixels and projected on a fixed 64-dimensional basis from principal component analysis (PCA). The net-work standardizes the tokens with stored statistics. 
+
+Semantic Features. The 768-dimensional backbone fea-tures of the pretrained SceneSplat encoder [16] are pro-jected on a fixed 256-dimensional PCA basis to give si.The official inference samples one point per voxel at ran-dom and shuffles the serialization orders. Therefore, one sample with a fixed random seed is computed per scene and reused by every edit of the scene. Large scenes pass through the encoder in spatial blocks. 
+
+Seeds. The depth buffer stores for every pixel the small-est depth of the centers of the Gaussians with an opacity above 0.3 in its 5 × 5 neighborhood, computed as a mini-mum filter over the per-pixel minimum depth. The 3% toler-ance accepts a depth below 1.03 times the buffer. The same depth-buffer test gives the visibility of every candidate in Eqs. (4) and (6). The edit scope is trained with a single-pixel buffer of all centers. At inference, the 5 × 5 buffer of opaque centers replaces it, because on scenes with few and large Gaussians the single-pixel buffer marks Gaussians be-hind the visible surface as visible, and these Gaussians then enter both seed sets. 
+
+A.2. Edit Scope 
+
+Edit Vector. Every DINOv3 patch that holds projected can-didate centers gives a token with the mean DINOv3 fea-tures of I and of E at these centers, their difference, and a 16-dimensional sinusoidal encoding of their mean pro-jected position. Two transformer layers of width 128 with four heads process these tokens, and attention pooling with a learned query gives e ∈ R128 .
+
+Point Transformers. Both point transformers follow the serialized design of Point Transformer V3 [25] in plain Py-Torch. Each is a U-shaped network with four encoder levels of 64, 128, 256 and 256 channels and two blocks each, three decoder levels with one block each, attention within patches of 1,024 points, and grid pooling between levels. The points are ordered along the z-order curve under three axis permu-tations, and every other round of blocks shifts the patches by half a patch. A voxel-mean conditional encoding and an MLP of the relative coordinates inside each patch take the place of the sparse-convolution positional encoding of the original design. FiLM with e follows every encoder and decoder level. The first point transformer reads the tokens with world coordinates. The second reads the output of the first together with the tokens, with the image position and log depth as coordinates. The first relates a candidate to its 3D neighborhood, and the second to its place in the edited view. The geometric feature gi concatenates the 64 output channels with 16 token values that describe the candidate’s own color and its pixel evidence. The two point transform-ers hold 12.0 M of the 13.0 M parameters of the network. 
+
+Seed Readout. A seed token concatenates a linear projec-tion of the seed’s semantic feature, the first 21 token values, which describe the seed’s own parameters and projected po-sition, and a one-hot label of its seed set. One transformer layer processes the tokens of both seed sets, and each set has 11 its own attention projections. The query of a candidate is a projection of [gi, si]. The two attention outputs are concate-nated and projected to 128 values. A fixed random subset of at most 2,048 seeds per set enters the readout. 
+
+Semantic Evidence. With unit-normalized semantic fea-tures and the seed means ¯sP and ¯sN , the semantic evidence of a candidate is  cos( si, ¯sP ), cos( si, ¯sN ), cos( si, ¯sP ) −
+
+cos( si, ¯sN ), w⊤si
+
+. The last value is the discriminant ev-idence, and its direction w is the ridge-regularized linear discriminant of the two seed sets: 
+
+w =  ΣP∪N + λdI−1 ¯sP − ¯sN
+
+, (S1) where ΣP∪N is the covariance of the pooled seed features about their joint mean and λd = 10 −2. The seed means and the covariance use the seeds of the readout, and this covari-ance differs from the size-weighted covariance within the sets only along ¯sP − ¯sN , so both give the same direction w.The projection w⊤si is standardized over the candidates of the edit. Unlike the difference of the means, the discrimi-nant also uses the spread of both sets, which matters when an edit covers most of the view and few negative seeds exist. 
+
+Candidate Embedding and Heads. The candidate embed-ding zi is the layer-normalized concatenation of gi (80 val-ues), the semantic feature si (256), the seed readout (128) and the semantic evidence (4). The scope head MLP p has one hidden layer of 64 units. The identity head MLP u
+
+maps [gi, si] through a hidden layer of 64 units to a 16-dimensional unit vector. The maxima of Eq. (1) run over the first 256 seeds of each set of the readout, in a fixed or-der, and the gain β starts at zero in training. 
+
+A.3. Color Transfer 
+
+Keys. The colors Ik and Ek of a key and Ii and Ei of a Gaussian are read at the pixel that holds its projected center. The key weight is wk = σ (∥Ek − Ik∥∞ − τ )/(τ / 2) , so keys whose pixel barely changed count less. A fixed stride subsamples the keys to at most 16,384. 
+
+Kernel Embedding. The kernel embedding ϕi ∈ R24 is a linear map W of [ci, ˜μi, s16  
+
+> i
+
+]. The normalized position ˜μi
+
+subtracts the mean position of the selected Gaussians and divides by the mean of their standard deviations along the three axes, which makes the kernel independent of the size of the object. 
+
+Local Color Map. With vk = [Ik, 1] ∈ R4, Mi =[Ai bi]⊤ and M0 = [ A0 b0]⊤, the fit of Eq. (3) solves a 4 × 4 system for every selected Gaussian: 
+
+ X 
+
+> k∈K
+
+aik vkv⊤ 
+
+> k
+
++ λI
+
+
+
+Mi = X
+
+> k∈K
+
+aik vkE⊤ 
+
+> k
+
++ λM0, (S2) with λ = 3 · 10 −3 for colors in [0 , 1] . One pass of the kernel over the keys gives the weighted moments of all selected Gaussians, and the fit adds no learned parameter. The map 
+
+M0 over all keys solves the same system with the normal-ized weights wk in place of aik and no ridge, and when the keys show too few distinct colors, the pseudo-inverse with a relative tolerance of 10 −4 gives the solution closest to the identity map [I 0 ]⊤. Writing the pixel change into each Gaussian would shift different colors equally, which is correct only for a constant offset. For a visible selected Gaussian whose pixel the edit did not change, Ei = Ii,so Eq. (4) changes only its deviation from the pixel, by 
+
+(Ai − I)( ci − Ii), and the rendered surface stays close to the colors that the edited view keeps. 
+
+Support. The support of Eq. (5) is computed for the se-lected Gaussians that are not visible. The support uses all negative seeds rather than the subset of the seed readout, and a fixed stride subsamples them to at most 16,384. 
+
+Gate. The gate head MLP π applies layer normalization to its input [zi, t], where t ∈ R6 holds the mean and standard deviation of Ek −Ik over the keys, and has one hidden layer of 64 units. The gate πi = min(1 , 2σ(·)) can only weaken the change, and a zero logit keeps the full change. 
+
+A.4. Instance Propagation 
+
+Voxel Table. The voxels have an edge of 0.03 scene units, which is 3 cm in metric scenes. A voxel stores three quan-tities of its Gaussians, the mean of their unit-normalized semantic features, their mean color in CIELAB divided by 100, and their mean position. Averaging over a voxel smooths the semantic features of single Gaussians. The voxel features are then centered by their mean over the scene and normalized again. Centering removes the compo-nent that all voxels of a scene share, which would otherwise make all voxels look alike. 
+
+Exemplar and Unchanged Set. An exemplar Gaussian is a selected Gaussian whose color before the write-back dif-fers from the color of I at the pixel of its center by less than 0.08 in every channel. The test applies to visible and hid-den Gaussians alike, and it removes selected Gaussians of another surface, such as a table top under a small object, whose color differs from the surface that the view shows at their pixel. The stage runs only when at least 20 Gaus-sians pass this test, and otherwise the edit is not extended. The unchanged set uses a single-pixel buffer of the centers of all Gaussians in front of the camera, so that a copy that the user saw anywhere in the view enters U, and not only a copy among the candidates. Every voxel is weighted by its number nj of exemplar or unchanged Gaussians. 
+
+Similarity Terms. The five terms yj of voxel j are the cosine of its feature to the weighted mean feature of X , its largest cosine to at most eight exemplar prototypes, the neg-ative distance of its color to the weighted mean color of X , a soft maximum of its cosine to the voxels of X , and the same soft maximum to the voxels of U. The prototypes, one per four exemplar voxels, are chosen among them by farthest-12 point sampling on the cosine distance weighted by nj , start-ing from the voxel closest to the mean feature. Every term subtracts the lowest weighted decile that the exemplar vox-els reach on the same term, so that a voxel matches when it lies inside the range that the exemplar spans. The soft max-imum over a voxel set S is a weighted log-mean-exp with a temperature T = 0 .05 :
+
+T log 
+
+P 
+
+> l∈S
+
+nl ecos( j,l )/T 
+
+P 
+
+> l∈S
+
+nl
+
+, (S3) where cos( j, l ) is the cosine between two voxel features. 
+
+Intent Statistics. The similarity of a voxel to the exemplar is weighted by ℓj = σ(50 yj1), where yj1 is the first simi-larity term, so ℓj is close to one inside the range of the ex-emplar. The unchanged share of Eq. (7) sums these weights over the visible voxels: 
+
+r =
+
+P 
+
+> j∈U
+
+nj ℓj
+
+P 
+
+> j∈U
+
+nj ℓj + P 
+
+> j∈X
+
+nv 
+
+> j
+
+ℓj
+
+, (S4) where nv 
+
+> j
+
+counts only the exemplar Gaussians that the buffer of U marks as visible. The statistics d describe whether the scene holds another compact region of the same kind. The regions are the connected components, over the 26 neigh-bors of a voxel, of the voxels with mj > 12 together with the exemplar voxels, and the mass of a region is its sum of 
+
+mj . The five statistics are the log ratio of the largest region without exemplar voxels to the region of the exemplar, the log of one plus the number of regions with at least a quarter of the mass of the exemplar region, the log ratio of the mass of the exemplar region to the exemplar weight, the weight ratio of the second to the first connected piece of the exem-plar minus 0.1, and the log number of exemplar pieces that hold at least 5% of the exemplar weight. The third statis-tic grows when copies stand side by side, and the last two detect an exemplar that already consists of several copies. 
+
+Extension and Color Table. The extended voxels are the voxels with q m j > 12 . The color table F is a 17 3 lat-tice with trilinear interpolation. The table is fitted by least squares to the pairs of colors of the selected Gaussians be-fore and after the write-back, with a ridge towards the iden-tity table whose weight grows in proportion to the number of pairs, 10 −2 for 2.4 · 10 5 pairs, and solved directly by a Cholesky factorization of its normal equations. Lattice values are clamped to [0 , 1] , and lattice points that no pair reaches stay at the identity. The Gaussians of the extended voxels outside the selection receive F (ci) − ci, and the se-lected Gaussians keep the change of Eq. (6). 
+
+A.5. Training 
+
+Scope Stage. The first stage trains all parts of Sec. 3.2. A weighted binary cross-entropy compares pi with the mem-bership of each candidate in the edited object or part. Ahinge term keeps the scores of non-members below those of members. A cross-entropy trains an auxiliary visibility head vi = σ(MLP v (zi)) against the visibility of each can-didate in the edited view. An ℓ1 term compares the color that an auxiliary transfer head writes back with the target color. Candidates in contact zones, where Gaussians of two objects fall into neighboring cells of a coarse grid, count six times in the scope loss, because many false selections fall there. The identity embedding is trained with a contrastive cross-entropy over the object instances of a scene, in which every sampled Gaussian must lie closer to the mean embed-ding of its own instance than to that of any other instance. Half of these samples come from contact zones. 
+
+Color Stage. The second stage freezes the first and trains the kernel embedding and the gate together with an aux-iliary local head. In this stage, the transfer takes a sim-pler form. The local head predicts a color change ˆδi =MLP δ (zi) for every candidate. The keys are the selected and changed candidates with vk > 12 , and the kernel of Eq. (2) averages their predictions, ¯δi = P 
+
+> k
+
+aik ˆδk. The change of a candidate is ∆i = πi
+
+ vi ˆδi + (1 − vi)¯δi
+
+, where the gate statistics t are taken over the predictions ˆδk of the keys, and the change is written back as ci + pi∆i. A syn-thetic edit gives a target change ∆∗ 
+
+> i
+
+for every Gaussian. The loss on synthetic edits penalizes the ℓ1 deviation from ∆∗
+
+> i
+
+of the change ∆i on the members of the edited object, of the local estimate ˆδi on visible members and of the trans-ferred change ¯δi on hidden members, and it penalizes any change on non-members. A Blender edit gives ground-truth images. The rendering loss on these edits renders the scene with and without the predicted change in four ground-truth views, compares the rendered change with the ground-truth change inside the edited region, and penalizes any rendered change outside the edited region. This loss is the only step of VersoGS that renders the scene. 
+
+From Training to Inference. At inference, the transfer takes the form of Sec. 3.3 with the same weights. The depth-buffer test of Appendix A.1 replaces the predicted visibility 
+
+vi. The observed pixel changes replace the predictions ˆδ for the keys, for the visible Gaussians and for the gate statistics. The local color map of Eq. (3) replaces the kernel average, the support of Eq. (5) removes the hidden Gaussians with 
+
+ρi < 0, and the scope acts as a binary selection. No auxil-iary head is used at inference. 
+
+Instance Stage. The third stage freezes everything above and trains the thirteen scalars of Eq. (7) with two binary cross-entropies. The first compares mj with the voxels of all copies of the edited object, with the positive voxels reweighted in every edit. The second compares q with a la-bel that is one when the edit recolors every copy and zero when it recolors a unique object or one of several copies. 
+
+Optimization and Data. The scope stage is trained for 12k steps with a learning rate of 2 · 10 −4 and a cosine sched-13 ule, and the color stage for 6k steps with a learning rate of 
+
+5·10 −4, both with AdamW on one GPU. On one RTX 5090, the scope stage takes about 2.4 h and the color stage about 1 h. The synthetic edits, which apply color functions and spatial patterns to objects, cover 13 scenes and single ob-jects, and the Blender edits are 683 multi-view edits, all in scenes outside the validation and test scenes of VersoBench. The Blender edits apply the four edit types of Appendix B to objects of the training scenes, with the colors of the ramp drawn at random and the angle of the hue rotation drawn uniformly from the full hue circle. The instance stage uses Adam for 600 steps on 299 edits in these scenes, includ-ing edits of unique objects, the repeated-object edits of Ap-pendix B and their single-copy variants. 
+
+A.6. Inference Procedure 
+
+Once per scene, VersoGS computes the semantic features and the voxel table. For every edit, it then runs six steps. 1. Compute the changed region D, the candidates, their to-kens and the two seed sets (Appendix A.1). 2. Compute the edit vector e from the DINOv3 features of 
+
+I and E.3. Run the two point transformers, the seed readout, the semantic evidence and the identity head, and compute pi
+
+with Eq. (1). 4. Select the keys, compute ϕi, the local color maps of Eqs. (3) and (4), the support of Eq. (5) and the gate, and write back with Eq. (6). 5. With the instance propagation switched on, build the ex-emplar and the unchanged set, compute mj and q with Eq. (7), and write F (ci) − ci into the extended voxels when q > 12 .6. Write the new degree-0 coefficients into the scene file. The per-candidate parts run in chunks of candidates and of point-transformer patches, which bounds the memory for millions of candidates and does not change the result. 
+
+## B. VersoBench Details 
+
+This section details the construction of VersoBench, and Fig. S1 shows the hidden part of an edited object, the four edit types and the two kinds of repeated-object ed-its. The NeRF Synthetic recoloring set of IReNe [19] (Ap-pendix C.1) also renders ground truth from many views, for five single objects that are scored over the full image. Ver-soBench instead edits an object or a part inside a room, la-bels the part of the edited region that the edited view hides and the Gaussians that the edit concerns, and adds repeated objects. 
+
+Scenes. VersoBench uses twelve indoor scenes of Imagi-narium [28]. The nine test scenes are bathrooms 02, 03 and 04, children’s rooms 01, 02 and 03, game rooms 01 and 02, and laundromat 01. The three validation scenes are bath-room 01, casino 01 and florist shop 01. VersoGS is trained (a) Hidden part shown in the edited view hidden        
+
+> Edited view Novel view, ground truth
+> (b) Edit types
+> Original Gradient Part hue Composite Texture removal
+> (c) Repeated objects
+> Propagation: hidden copies follow
+> edited view novel view
+> Control: the kept copy stays
+> edited view novel view
+
+Figure S1. Overview of VersoBench. (a) The ground truth of a novel view covers the part of the edited region that the edited view shows (red) and the part that it hides (orange). (b) The four edit types of single objects. (c) A propagation edit recolors every copy in view, and a control edit recolors one copy while another visible copy keeps its color. 
+
+on 13 other scenes of the same collection (Appendix A.5), namely bathrooms 05 and 06, casinos 02 and 03, children’s room 04, florist shop 02, game room 03, laundromat 02 and supermarkets 01 to 05. 
+
+Rendering and Reconstruction. Every scene is rendered in Blender with Cycles path tracing at 512 × 384 pixels, with 64 samples per pixel, denoising and a fixed seed. Its 98 cameras stand inside the room and sweep around the can-didate objects of the scene, with a horizontal field of view of 69 degrees and about 20 degrees between adjacent views. Each rendering also stores the depth and the object and ma-terial index passes, from which the masks and labels below are computed. Each scene is reconstructed as a 3DGS scene from its 98 renderings before any edit, with 30k iterations. The test scenes hold 0.98 to 1.88 million Gaussians (median 1.29 million), and the validation scenes 1.17 to 2.09 million. 
+
+Inputs of an Edit. An edit provides the reconstructed scene with its cameras and the original and edited views from one even-numbered camera. On the single objects, these two views are the Blender renderings before and after the edit, the same for every method. With the edit transferred onto the rendering of the reconstructed scene instead, as on the real captures (Appendix C.1), VersoGS attains a PSNR of 27.89 dB inside the edited region and 36.44 dB over the full image, against 27.97 and 36.47, and still leads on all six metrics of Tab. 1. A method may also render the recon-14 structed scene from 20 allowed cameras, which are the cam-era of the edited view and 19 cameras interpolated along the trajectory. The 48 novel views for evaluation are the other even-numbered cameras, and none of the allowed cameras coincides with them. 
+
+Single-Object Edits. An object is an item together with the meshes that belong to it, such as a shelf with the vases on it. Each edit changes the base color of the materials of the object in Blender, so that shading, shadows and reflec-tions follow the edit. The gradient blends the base color in the color mode of Blender, which keeps the lightness of the original color and texture, with a ramp along the height of the object from orange (0 .90 , 0.35 , 0.05) at its bottom to blue (0 .10 , 0.30 , 0.95) at its top, in linear RGB. The hue ro-tation of one part rotates the hue of the part by 120 degrees, and colors without a clear hue, such as white or grey, turn orange instead. The part is the mesh with the second largest bounding box when the object has several meshes, and oth-erwise the second material of its mesh. The texture removal replaces every base color that an image texture drives with the mean albedo of the texture, while normal, bump and roughness maps stay, so the shading of the surface remains. The composite applies the hue rotation to the part and the gradient to the rest of the object. 
+
+Single-Object Test Split. The test scenes hold 27 candi-date objects, and 22 of them pass the audit of their Gaus-sians described below. For each object, the edited view is the even-numbered camera in which the object covers 1.5 to 30% of the image and the share of its Gaussians that the view hides is closest to one half. Objects without a sepa-rate part receive only the gradient and the texture removal, which gives 76 edits. Six hue rotations of one part are re-moved, five because the part is hidden in the edited view, which then shows no change, and one because this edit was not built. As a result, the test split has 22 gradients, 10 hue rotations of one part, 22 texture removals and 16 compos-ites. In the edited view, a test object covers 2.7 to 24% of the image (median 5.3%), and 34 to 59% of its surface is hidden (median 50%). 
+
+Ground Truth and Labels. For each of these novel views, the ground truth holds the renderings before and after the edit, the mask of the edited object or part, and the depth. A visibility label marks every pixel of the object as visible or hidden in the edited view. The pixel is back-projected with its depth and projected into the edited view, where it counts as visible when its depth z there differs from the rendered depth by less than 0.03 + 0 .02 z scene units. The edited region of a view is the set of pixels where the ren-dering after the edit differs from the rendering before it by more than a just noticeable difference ( ∆E00 > 2.3), re-stricted to the object and to surfaces that the edit changes indirectly. These surfaces, such as reflections of the ob-ject, are the pixels more than 8 pixels away from the masks where the two renderings differ by more than 0.05, and the restriction removes the sampling noise of two path-traced renderings elsewhere. The Gaussians of the edited object or part are found from the masks of the renderer over all 98 views, and they serve as ground truth for the edited scene it-self. The audit keeps an object only if these Gaussians form a reliable ground truth, with a coverage map that matches the object mask at an IoU of at least 0.9 and a hue rotation that changes few pixels that the same rotation in Blender keeps unchanged (at most 10%). 
+
+Validation Split. The validation split is built in the same way and has 32 edits of 9 objects in the three validation scenes. Two of these scenes also hold eight pairs of identical objects. For each pair, one edit rotates the hue of one object by 120 degrees and keeps the other unchanged, and a second edit rotates the hues of the two objects by 120 degrees in opposite directions. These pairs test whether an edit stays on the edited object next to an identical one, and they serve for model selection and ablations. 
+
+Repeated-Object Edits. A repeated object is a set of Blender duplicates of one model, excluding walls, floors and ceilings. Every Gaussian receives an instance label by voting over the 98 views. Its center is projected into each view, it counts as visible when its depth lies within 3% of the rendered depth, and it then votes for the instance index of its pixel. The label is the instance with the most votes if it has at least two votes and at least half of the visible views, and no instance otherwise. In the test scenes, every repeated object whose copies each span at least 500 voxels of 3 cm is edited, which gives edits in five scenes. A prop-agation edit changes the view-independent color of every Gaussian of every copy, either by a 120-degree hue rota-tion in the YIQ color space, which keeps the luminance, or by a tint ci ← 0.4 ci + 0 .6 t toward red (0 .80 , 0.28 , 0.20) ,blue (0 .20 , 0.35 , 0.85) or green (0 .25 , 0.70 , 0.30) . Its edited view is an even-numbered camera in which at least one copy is clearly visible, with at least 400 pixels, at least one copy is hidden, with at most 20 pixels, and no copy lies in be-tween. Among these cameras, the one with the most pixels of the copies is chosen. An object can receive several edited views that show different numbers of its copies. A control edit uses a camera in which at least two copies are clearly visible and rotates the hue of the most visible copy alone. The edited view and the ground truth are renderings of the edited 3DGS scene, so they are exact, and the edited region is the set of pixels where the ground truth differs from the rendering of the unedited scene by ∆E00 > 2.3. The test set covers 15 repeated objects with 2, 3 or 10 copies and has 34 propagation edits, 17 hue rotations and 17 tints, and 15 control edits. In the edited views of the propagation edits, 1 to 8 copies are visible and 1 to 6 hidden, and 26 of the 34 edits show a single copy. A further 20 propagation edits of small repeated objects with at least three copies, in four test 15 scenes, use the camera that shows the most of the copies. The validation scenes give 20 edits for model selection, and ten training scenes give 113 edits, 84 propagation and 29 control edits, for training. 
+
+Release. VersoBench will be released with its renderings, depth maps, masks, labels, reconstructed scenes and edits, under the license of the source scenes (CC BY-NC-SA 4.0). The code and the trained model of VersoGS and the re-implementations of the prior methods will be released to-gether with the benchmark. 
+
+## C. Experimental Settings 
+
+This section gives the evaluation data beyond VersoBench, the metrics, and the settings of VersoGS and of the prior methods in Sec. 5. 
+
+C.1. Evaluation Data 
+
+Human Edits of IReNe. IReNe [19] edits one photograph of each of seven Mip-NeRF 360 scenes [2] by hand and pro-vides ten test photographs per scene with the same edit, also made by hand, as ground truth. The edited photograph it-self is not evaluated, also on the garden scene, where IReNe lists it among the test photographs. The edited region of a test photograph is the set of pixels that differ from the original photograph by more than 2/255 in some channel. All methods edit the public 3DGS reconstructions of these scenes [13]. Following IReNe, every method, VersoGS in-cluded, receives the edit transferred onto the rendering I0
+
+of the scene from the camera of the edited photograph, 
+
+E′ = clip( I0 + E − I), where I and E are the photograph before and after the edit. 
+
+Object Edits of Real Photographs. On the same seven scenes, one object per scene is edited in one photograph in two ways, a hue rotation by 120 degrees and a brick-red tint, which gives 14 edits. The pseudo ground truth applies the same color change to renderings of the scene in 24 novel views, inside object masks that SAM [14] predicts in ev-ery view and that are voted across views. As on IReNe, every method, VersoGS included, receives the edit trans-ferred onto the rendering of the scene. VersoGS can also read the photograph before and after the edit itself, which raises its PSNR from 22.51 to 23.03 dB inside the edited re-gion and from 31.78 to 32.12 dB over the full image (last row of Tab. S8). 
+
+NeRF Synthetic Recoloring Set. IReNe also recolors five NeRF Synthetic scenes [22], hotdog, ficus, mic, lego and drums, in Blender and provides one recolored training view and 200 recolored test views per scene. Every scene is re-constructed as a 3DGS scene from its 100 original training images with the official code [13]. Every method receives the recolored view, and the results are composited on white and scored over the full image, as in IReNe. VersoGS reads this view transferred onto the rendering I0, as on the hu-man edits. The pairs of identical objects and the small re-peated objects belong to VersoBench and are described in Appendix B. 
+
+C.2. Metrics 
+
+Image Metrics. PSNR, SSIM and LPIPS [26] compare the renderings of the edited scene with the ground truth over the full image and inside the edited region, following Baek et al . [1]. On VersoBench and on the object edits of real pho-tographs, the edited region is the set of pixels whose ground truth differs from the rendering before the edit by more than a just noticeable difference ( ∆E00 > 2.3, Appendix B). The color error ∆E is the CIE76 color difference between a rendering and the ground truth, averaged over the pixels of a region. The visibility label of VersoBench assigns ev-ery pixel of the edited region to its visible or its hidden part. The changed background is the share of the pixels outside the edited region whose color changes by more than 
+
+∆E00 = 2 .3 through the edit, and around a pair of identical objects it is computed over the pixels outside both objects. On the single objects, a view counts for a region only if the region covers at least 50 pixels in it. 
+
+Identical Objects. When one edited view gives different targets to two identical objects, the wrong-target rate is the share of the pixels of the second object whose color is closer to the target of the first object than to its own target. When only the first object is edited, the change of the kept object is the color difference ∆E of the second object between the renderings before and after the edit. In sequential edits, the second edit is applied to the scene produced by the first edit. 
+
+View Consistency. The adjacent-view residual measures how consistently the error behaves along the camera path. The error image of a novel view is re-projected into the ad-jacent view with the depth of the scene, as the warping error of Lai et al . [15] does with optical flow, and the residual is the change of the error on the edited object. The 95th per-centile of ∆E inside the edited region over the novel views measures the worst views of a path. 
+
+Gaussian-Level Metrics. A Gaussian counts as changed when its view-independent color moves by more than a just noticeable difference, and the ground truth is the set of Gaussians of the edited object or part from Appendix B. The IoU compares the changed Gaussians with this set, the hid-den recall is the share of the members hidden in the edited view that change, the outside share is the fraction of the to-tal color change that falls on other Gaussians, and the view-dependent share is the fraction of the change written into the higher-order spherical-harmonic coefficients. Methods that add or remove Gaussians are matched to the input Gaus-sians by their nearest centers, and their view-dependent share is not defined. The 2D methods produce no scene and have no Gaussian-level metrics. 
+
+Dashed Boxes in the Figures. In the qualitative figures, 16 dashed boxes mark where a result departs most from its ref-erence, by one rule for all methods, VersoGS included. In-side the edited region, the reference is the ground truth, and outside it the rendering of the unedited scene. In the abla-tion figures, the reference is the result of VersoGS. A box encloses an area in which the mean ∆E over a window of a tenth of the view width exceeds 15, and a result that fails over the whole view receives no box. 
+
+Averaging and Statistics. The single-object metrics are av-eraged over the edits of each type and then over the four types. The metrics of the repeated objects and of the iden-tical objects are averaged over edits, and those of the real captures and NeRF Synthetic over scenes. Confidence inter-vals are 95% bootstrap intervals that resample scenes. The full-image PSNR of the repeated objects is computed from the mean squared error over all novel views of an edit. 
+
+C.3. VersoGS Settings 
+
+All results use the final weights of Appendix A.5, the same for every benchmark. The instance propagation is switched off on the single objects, the identical objects, the real cap-tures and NeRF Synthetic, where the results are the output of the edit scope and the color transfer, and switched on for the repeated objects, where it runs after them. Switched on for them, it extends 5 of the 69 validation and real-capture edits. The semantic features use a fixed random seed (Ap-pendix A.1), these features and the voxel table are computed once per scene, and every run of VersoGS uses one RTX 5090 GPU. 
+
+C.4. Baselines 
+
+Methods. EbSynth [12] propagates the edited view to ev-ery novel view in 2D, and CHROMA [23], a feed-forward network that harmonizes the appearance of a set of views, takes the edited view as its reference. Neither method pro-duces a 3D scene. Instant Colorization [17], Baek et al . [1], ICE-G [11], Luo et al . [18], ReGS [21], ViP3DE [4] and Omni-3DEdit [5] edit the given 3DGS scene by fitting it to the edited view or to views propagated or generated from it. VIRGi [20] fits its own representation to the renderings of the scene from the allowed cameras and tunes its color network on the edited view, so its images include the error of this fit. Its Gaussian-level metrics use the diffuse color that its color network predicts for each Gaussian, without the view-dependent term, and are measured in a second run whose PSNR inside the edited region differs by 0.01 dB. VIRGi is run on VersoBench, on the human edits of IReNe, on the object edits of real photographs and on NeRF Syn-thetic. JointEdit3D [29], a feed-forward generative editor that takes a source video and one edited frame, is evaluated in addition on the single objects of VersoBench (Tab. S1). As the 2D methods, it outputs frames and no 3DGS scene, so its frames are compared with the ground truth directly. Text-driven editors [6, 9] take an instruction, object-level editors [7, 27] edit a single object from images of it, and palette methods [3, 8] edit a few palette colors of the scene, so these methods take other inputs than an edited view of a scene. 
+
+Official Code. EbSynth, CHROMA, Instant Colorization, ReGS, ViP3DE and Omni-3DEdit run with their official code and default settings. ViP3DE propagates the edit as a video and receives the exact cameras of the scene, and its renderings of the unedited scene match those of the bench-mark at 58.9 dB on the 20 allowed cameras. The allowed cameras lie 20 to 25 degrees apart, so the video model prop-agates the edit across large changes of view. 
+
+Re-Implementations. Baek et al ., ICE-G, Luo et al .and VIRGi had released no code by 27 October 2026, so they are re-implemented from their papers, and these re-implementations will be released with the benchmark (Ap-pendix B). Baek et al . runs the steps of the paper with its set-tings, 10 views, 75 optimization steps per image, which the paper gives as 70 to 80, and its threshold, interval and loss weight of 0.01, 20 steps and 0.2. This re-implementation departs from the paper in three points. Correspondences between views come from re-projection with the depth of the scene instead of image matching and triangulation, no Gaussians are added because the scenes are dense recon-structions of 30k iterations, and the mask of changed pix-els uses the threshold given below. ICE-G implements the color path of the method, with segments from SAM [14], matching of segments across views with DINO features, the transfer of hue and saturation to the matched segments, and a fine-tuning of the scene for about 2000 steps on about 20% of the views, as in the paper. It omits the texture path, which color edits do not use, and applies no cap on the number of segments, a setting that the paper does not state. Luo et al . implements the texture stage with the loss weights and the 4000 steps of the paper. The coarse stage and its trans-port loss, designed for edits that deform geometry, are omit-ted because the edits move no geometry, and the number of neighbors, which the paper does not give, is 8. VIRGi trains its hash grid and color network from scratch on the images of every scene. Its geometry is the official 3DGS recon-struction instead of the compact representation of the paper, its grid size and learning rates are the defaults of that rep-resentation for real scenes, and three details that the paper does not specify are chosen here, namely how the edit enters the color network, the schedule of its loss weight, and which layers an edit tunes. On NeRF Synthetic, VIRGi follows its paper’s protocol and attains a PSNR, SSIM and LPIPS of 30.97, 0.968 and 0.039, against 31.65, 0.971 and 0.027 in the paper. JointEdit3D had released no code or weights by 17 November 2026, so it is re-implemented from its paper on the public Gen3R model [10]. Its SceneAnchor branch is trained on the appearance edits of SceneEdit3D-15K for 17 Table S1. Generative editors on the single objects of VersoBench. Edited and Full are the PSNR inside the edited region and over the full image, Hidden is the color error on the hidden part of the edited region, and Changed bg. is the changed background (Ap-pendix C.2). The upper rows use the 48 novel views of every edit and the lower rows the six novel views on which JointEdit3D, our re-implementation, is evaluated.                                     
+
+> Edited Hidden Full Changed Method PSNR ↑∆E↓PSNR ↑bg. (%) ↓
+> 48 novel views per edit
+> No edit 18.74 19.60 34.21 0.0 ViP3DE [4] 14.17 27.81 15.92 96.9 Omni-3DEdit [5] 16.73 22.46 22.14 70.6 VersoGS 27.97 8.45 36.47 1.2
+> Six novel views per edit
+> No edit 18.95 19.35 34.37 0.0 JointEdit3D [29] 21.35 13.77 21.78 86.6 VersoGS 27.72 8.52 36.42 1.2
+
+2000 steps with a batch size of 1 on one GPU, against 10k steps on eight GPUs with a batch size of 10 each in the paper, and it samples with the five steps of the paper and an empty text prompt. On the 14 appearance edits of its own benchmark, under the protocol of its paper, this model attains a PSNR of 29.59 dB inside the edited region and 31.23 dB on the background, against 27.67 and 33.80 in the paper. Its source video for a novel view holds the render-ings of the unedited scene along a camera path of 49 frames that is interpolated from the edited view to that view, with the edited view as the reference frame, and the last gener-ated frame is its output for that view. As the 2D methods, it receives unedited renderings beyond the 20 allowed cam-eras, whereas the methods that edit the scene render it only from these cameras (Appendix B). A video is generated for every novel view, so this evaluation covers six novel views per edit, taken at even steps of the novel views ordered by their rotation from the edited view, and Tab. S1 scores No edit and VersoGS on the same six views. With the 49 views of the benchmark as a single source video instead, in which consecutive views lie far apart, its PSNR inside the edited region on these six views is 16.59 dB. With the continuous videos, JointEdit3D exceeds No edit inside the edited re-gion, remains 6.37 dB below VersoGS and changes 86.6% of the background. 
+
+Masks of Changed Pixels. Baek et al . edit the pixels where the edited view differs from the rendering of the unedited scene, and ICE-G takes the same mask. A Blender rendering or a photograph differs from the rendering of the reconstruction everywhere by a small amount. There-fore, on the single objects and the real captures, both re-implementations threshold the largest channel difference at 
+
+max(2 /255 , m + 4 · 1.4826 MAD) , with m its median over the view and MAD its median absolute deviation. On the repeated objects, whose edited views are renderings of the edited 3DGS scene and may change more than half of the pixels, they keep the rule of the paper with a threshold of 2/255 for 8-bit rounding. With this rule on the single objects as well, the PSNR and LPIPS of both methods in-side the edited region stay the same, their full-image PSNR changes by at most 0.08 dB and their hidden error by 0.01, and their Gaussian metrics become slightly worse, with an IoU of 0.373 against 0.384 for Baek et al . and of 0.136 against 0.139 for ICE-G. 
+
+C.5. Timing Protocol 
+
+The time in Tab. 1 is the median wall-clock time of one edit run as a fresh process, with all libraries, models and inputs loaded inside the timed call. It is measured on eight test edits for EbSynth, CHROMA, Instant Colorization, Baek et al . and ICE-G, on four for Luo et al ., ReGS, ViP3DE and Omni-3DEdit, and on the eight edits with three repetitions each for VersoGS. All methods run on one RTX 5090 GPU, the prior methods and VersoGS on two machines. Once its model is loaded, VersoGS takes 1.2 s per edit over the same runs, and the instance propagation adds 0.6 s (median over the 20 validation edits of the repeated objects). Once per scene, the semantic features take 201 s, and the voxel table is built in 3.5 s from the Gaussians and these features and then loads in 1.7 s (median over the five test scenes). VIRGi fits its own representation before the first edit of a scene, in 1438 s for the scene of the timed edits, in 21 to 39 min over the test scenes of VersoBench and in 38 min on average over the seven real scenes, and then edits in 3.1 s, measured inside its own run without loading. Its time in Tab. 1, 1441.3 s, covers this fit and one edit run as a fresh process, as for the other methods. 
+
+## D. Additional Results 
+
+D.1. Single Objects 
+
+Image Metrics. Table S2 lists all image metrics of the sin-gle objects. VersoGS also attains the best SSIM and LPIPS over the full image and inside the edited region. Over the full image, Baek et al . comes close because it changes lit-tle, and its error on the hidden part stays near that of no edit. Figure S2 groups the PSNR inside the edited region by the hidden share of each view, as Fig. 3 does for ∆E, and VersoGS attains the highest PSNR at every hidden share. 
+
+Oracle Scope with One Color Map. A segmentation of the scene followed by a color mapping can at best select the Gaussians that the edit concerns. Table S4 gives this upper bound on the 70 test edits. The labeled Gaussians of ev-ery edit (Appendix B) receive one color map fitted to the edited view, which is an affine map fitted to all visible pix-els of these Gaussians or to the changed pixels only, or the color table of Appendix A.4. All three maps exceed the ten 18 Table S2. All image metrics on the single objects of VersoBench. Full denotes the whole image, Edited the edited region, and Hidden the part of the edited region that the edited view does not show. Full Edited Hidden Method PSNR ↑ SSIM ↑ LPIPS ↓ PSNR ↑ SSIM ↑ LPIPS ↓ ∆E ↓
+
+No edit 34.21 0.977 0.028 18.74 0.827 0.203 19.60 EbSynth [12] 22.67 0.789 0.345 24.26 0.812 0.205 11.11 CHROMA [23] 22.86 0.941 0.067 18.22 0.823 0.205 20.31 Instant Colorization [17] 28.97 0.917 0.094 22.31 0.795 0.173 16.73 Baek et al . [1] 35.54 0.977 0.025 22.74 0.849 0.135 18.40 ICE-G [11] 33.14 0.968 0.039 22.74 0.848 0.133 13.73 Luo et al . [18] 30.03 0.938 0.090 20.21 0.748 0.251 19.29 ReGS [21] 22.16 0.799 0.204 22.13 0.756 0.173 14.75 ViP3DE [4] 15.92 0.629 0.632 14.17 0.487 0.671 27.81 Omni-3DEdit [5] 22.14 0.798 0.185 16.73 0.696 0.261 22.46 VIRGi [20] 23.61 0.843 0.183 22.30 0.829 0.161 15.03 VersoGS 36.47 0.979 0.022 27.97 0.919 0.065 8.45 
+
+Table S3. View consistency and Gaussian-level metrics on the single objects of VersoBench. Residual is the adjacent-view residual on the edited object, ∆E95 the 95th percentile of ∆E inside the edited region over the novel views, and Real res. the residual on the object edits of real photographs. The Gaussian-level metrics compare the Gaussians whose color changes with those of the edited object or part. The Gaussian-level metrics of VIRGi use the diffuse color of its color network (Appendix C.4). View consistency Gaussians Method Residual ↓ ∆E95 ↓ Real res. ↓ IoU ↑ Hidden recall ↑ Outside ↓ View-dep. ↓
+
+No edit 2.63 27.18 9.29 0.000 0.000 – –EbSynth 5.23 15.10 11.61 – – – –CHROMA 4.89 27.95 11.02 – – – –Instant Colorization 3.42 18.68 13.47 0.094 0.408 0.839 0.02 Baek et al . 3.53 19.92 11.57 0.384 0.263 0.509 0.04 ICE-G 5.07 19.44 11.08 0.139 0.740 0.850 0.06 Luo et al . 7.37 26.89 16.40 0.001 0.000 0.887 1.00 ReGS 4.76 17.90 11.60 0.040 0.942 0.946 n/a ViP3DE 7.69 34.77 16.53 0.040 0.948 0.956 n/a Omni-3DEdit 5.46 29.14 13.54 0.044 0.748 0.954 0.04 VIRGi 3.12 18.35 9.12 0.089 0.343 0.871 n/a VersoGS 2.37 10.22 8.35 0.641 0.778 0.208 0.00 
+
+baselines inside the edited region, with 26.28 to 26.46 dB against 24.26 dB for EbSynth, so selecting the Gaussians in 3D is what the baselines lack most. With the same input, VersoGS predicts its own selection and is still 1.4 dB higher inside the edited region, with a visible error of 4.02 against 7.21 and a hidden error of 8.59 against 9.18, while its full-image PSNR lies within 0.1 dB of the oracle scope. One map cannot follow a gradient or two parts that change dif-ferently, which the local color maps do. On the validation split, the one color map per edit variant of VersoGS likewise raises the hidden error, from 7.47 to 9.42 (Tab. S10). 
+
+View Consistency. Along the camera path, VersoGS has the lowest adjacent-view residual, below that of the unedited scene, and the lowest error in its worst views (Tab. S3). On the object edits of real photographs, its resid-ual is also the lowest. An edit that changes the colors of the Gaussians themselves stays consistent across views, whereas the 2D methods and the methods that fit the scene to inconsistent targets change their error from view to view. Figure S3 follows three edits through six views around the edited object. 
+
+Gaussian-Level Metrics. ReGS and ViP3DE change more of the hidden members of the edited object than VersoGS only by changing almost the whole scene, and nearly all 19 0–20% 468 views 20–40% 493 views 40–60% 633 views 60–80% 323 views 80–100% 219 views 
+
+> Hidden share of the edited region in a novel view
+> 20 25 30
+> PSNR in the edited region (dB)  ↑ VersoGS No edit EbSynth Inst. Colorization Baek et al. ReGS
+
+Figure S2. PSNR inside the edited region of the novel views of the single-object test edits, grouped as in Fig. 3. Table S4. Oracle scope on the single objects of VersoBench. The ground-truth Gaussians of the edit receive one color map fitted to the edited view. The second row fits the affine map to the changed pixels only. All rows read the edit transferred onto the rendering of the scene, except the last, which is the row of Tab. 1.                                    
+
+> Edited ∆E↓Full PSNR ↑LPIPS ↓Hidden Visible PSNR ↑
+> No edit 18.74 0.203 19.60 23.57 34.21 Oracle scope, affine map 26.44 0.082 9.45 7.24 36.39 fit to changed pixels 26.46 0.081 9.52 7.21 36.36 Oracle scope, color table 26.28 0.085 9.18 7.30 36.53
+> VersoGS, same input 27.89 0.065 8.59 4.02 36.44 VersoGS 27.97 0.065 8.45 3.95 36.47
+
+of their color change falls outside the object. Luo et al .writes its edit entirely into the view-dependent coefficients, so the view-independent color of the scene does not change and the edit holds only near the views that it fits. VersoGS writes the edit into the view-independent color alone. Fig-ure S4 shows which pixels of a novel view each method changes, and Fig. S5 shows the changed Gaussians in the same views. In both figures, Baek et al ., Luo et al . and Instant Colorization miss much of the hidden side of the object, the 2D methods and most fitting methods change surfaces far from the object, and VersoGS covers the edited object with few changes elsewhere. Figure S6 compares all methods on two single-object edits of each type. 
+
+D.2. Identical Objects and Sequential Edits 
+
+An edit has to stay on the object that it targets even when an identical object stands next to it. When one edited view gives different targets to two identical objects, VersoGS as-signs the wrong target to the fewest pixels and has the low-est error on both objects (Tab. S5). When only the first ob-ject is edited, the second object changes least under Baek et al ., which also edits the first object much less accurately, and VersoGS keeps the change of the second object below 
+
+Table S5. Eight pairs of identical objects in the validation scenes. In Both, one edited view gives different targets to the two objects A and B. In One, only A is edited, and Kept is the change of B. In Sequential, B is edited after A.                                                                                                            
+
+> Both One Sequential ABWrong AKept ABMethod ∆E↓∆E↓(%) ↓∆E↓∆E↓∆E↓∆E↓
+> No edit 18.79 20.60 15.8 18.71 0.00 ––EbSynth 8.29 8.25 8.8 8.42 5.53 ––CHROMA 21.21 20.77 16.4 21.48 8.15 ––Inst. Colorization 8.68 9.05 4.8 8.67 5.62 9.49 10.58 Baek et al .11.25 12.30 9.0 10.06 0.49 10.21 11.39 ICE-G 13.82 11.14 9.2 13.49 2.53 13.54 11.29 Luo et al .13.16 13.57 9.4 13.33 2.98 13.66 13.79 ReGS 10.92 10.91 9.2 11.09 7.17 10.94 11.14 ViP3DE 23.48 19.91 10.2 23.19 15.11 27.79 25.08 Omni-3DEdit 16.86 15.96 14.7 16.81 6.18 20.43 19.77 VIRGi 16.92 16.12 16.2 16.73 5.95 ––VersoGS 7.36 7.37 2.4 5.48 0.63 5.52 7.23
+
+one unit of ∆E while editing the first object most accu-rately. Applied twice in sequence, VersoGS edits the second object on the scene that the first edit produced, and its errors on both objects stay below those of all methods that can edit a scene twice. The 2D methods produce no scene for a second edit, and VIRGi is run on single edits. The kernel embedding keeps the two objects apart through its position and semantic terms, and a single color map for the whole edit more than triples the wrong-target rate (Appendix E.2). 
+
+D.3. Repeated Objects 
+
+Extended Edits. Table S6 lists all metrics of the repeated objects. The instance propagation extends 20 of the 34 propagation edits, lowers the hidden error in every extended edit, and extends none of the 15 control edits. Over all prop-agation edits, it raises the share of the hidden Gaussians of the copies that change from 0.48 to 0.77, and 77% of the Gaussians that VersoGS changes belong to the copies, against 91% without it. The full-image PSNR of these edits rises from 35.66 to 37.82 dB. 
+
+Small Repeated Objects. On the 20 edits of small repeated objects (Tab. S7), VersoGS has the lowest hidden error with the instance propagation on or off, and switched on, it ex-tends 5 edits. 
+
+Model Selection. The instance propagation was fixed on the validation scenes before it was run on the test scenes. On the 16 propagation and 4 control edits of the validation scenes, it extends 4 propagation edits and no control edit (Tab. S11). Figure S7 compares all methods on two propa-gation edits and two control edits. 20 Hue rotation of one part six novel views around the object           
+
+> Ground truth VersoGS
+> 3.51 3.41 4.75 2.67 4.21 5.37
+> EbSynth
+> 5.08 4.04 7.36 3.49 5.94 8.05
+
+Gradient six novel views around the object           
+
+> Ground truth VersoGS
+> 5.01 5.05 6.16 5.76 5.56 5.43
+> EbSynth
+> 6.34 6.85 10.48 8.04 9.49 7.37
+
+Texture removal six novel views around the object           
+
+> Ground truth VersoGS
+> 1.90 2.12 1.98 3.80 2.35 2.21
+> ReGS
+> 3.14 3.36 3.14 7.12 4.44 4.28
+
+Figure S3. Six novel views around the edited object for three single-object edits. Each group shows the ground truth, VersoGS and the prior method with the lowest error on the edit among those rendered in these views, EbSynth for the first two edits and ReGS for the third. The numbers give ∆E inside the edited region of each view, and dashed boxes mark the largest errors (Appendix C.2). 
+
+21 changed, on the edited object changed, outside it visibly edited, not changed 
+
+Edited view Ground truth VersoGS EbSynth CHROMA Inst. Color. Baek 
+
+et al. ICE-G Luo 
+
+et al. ReGS ViP3DE VIRGi                                     
+
+> 99% / 1.1% 99% / 57.2% 37% / 69.0% 46% / 20.8% 40% / 0.6% 100% / 1.6% 36% / 14.6% 100% / 73.4% 100% / 96.6% 89% / 16.4%
+> 99% / 0.3% 100% / 72.1% 86% / 85.5% 91% / 25.4% 63% / 0.7% 16% / 5.3% 100% / 99.9% 100% / 84.4% 100% / 94.4% 95% / 48.2%
+> 100% / 1.6% 100% / 64.7% 100% / 86.5% 99% / 48.6% 58% / 0.9% 100% / 6.1% 67% / 18.2% 100% / 75.4% 100% / 97.7% 13% / 11.0%
+> 100% / 1.1% 97% / 51.6% 46% / 14.7% 98% / 56.6% 46% / 0.6% 100% / 0.8% 87% / 28.6% 100% / 72.2% 100% / 99.8% 69% / 28.9%
+
+Figure S4. Pixels of a novel view that each method changes, for the edits and views of Fig. S5. Teal marks changed pixels of the edited object, red changed pixels outside it, and orange pixels of the object that the ground truth visibly changes and the method does not. The two numbers give the share of these visibly edited pixels that the method changes and the share of the pixels outside the object that it changes. changed, on the edited object or part changed, elsewhere on the object, not changed unchanged 
+
+Ground truth VersoGS Baek et al. ICE-G Luo et al. Inst. Color. 
+
+IoU 0.81 · hidden 95% IoU 0.36 · hidden 9% IoU 0.22 · hidden 99% IoU 0.00 · hidden 0% IoU 0.10 · hidden 11% 
+
+IoU 0.84 · hidden 87% IoU 0.41 · hidden 27% IoU 0.09 · hidden 36% IoU 0.00 · hidden 0% IoU 0.12 · hidden 41% 
+
+IoU 0.77 · hidden 99% IoU 0.45 · hidden 51% IoU 0.11 · hidden 96% IoU 0.00 · hidden 0% IoU 0.04 · hidden 69% 
+
+IoU 0.82 · hidden 97% IoU 0.41 · hidden 51% IoU 0.08 · hidden 99% IoU 0.00 · hidden 0% IoU 0.04 · hidden 84% 
+
+Figure S5. Gaussians that each method changes, rendered from the novel views of Fig. S4. Teal marks changed Gaussians of the edited object or part, red changed Gaussians elsewhere, and orange Gaussians of the object that keep their color. The numbers give the IoU and the hidden recall, and Tab. S3 lists both for all methods. 
+
+22 novel views 
+
+Edited view Ground truth VersoGS No edit EbSynth CHROMA Instant Color. Baek 
+
+et al. ICE-G Luo 
+
+et al. ReGS ViP3DE VIRGi 
+
+4.64 28.61 7.36 28.84 10.43 18.33 6.67 32.74 10.58 29.64 14.84 
+
+4.47 34.22 5.18 30.76 8.47 28.15 33.17 31.47 15.98 30.11 11.74 
+
+7.00 39.60 8.94 39.36 16.81 34.81 8.46 37.41 16.27 31.54 39.09 
+
+2.78 28.93 4.62 27.51 17.00 18.40 3.97 30.26 11.65 30.84 5.91 
+
+5.34 58.66 6.66 51.21 27.90 36.94 44.35 45.53 14.30 35.36 20.07 
+
+10.29 19.97 11.94 25.15 20.47 12.87 10.95 22.48 15.66 41.64 16.61 
+
+2.11 10.09 6.87 12.47 7.00 5.54 10.82 6.51 9.04 27.32 3.74 
+
+1.84 5.62 2.70 12.68 4.34 4.07 4.68 5.73 4.87 22.09 2.47 Figure S6. Single objects of VersoBench in novel views, with gradients in rows 1 and 2, hue rotations of one part in rows 3 and 4, composites in rows 5 and 6 and texture removals in rows 7 and 8. The numbers give ∆E inside the edited region of each view, and dashed boxes mark the largest errors (Appendix C.2). Omni-3DEdit appears in Figs. S7 and S8. novel views 
+
+Edited view Ground truth VersoGS VersoGS w/o inst. prop. No edit EbSynth CHROMA Instant Color. Baek 
+
+et al. ICE-G Luo 
+
+et al. ReGS ViP3DE Omni-3DEdit VIRGi 
+
+1.95 12.04 32.94 2.70 26.93 23.11 28.25 14.20 24.28 17.35 24.08 27.27 5.99 
+
+2.35 17.35 35.92 2.89 36.46 25.67 27.14 9.02 26.36 10.56 34.27 31.57 10.71 
+
+3.97 3.97 79.75 8.11 68.35 6.56 16.55 67.81 54.69 8.95 51.38 78.40 12.09 
+
+5.70 5.70 37.31 9.40 30.79 23.94 29.55 20.54 32.45 21.46 22.20 31.66 9.11 
+
+Figure S7. Repeated objects of VersoBench in novel views. Rows 1 and 2 show propagation edits, in which the hidden copies follow, and rows 3 and 4 control edits, in which the user kept a visible copy unchanged. The numbers give ∆E inside the edited region of each view, and dashed boxes mark the largest errors (Appendix C.2). 
+
+23 Table S6. All metrics on the repeated objects of VersoBench, with 34 propagation and 15 control edits in five test scenes. Hidden and Visible denote the parts of the edited region that the edited view does not show and shows, Edited the edited region, and Full the whole image. Propagation Control Hidden Visible Edited Full Changed Hidden Edited Changed Method ∆E ↓ ∆E ↓ PSNR ↑ LPIPS ↓ PSNR ↑ bg. (%) ↓ ∆E ↓ PSNR ↑ bg. (%) ↓
+
+No edit 27.58 30.14 18.48 0.250 31.03 0.0 16.13 21.90 0.0 EbSynth 11.18 6.74 24.54 0.227 20.75 70.1 9.31 26.31 66.6 CHROMA 23.92 25.32 19.01 0.220 22.08 88.0 18.24 19.17 87.8 Instant Colorization 25.34 5.13 20.38 0.200 25.38 12.5 14.22 23.71 20.3 Baek et al . 26.77 10.55 20.82 0.193 32.41 0.1 14.36 27.61 0.3 
+
+ICE-G 11.50 9.12 25.43 0.105 31.43 13.1 11.29 25.56 11.6 Luo et al . 27.10 17.80 19.66 0.246 27.05 11.2 15.24 22.88 15.4 ReGS 17.55 8.17 20.76 0.197 20.07 80.4 14.85 22.13 81.1 ViP3DE 28.77 27.36 15.01 0.635 15.34 97.0 22.67 15.85 97.5 Omni-3DEdit 27.84 24.89 16.41 0.290 21.58 72.8 19.70 18.41 73.7 VIRGi 12.47 6.49 25.62 0.114 22.11 33.2 8.57 28.04 28.0 VersoGS, instance propagation off 16.92 2.74 25.74 0.117 35.66 1.1 5.43 35.94 0.5 VersoGS 11.40 2.65 28.73 0.079 37.82 2.0 5.43 35.94 0.5 Table S7. Small repeated objects with at least three copies, with 20 propagation edits in four test scenes and the columns of Tab. S6.                                                                               
+
+> Hidden Visible Edited Full Changed Method ∆E↓∆E↓PSNR ↑PSNR ↑bg. (%) ↓
+> No edit 25.01 35.62 17.57 41.57 0.0 EbSynth 13.97 14.56 23.24 21.81 68.8 CHROMA 25.71 34.52 16.41 20.83 89.2 Inst. Colorization 14.08 7.57 22.86 23.40 18.8 Baek et al .21.05 17.53 21.65 43.92 0.2
+> ICE-G 15.21 16.82 22.95 37.28 7.8 Luo et al .25.30 25.28 19.14 26.42 21.4 ReGS 15.77 12.33 21.62 20.29 81.4 ViP3DE 27.06 30.67 15.33 15.88 97.5 Omni-3DEdit 25.85 31.56 16.42 21.87 72.1 VIRGi 16.45 20.46 22.49 22.77 29.6 VersoGS, inst. prop. off 7.40 3.24 31.98 48.65 0.5 VersoGS 6.62 3.26 32.36 48.67 0.7
+
+D.4. Real Captures and NeRF Synthetic 
+
+Human Edits and Object Edits. Table 1 lists the PSNR inside the edited region for both sets. On the human edits of IReNe, VersoGS attains the best full-image and edited-region scores (Tab. S8). On the object edits of real pho-tographs, VersoGS leads on all six metrics. VIRGi, the strongest prior method inside the edited region on the ob-ject edits, comes within 0.14 dB of VersoGS there, but it fits each of the seven real scenes for 38 min on average before the first edit (Appendix C.5), and its full-image PSNR is 9.9 dB lower because its images come from its own repre-sentation. Figure S8 shows two human edits of IReNe, two object edits and two NeRF Synthetic recolorings. 
+
+NeRF Synthetic. VersoGS attains the best PSNR, SSIM and LPIPS (Tab. S9). VIRGi, trained as in its paper, comes second, with a PSNR difference of −0.21 dB and a 95% in-terval of [−0.79 , 0.49] , a slightly lower SSIM and a higher LPIPS. The methods marked with ∗ produce opaque geom-etry or recolored Gaussians that the black input background hides and the white evaluation background reveals (rows 5 and 6 of Fig. S8). Table 1 lists the same PSNR values, including the 1.38 dB of Omni-3DEdit, one of the marked methods. 
+
+## E. Ablation Study 
+
+Table S10 changes every part of VersoGS on its own on the validation split, with its 32 edits and eight pairs of identi-cal objects, and Tab. 3 shows its main rows. The changed pixels only variant and the variants without discriminant ev-idence, contact weighting, seed readout, camera coordinates or FiLM retrain both stages, and the last three variants re-train the color stage from the same edit scope and random seed. All other rows keep the weights of the final model and the same encoder pass and change one part at inference, so their differences carry no training noise. Two further re-trained variants, without identity evidence and without se-mantic features, are compared by the IoU of their selection in Appendix E.1. The last group of Tab. 3 draws on three tables. Its Single column is from Tab. S10, its Groups and Hue columns are the first runs of Tab. S13, and its Copies column is the One copy column of Tab. S12, where the 24 Table S8. All metrics on the real captures, averaged over seven Mip-NeRF 360 scenes. Every method receives the edit transferred onto the rendering of the scene, and the last row gives VersoGS with the edited photograph itself as its input on the object edits. Human edits of IReNe Object edits of real photographs Full Edited Full Edited Method PSNR ↑ SSIM ↑ LPIPS ↓ PSNR ↑ SSIM ↑ LPIPS ↓ PSNR ↑ SSIM ↑ LPIPS ↓ PSNR ↑ SSIM ↑ LPIPS ↓
+
+No edit 23.15 0.858 0.206 19.73 0.809 0.269 28.81 0.959 0.080 16.95 0.734 0.380 EbSynth 23.73 0.698 0.341 22.54 0.648 0.344 22.04 0.735 0.350 21.64 0.751 0.333 CHROMA 21.89 0.815 0.202 20.35 0.781 0.239 22.11 0.899 0.117 17.31 0.762 0.346 Instant Colorization 20.53 0.716 0.292 19.26 0.663 0.312 23.43 0.844 0.158 17.59 0.575 0.339 Baek et al . 24.06 0.857 0.201 21.18 0.807 0.246 28.67 0.956 0.069 18.62 0.716 0.330 ICE-G 24.56 0.849 0.202 22.14 0.804 0.233 29.40 0.956 0.072 21.53 0.805 0.245 Luo et al . 20.68 0.733 0.318 18.78 0.664 0.368 23.69 0.865 0.171 16.95 0.590 0.444 ReGS 19.68 0.624 0.297 18.85 0.580 0.290 20.59 0.688 0.254 20.05 0.651 0.274 ViP3DE 14.47 0.378 0.691 13.75 0.279 0.708 15.60 0.468 0.638 16.16 0.432 0.658 Omni-3DEdit 19.14 0.554 0.361 17.24 0.506 0.390 19.61 0.633 0.269 15.61 0.513 0.407 VIRGi 23.08 0.745 0.220 22.48 0.725 0.209 21.85 0.768 0.210 22.37 0.774 0.229 VersoGS 25.64 0.865 0.178 23.39 0.836 0.194 31.78 0.971 0.053 22.51 0.827 0.217 
+
+VersoGS, photograph – – – – – – 32.12 0.972 0.051 23.03 0.839 0.205 novel views                                                                          
+
+> Edited view Ground truth VersoGS No edit EbSynth CHROMA Instant Color. Baek
+> et al. ICE-G Luo
+> et al. ReGS ViP3DE Omni-3DEdit VIRGi
+> 5.60 33.43 7.15 26.81 11.84 8.74 5.94 28.74 11.92 53.76 23.97
+> –
+> 4.77 15.21 7.37 9.90 6.69 5.58 6.70 10.99 11.18 32.66 17.48
+> –
+> 7.29 39.98 17.76 35.39 27.69 32.98 11.59 41.54 16.39 38.21 20.73 11.65
+> 6.42 22.05 10.24 17.42 21.45 18.75 13.13 23.48 15.64 20.51 15.60 11.68
+> 3.55 20.08 10.38 21.65 24.25 12.79 16.31 28.18 16.24 26.30 30.91
+> –
+> 12.19 20.78 14.27 36.03 27.24 16.97 18.72 26.15 24.07 40.21 28.34
+> –
+
+Figure S8. Real captures and NeRF Synthetic in novel views, with human edits of IReNe in test photographs in rows 1 and 2, hue rotations of one object in real photographs in rows 3 and 4, and NeRF Synthetic recolorings of IReNe in test views in rows 5 and 6. The numbers give ∆E inside the edited region of each view and, on NeRF Synthetic, over the object, and dashed boxes mark the largest errors (Appendix C.2). The VIRGi column shows the object edits only. 
+
+changed pixels only entry is the intent w/o unchanged share 
+
+row. Figure S9 shows one example for six changes. 
+
+Color Stage Retraining. Three additional training runs use different random seeds for the color stage while keeping the edit scope fixed. Their visible error ranges from 5.00 to 5.05 and their hidden error from 7.37 to 7.52. The color stage retraining range row summarizes this variation. 
+
+Retraining Both Stages. The second training run first re-trains the edit scope and then retrains the color stage with that scope frozen. This run changes color accuracy more than retraining the color stage alone, so the edit-scope abla-tions are compared with both full-model runs. 
+
+E.1. Boundary of the Edit 
+
+Changed Pixels Only. The changed pixels only variant keeps the positive seeds as the only examples. It sets the image features of every candidate under an unchanged pixel to zero, pools the edit vector over the changed patches, re-moves the negative seeds from the seed readout, the se-mantic evidence, the identity evidence and the support, and retrains both stages. On the validation split, its two runs change 0.80% and 0.99% of the background around sin-25 Table S9. NeRF Synthetic recoloring set of IReNe [19], with five scenes, one recolored input view and 200 test views per scene, scored over the full image. VIRGi trains its own representation on the 100 training images. ∗ geometry that the black input back-ground hides and the white evaluation background reveals.                                                              
+
+> Method PSNR ↑SSIM ↑LPIPS ↓
+> No edit 22.78 0.955 0.075 EbSynth 27.20 0.940 0.080 CHROMA 24.26 0.954 0.063 Instant Colorization 23.71 0.917 0.075 Baek et al .26.36 0.953 0.061 ICE-G 26.22 0.948 0.061 Luo et al .∗16.63 0.785 0.287 ReGS 25.02 0.921 0.072 ViP3DE ∗13.76 0.775 0.243 Omni-3DEdit ∗1.38 0.120 0.433 VIRGi 30.97 0.968 0.039 VersoGS 31.18 0.971 0.033 Ground truth VersoGS ablated Ground truth VersoGS ablated
+> visible Gaussians only hidden ∆E
+> 6.39 18.84
+> averaged key change visible ∆E
+> 3.36 5.87
+> one color map per edit wrong target
+> 2.7% 48.7%
+> w/o support changed bg.
+> 0.2% 3.0%
+> w/o intent head changed bg.
+> 0.0% 72.7%
+> w/o synthetic edits visible ∆E
+> 1.42 6.23
+
+Figure S9. Ablation examples on the validation split. Each group shows the ground truth, VersoGS and the ablated model in one novel view, with a control edit for the intent head. The numbers give the metric named beside each ablation in the shown view, and dashed boxes mark the largest departures from VersoGS. 
+
+gle objects, against 0.85% in both runs of VersoGS, and their hidden error is slightly higher (Tab. S10). On the three large human edits of IReNe, which change about 90% of the view, its two runs change 29.8% and 43.9% of the background, against 2.3% and 2.7% for VersoGS. With its selection threshold raised until it removes as much of the color difference to the edited photographs as VersoGS, it still changes 17.6% and 7.3% of the background. On each of the three edits, the two runs of VersoGS differ by at most 2.3 points of changed background, and the two runs of the variant by 7 to 20 points. Appendix E.5 compares the vari-ant with VersoGS on edits that go beyond one object. 
+
+Discriminant Evidence. The w/o discriminant evidence 
+
+variant removes the semantic projection separating positive and negative seeds and retrains both stages, raising visible error above both full-model runs while its hidden error stays between them. Less of the background changes without it, so on the validation split the evidence trades a slightly larger changed background for accuracy on the visible side. No validation edit changes more than 17% of the edited view, whereas the evidence matters on the three large human ed-its of IReNe, which cover most of the view, so few negative seeds remain and the changed background grows from 2.3% to 19.7% without it. 
+
+Identity Evidence and Contact Weighting. With the iden-tity evidence, the Gaussians that two training runs select overlap whole edited objects with an IoU of 0.70 and 0.70, against 0.69 and 0.67 for two runs without it. Setting its gain 
+
+β to zero at inference lowers the IoU of the same two mod-els to 0.67 and 0.66, below the models trained without it, so the edit scope relies on the evidence at the boundaries of ob-jects. The w/o contact weighting variant removes the extra scope-loss weight on candidates in contact zones, increas-ing selections outside the edited objects in both runs. When one of two identical objects is edited, the Gaussians selected outside it amount to 0.66 and 0.52 of its size, against 0.82 and 0.58 without the weighting, and when both receive dif-ferent edits, the share outside the two objects falls to 0.51 and 0.52, against 0.59 and 0.61. Elsewhere, whole-object overlap changes little, with IoUs of 0.70 and 0.70 against 0.70 and 0.69. 
+
+Semantic Features. Retraining both stages without the se-mantic features of the scene encoder lowers the IoU of the selected Gaussians with whole edited objects from 0.70 to 0.60, measured with the single-pixel depth buffer, showing that these features improve object selection. 
+
+Support. The w/o support variant skips the kernel compar-ison between keys and negative seeds for hidden Gaussians. Color errors barely change, but more background is recol-ored around single objects and pairs of identical objects. The changed pixels only variant also runs without the sup-port, but it is retrained, so its edit scope differs from that of VersoGS and its rows are not comparable with this row. 
+
+Gate. The w/o gate variant sets πi = 1 , slightly reducing color errors while increasing changed background on single objects and around identical-object pairs. 
+
+E.2. Hidden Side of the Edited Object 
+
+Hidden Gaussians. The visible Gaussians only variant keeps hidden Gaussians at their original colors, increasing hidden error and lowering accuracy inside the edited region. Less of the background changes, because nothing spreads beyond what the edited view shows. 
+
+Local Color Map and Kernel. The averaged key color change variant replaces the local color map with a kernel-weighted average of the observed color changes at the keys, increasing errors on both sides and the wrong-target rate. 26 Table S10. All ablations on the validation split, grouped as in Tab. 3 with the other design choices last. Edited is the PSNR inside the edited region, Single and Pairs the changed background on the single objects and around the pairs of identical objects, and Wrong the wrong-target rate. Runs 1 and 2 start from the random seeds of VersoGS and of its second training run. The gray rows give this second run and the range over three additional retrainings of the color stage with the edit scope fixed, computed before rounding. Edited ∆E ↓ Changed bg. (%) ↓ Wrong PSNR ↑ Visible Hidden Single Pairs (%) ↓
+
+VersoGS 27.62 5.02 7.47 0.85 0.41 2.4 second training run 27.27 5.21 7.98 0.85 0.38 2.2 color stage retraining range 0.11 0.05 0.16 0.05 0.02 0.2 
+
+Boundary of the Edit 
+
+changed pixels only, run 1 27.32 5.07 8.06 0.80 0.43 2.6 changed pixels only, run 2 27.35 5.17 8.26 0.99 0.36 2.4 w/o discriminant evidence 27.14 5.42 7.79 0.71 0.32 2.1 w/o contact weighting, run 2 27.36 5.13 7.93 0.94 0.43 2.3 w/o support 27.65 5.02 7.46 1.21 0.50 2.4 w/o gate 28.05 4.87 7.13 1.06 0.52 2.5 
+
+Hidden Side of the Edited Object 
+
+visible Gaussians only 24.06 6.80 14.61 0.41 0.14 5.7 averaged key color change 26.86 6.14 8.56 0.72 0.40 3.9 one color map per edit 26.40 5.64 9.42 0.94 0.42 8.1 single-pixel depth buffer 27.57 4.96 7.63 0.86 0.37 2.7 predicted visibility 27.29 5.16 8.10 0.89 0.42 2.8 soft write-back 27.47 5.20 7.75 0.91 0.45 2.2 
+
+Other Design Choices 
+
+w/o seed readout, run 1 27.38 5.31 7.67 0.80 0.41 2.6 w/o seed readout, run 2 27.43 5.30 7.72 0.78 0.48 2.2 w/o camera coordinates, run 1 27.48 5.02 7.51 0.76 0.28 2.2 w/o camera coordinates, run 2 27.59 5.00 7.36 0.92 0.35 2.1 w/o FiLM, run 1 27.43 5.07 7.79 0.90 0.30 2.3 w/o FiLM, run 2 27.34 5.18 7.71 0.87 0.32 2.5 gate statistics of the local head 27.62 5.02 7.47 0.85 0.41 2.4 local color map in training 27.61 4.99 7.40 0.88 0.41 2.3 w/o synthetic edits 26.41 6.42 8.57 0.65 0.20 2.3 w/o gate and Blender edits 27.86 4.95 7.48 1.09 0.51 2.6 
+
+This transfers observed pixel changes instead of fitting a color map and applying it to each Gaussian’s own color. The one color map per edit variant fits a shared map to all keys, allowing one object’s observations to influence an-other and increasing hidden error and the wrong-target rate. 
+
+Depth Buffer. The single-pixel depth buffer variant re-places the 5 × 5 buffer of opaque centers with a single-pixel buffer of all centers, changing hidden error by an amount comparable to retraining and slightly increasing the wrong-target rate. The buffer is meant for real captures, where the single-pixel buffer marks surfaces behind the object as vis-ible (Appendix A.1). 
+
+Visibility and Write-Back. The predicted visibility vari-ant replaces the depth-buffer test with the auxiliary visi-bility head, while soft write-back scales the update by the scope probability instead of using a binary selection. Both changes increase hidden error. 
+
+Table S11. Instance propagation on the validation scenes, with 16 propagation and 4 control edits in two scenes. Ext. is the number of extended edits, Copy the share of the added Gaussians that be-long to a copy, and Changed bg. the share of the pixels outside the edited region that change.                                      
+
+> Propagation Control Hidden Changed Copy Changed Ext. ∆E↓bg. (%) ↓(%) ↑Ext. bg. (%) ↓
+> instance propagation off 019.02 0.09 –00.05 w/o intent head 16 12.08 8.50 18 428.21 intent w/o region statistics 516.38 0.79 58 00.05 intent with several pieces 317.16 0.52 51 00.05 VersoGS 416.32 0.54 65 00.05
+
+27 Table S12. Instance propagation on the test set, with 34 propaga-tion and 15 control edits. One copy and Several count the extended edits among the 26 propagation edits whose edited view shows one changed copy and among the 8 whose view shows several, and Ext. counts the extended control edits. Intent w/o unchanged share is retrained with the recipe of VersoGS.                            
+
+> Propagation Control One copy Several Hidden Ext. Changed (of 26) (of 8) ∆E↓(of 15) bg. (%) ↓
+> instance propagation off 0016.92 00.5 w/o intent head 26 87.10 15 9.4 intent w/o unchanged share 2615.66 11.1 VersoGS 17 311.40 00.5
+
+E.3. Copies of the Edited Object 
+
+With the instance propagation off , VersoGS stops after the edit scope and color transfer, so hidden copies outside the selected object cannot follow the edit. The w/o intent head 
+
+variant extends every edit using the voxel match alone, re-ducing hidden error while recoloring background and ex-tending control edits. VersoGS uses the intent head to reject control edits and keeps a larger share of the added Gaus-sians on the copies. The intent w/o region statistics variant removes d from the intent head, extending edits more read-ily but reducing copy purity and increasing changed back-ground. The intent with several pieces variant requires the exemplar to contain several connected pieces before prop-agation, extending fewer edits with higher hidden error. The VersoGS rows in Tab. S6 isolate instance propagation, which lowers hidden error in all 20 extended test edits. Table S12 gives the instance propagation on the test set. In 26 of the 34 propagation edits and in all 15 control edits, one copy changes in the edited view. In these propagation edits the other copies are hidden, and in the control edits an-other copy is visible and unchanged, so the changed pixels do not separate the two cases. The w/o intent head variant extends all 49 edits and changes 9.4% of the background of the control edits, against 0.5% for VersoGS, and its hidden error is the lowest because it extends every edit. The intent w/o unchanged share variant retrains the intent head with-out the unchanged share r and without the similarity term to the unchanged set U, so the head still reads the statistics d.It extends 2 of the 26 propagation edits with one changed copy, where VersoGS extends 17, and one control edit, and its hidden error rises to 15.66, against 16.92 without the instance propagation. When several copies change in the edited view, the changed region itself shows that the edit re-peats, and this head extends 6 of the 8 such edits. VersoGS extends 3 of them. 
+
+E.4. Other Design Choices 
+
+Seed Readout, Camera Coordinates and FiLM. The w/o seed readout , w/o camera coordinates and w/o FiLM vari-ants are each trained twice with the random seeds of the two full-model runs. The w/o seed readout variant removes the separate attention to positive and negative seeds, increasing visible error in both runs while hidden error stays within the variation of the full model. The w/o camera coordinates 
+
+variant omits the camera-coordinate geometry features, and 
+
+w/o FiLM removes feature modulation by the edit vector. Their effects on hidden error reverse across runs. 
+
+Gate Statistics. The gate statistics of the local head vari-ant computes the gate statistics from auxiliary predictions instead of observed pixel changes and produces identical results, so these predictions are not needed at inference. 
+
+Synthetic Edits. The w/o synthetic edits variant trains the color stage on Blender edits alone, increasing both visible and hidden errors. Less of the background changes, because its edits spread less. 
+
+Gate and Blender Edits. The w/o gate and Blender edits 
+
+variant trains without the gate on synthetic edits alone. Its changed background is close to that of w/o gate , with higher visible and hidden errors. 
+
+Local Color Map in Training. The local color map in training variant fits the map during training with compara-ble accuracy, so training uses kernel averaging and infer-ence uses the map (Appendix A.5). 
+
+E.5. Edits Beyond One Object 
+
+This section compares VersoGS with the changed pixels only variant of Appendix E.1 on edits that are not one object. The edits are built on scenes that no model was trained on, in the same way as the repeated-object edits (Ap-pendix B). An affine change of the view-independent color is applied to a set of Gaussians, and the edited view and the ground truth are renderings of the edited 3DGS scene, so the ground truth is exact. 
+
+Groups of Objects. A group starts from one object of a view and adds the objects nearest to it until the edit covers a target share of the view, from 10% to 90% in steps of 10 points. Every Gaussian of the group receives the tint of Appendix B or is darkened by ci ← 0.5 ci. On the nine test scenes and the three validation scenes, this gives 240 edits, 157 tints and 83 darkenings, of 2 to 47 objects each, scored on 24 or 48 novel views. 
+
+Edits of One Hue. For each of up to three dominant hues of a scene, every Gaussian whose hue lies within 20 de-grees of it receives a hue rotation by 120 degrees in one edit and a tint in another, and one more edit rotates the hue of every saturated Gaussian of the scene. Such an edit recol-ors surfaces all over the scene, as the large human edits of IReNe do. On the nine test scenes, this gives 29 edits, each from two edited views and 58 in total, which change 23% 28 Table S13. Edits beyond one object, with the two training runs of VersoGS and of the changed pixels only variant (run 1 / run 2). The groups of objects are split by the share of the edited view that the edit changes. Changed bg. is the changed background and Transfer the edit transfer. Changed bg. (%) ↓ Transfer (%) ↑
+
+Edits VersoGS Variant VersoGS Variant 
+
+Groups of objects 
+
+below 25% of the view 41 0.38 / 0.25 0.62 / 0.52 72.5 / 68.0 71.9 / 70.9 25 to 50% 81 0.69 / 1.00 2.41 / 2.70 42.7 / 41.0 48.8 / 47.6 50 to 75% 46 1.72 / 3.43 4.73 / 6.78 31.5 / 32.4 38.3 / 37.3 75% and above 72 2.86 / 5.21 5.57 / 7.24 36.7 / 35.0 44.1 / 42.7 all 240 1.49 / 2.60 3.50 / 4.47 43.8 / 42.2 49.3 / 48.1 
+
+Edits of one hue 58 1.51 / 1.59 4.08 / 4.68 29.7 / 28.9 28.6 / 29.4 
+
+to 100% of the edited view. 
+
+Edit Transfer. The edit transfer is the share of the color difference between the unedited scene and the ground truth that an edit removes, 1−∆Eedit /∆Enone , where both errors are measured inside the edited region of the novel views, for the edited and for the unedited scene. Two models are compared at equal transfer when they carry the same share of the edit to the novel views. 
+
+Results. Table S13 gives the changed background and the edit transfer of both models. On the groups of objects, the variant changes more of the background in every range of the edited share and in both pairs of runs, 3.50% and 4.47% over all groups against 1.49% and 2.60%. Below a quarter of the view, both models stay under 1%. From a quarter on, the variant changes 4.69% of the background against 2.40%, and it transfers 44.1% of the edit against 37.4%. On the edits of one hue, the two models transfer the same share of the edit, 29.3% and 29.0%, and the variant changes 4.38% of the background against 1.55%. This holds from both edited views, for the hue rotations and the tints, and for single hues and whole scenes. 
+
+## References 
+
+[1] Hanul Baek, Dohae Lee, Kyumin Kim, and In-Kwon Lee. 3D Gaussian splatting texture editing via single modified image. IEEE Transactions on Visualization and Computer Graphics , 32(7):6635–6644, 2026. 16, 17, 19 [2] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P. Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded anti-aliased neural radiance fields. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5470–5479, 2022. 16 [3] Cheng-Kang Ted Chao and Yotam Gingold. Reparametriz-ing 3D Gaussian splatting for real-time palette-based color and luminance editing. In SIGGRAPH Asia 2026 Confer-ence Papers , 2026. 17 [4] Liyi Chen, Ruihuang Li, Guowen Zhang, Pengfei Wang, and Lei Zhang. Fast multi-view consistent 3D editing with video priors. In Proceedings of the AAAI Conference on Artificial Intelligence , pages 2948–2956, 2026. 17, 18, 19 [5] Liyi Chen, Pengfei Wang, Guowen Zhang, Zhiyuan Ma, and Lei Zhang. Omni-3DEdit: Generalized versatile 3D editing in one-pass. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 12640–12650, 2026. 17, 18, 19 [6] Yiwen Chen, Zilong Chen, Chi Zhang, Feng Wang, Xi-aofeng Yang, Yikai Wang, Zhongang Cai, Lei Yang, Huaping Liu, and Guosheng Lin. GaussianEditor: Swift and control-lable 3D editing with Gaussian splatting. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 21476–21485, 2024. 17 [7] Inbar Gat, Dana Cohen Bar, Guy Levy, Elad Richardson, and Daniel Cohen-Or. ShapeUP: Scalable image-conditioned 3D editing. In SIGGRAPH 2026 Conference Papers , pages 12:1–12:11, 2026. 17 [8] Bingchen Gong, Yuehao Wang, Xiaoguang Han, and Qi Dou. RecolorNeRF: Layer decomposed radiance fields for efficient color editing of 3D scenes. In Proceedings of the 31st ACM International Conference on Multimedia , pages 8004–8015, 2023. 17 [9] Ayaan Haque, Matthew Tancik, Alexei A. Efros, Aleksander Holynski, and Angjoo Kanazawa. Instruct-NeRF2NeRF: Editing 3D scenes with instructions. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 19740–19750, 2023. 17 [10] Jiaxin Huang, Yuanbo Yang, Bangbang Yang, Lin Ma, Yuewen Ma, and Yiyi Liao. Gen3R: 3D scene genera-tion meets feed-forward reconstruction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 25358–25369, 2026. 17 [11] Vishnu Jaganathan, Hannah Hanyun Huang, Muham-mad Zubair Irshad, Varun Jampani, Amit Raj, and Zsolt Kira. ICE-G: Image conditional editing of 3D Gaussian splats. 
+
+arXiv preprint arXiv:2406.08488 , 2024. CVPR 2024 Work-shop on AI for Content Creation. 17, 19 [12] Ondˇ rej Jamriˇ ska, ˇ S´ arka Sochorov´ a, Ondˇ rej Texler, Michal Luk´ aˇ c, Jakub Fiˇ ser, Jingwan Lu, Eli Shechtman, and Daniel S´ ykora. Stylizing video by example. ACM Transactions on Graphics , 38(4):107:1–107:11, 2019. 17, 19 
+
+29 [13] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D Gaussian splatting for real-time radiance field rendering. ACM Transactions on Graphics , 42 (4):139:1–139:14, 2023. 11, 16 [14] Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer White-head, Alexander C. Berg, Wan-Yen Lo, Piotr Doll´ ar, and Ross Girshick. Segment anything. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 4015–4026, 2023. 16, 17 [15] Wei-Sheng Lai, Jia-Bin Huang, Oliver Wang, Eli Shechtman, Ersin Yumer, and Ming-Hsuan Yang. Learning blind video temporal consistency. In Proceedings of the European Con-ference on Computer Vision (ECCV) , pages 179–195, 2018. 16 [16] Yue Li, Qi Ma, Runyi Yang, Huapeng Li, Mengjiao Ma, Bin Ren, Nikola Popovic, Nicu Sebe, Ender Konukoglu, Theo Gevers, Luc Van Gool, Martin R. Oswald, and Danda Pani Paudel. SceneSplat: Gaussian splatting-based scene under-standing with vision-language pretraining. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 4961–4972, 2025. 11 [17] Daniel Lieber, Alexander Mock, and Nils Wandel. In-stant colorization of Gaussian splats. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Findings , pages 170–180, 2026. 17, 19 [18] Guan Luo, Tian-Xing Xu, Ying-Tian Liu, Xiao-Xiong Fan, Fang-Lue Zhang, and Song-Hai Zhang. 3D Gaussian edit-ing with a single image. In Proceedings of the 32nd ACM International Conference on Multimedia , pages 6627–6636, 2024. 17, 19 [19] Alessio Mazzucchelli, Adrian Garcia-Garcia, Elena Garces, Fernando Rivas-Manzaneque, Francesc Moreno-Noguer, and Adrian Penate-Sanchez. IReNe: Instant recoloring of neural radiance fields. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5937–5946, 2024. 14, 16, 26 [20] Alessio Mazzucchelli, Ivan Ojeda-Martin, Fernando Rivas-Manzaneque, Elena Garces, Adrian Penate-Sanchez, and Francesc Moreno-Noguer. VIRGi: View-dependent instant recoloring of 3D Gaussians splats. IEEE Transactions on Pattern Analysis and Machine Intelligence , 48(12):16319– 16331, 2026. 17, 19 [21] Yiqun Mei, Jiacong Xu, and Vishal M. Patel. ReGS: Reference-based controllable scene stylization with Gaus-sian splatting. In Advances in Neural Information Processing Systems (NeurIPS) , pages 4035–4061, 2024. 17, 19 [22] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF: Representing scenes as neural radiance fields for view syn-thesis. In Proceedings of the European Conference on Com-puter Vision (ECCV) , pages 405–421, 2020. 16 [23] Jisu Shin, Richard Shaw, Seunghyun Shin, Zhensong Zhang, Hae-Gon Jeon, and Eduardo P´ erez-Pellitero. CHROMA: Consistent harmonization of multi-view appearance via bilateral grid prediction. In International Conference on Learning Representations (ICLR) , pages 90778–90790, 2026. 17, 19 [24] Oriane Sim´ eoni, Huy V. Vo, Maximilian Seitzer, Federico Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov, Marc Szafraniec, Seungeun Yi, Micha¨ el Ramamonjisoa, Francisco Massa, Daniel Haziza, Luca Wehrstedt, Jianyuan Wang, Timoth´ ee Darcet, Th´ eo Moutakanni, Leonel Sentana, Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt, Camille Couprie, Julien Mairal, Herv´ e J´ egou, Patrick La-batut, and Piotr Bojanowski. DINOv3. Transactions on Ma-chine Learning Research , 2026. 11 [25] Xiaoyang Wu, Li Jiang, Peng-Shuai Wang, Zhijian Liu, Xi-hui Liu, Yu Qiao, Wanli Ouyang, Tong He, and Hengshuang Zhao. Point transformer V3: Simpler, faster, stronger. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 4840–4851, 2024. 11 [26] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-man, and Oliver Wang. The unreasonable effectiveness of deep features as a perceptual metric. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recogni-tion (CVPR) , pages 586–595, 2018. 16 [27] Yang Zheng, Hao Tan, Kai Zhang, Peng Wang, Leonidas Guibas, Gordon Wetzstein, and Wang Yifan. SplatPainter: Interactive authoring of 3D Gaussians from 2D edits via test-time training. In Proceedings of the European Conference on Computer Vision (ECCV) , pages 402–422, 2026. 17 [28] Xiaoming Zhu, Xu Huang, Qinghongbing Xie, Zhi Deng, Junsheng Yu, Yirui Guan, Zhongyuan Liu, Lin Zhu, Qijun Zhao, Ligang Liu, and Long Zeng. Imaginarium: Vision-guided high-quality 3D scene layout generation. ACM Trans-actions on Graphics , 44(6):258:1–258:24, 2025. 14 [29] Xinnan Zhu, Ruijie Xu, Jiayu Ying, Daoguo Dong, Jiachen Xu, Yuan Xie, and Xin Tan. JointEdit3D: Feed-forward 3D scene editing in a unified latent space. arXiv preprint arXiv:2606.13345 , 2026. 17, 18 
+
+30

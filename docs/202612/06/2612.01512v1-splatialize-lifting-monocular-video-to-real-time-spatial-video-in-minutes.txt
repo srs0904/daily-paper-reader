@@ -1,0 +1,1977 @@
+Splatialize: Lifting Monocular Video to Real-Time Spatial Video in Minutes
+Jiahao Liu
+Yihao Chen
+Guo Wang
+Lu Qi∗
+Insta360 Research
+10 min
+1 h
+10 h
+Processing time (log)
+0.18
+0.20
+0.22
+0.24
+0.26
+0.28
+LPIPS ↓
+SoM
+MoSca WorldTree
+SE3-BSplineGS
+SplineGS
+Ours
+(a) vs. per-scene optimization (native res.)
+12.5
+15.0
+17.5
+20.0
+22.5
+25.0
+PSNR (dB) ↑
+0.1
+0.2
+0.3
+0.4
+0.5
+4DGT
+MoVieS
+NeoVerse
+T4GS
+FL4N
+Ours
+(b) vs. feed-forward (low res.)
+10 min
+1 h
+10 h
+Processing time (log)
+0.1
+0.2
+0.3
+0.4
+Serrano et al.
+HoloTime
+PFGS360
+OmniLocalRF
+Ours
+(c) vs. 360 ∘ video methods
+Figure 1. Quality versus cost against three families of methods. LPIPS at held-out views (lower is better) against (a) per-scene optimiza-
+tion, versus processing time, and (b) feed-forward methods, versus PSNR, averaged over NVIDIA and N3DV at native and low resolution,
+respectively; (c) 360◦video methods, versus processing time, on Synth360. Our method is the only one in the best corner of every panel.
+Abstract
+Head-mounted displays let viewers move their heads inside
+a recorded scene, yet most videos are monocular and of-
+fer no motion parallax. We present Splatialize, a training-
+free and pose-free method that lifts a monocular pinhole or
+360◦video of any length to a 4D Gaussian representation
+for limited 6-DOF viewing in minutes, and plays it back in
+stereo at headset resolution in real time. A feed-forward
+Gaussian predictor runs only on keyframes, every Gaussian
+then follows a trajectory obtained by chaining dense optical
+flow between keyframes and compressed into a low-rank ba-
+sis. A depth-consistency correction moves every Gaussian
+by a global scale and a smooth, bounded field, so that in-
+dependent monocular predictions agree across frames. To
+evaluate monocular 360◦video quantitatively, we introduce
+Synth360, a synthetic dataset with ground-truth views at
+nearby viewpoints. Experiments on pinhole and panoramic
+benchmarks show that our method delivers higher visual
+quality than existing approaches, while running orders of
+magnitude faster than per-scene optimization and support-
+ing stereo rendering on VR headsets at over 80 FPS.
+1. Introduction
+Head-mounted displays, and the spatial video that phones
+and headsets now record and play back, have made stereo-
+*Corresponding author.
+scopic viewing commonplace.
+Fully immersive viewing
+asks for more than a fixed stereo pair: each eye sees its own
+view, and as the viewer turns and moves the head, depth
+and occlusion change as they would in the real scene. How-
+ever, most videos people record are monocular. What these
+viewers need is limited 6-DOF (also known as 3DoF+): the
+viewer rotates freely and moves the head by a few to a few
+tens of centimeters, and the scene must answer with cor-
+rect motion parallax and occlusion. This range is small,
+but it covers how seated viewers actually move, and motion
+parallax within it is what makes VR content comfortable
+and convincing [35, 41]. Spatial resolution matters as much
+as parallax. A headset spreads the image over a field of
+view of roughly 100◦in front of each eye, so a scene recon-
+structed at a few hundred pixels looks clearly blurry when
+it is watched back, and this loss of sharpness by itself re-
+duces immersion. Only a reconstruction that keeps the full
+resolution of the recorded video looks real and immersive
+in a headset. We therefore ask: can an ordinary monocular
+video, pinhole or 360◦, be turned into limited 6-DOF con-
+tent that is faithful to what was filmed, with its true depth
+relations and the occlusions they imply, at the full resolu-
+tion of the input, computed in minutes and rendered in real
+time at headset resolution?
+Existing approaches each meet only some of these re-
+quirements.
+2D-to-stereo conversion [37, 58] outputs a
+fixed stereo pair with no parallax when the head moves. Per-
+scene dynamic reconstruction [21, 46] needs camera poses
+1
+arXiv:2612.01512v1  [cs.CV]  1 Dec 2026
+
+
+Casual monocular video
+pinhole
+360°
+feed-forward,
+pose-free
+in minutes
+Real-time 3DoF+ viewing in a headset
+captured view
+head moved
+left eye
+right eye
+head motion reveals parallax and occlusion
+stereo at 2.9K per eye, 82 fps
+Faithful to the recording under head motion
+sharp detail  ·  no floaters or holes  ·  moving content without blur
+Serrano et al.
+HoloTime
+Ours
+MoSca
+Ours
+  pinhole video
+360 video
+Figure 2. From a casual monocular video to real-time limited 6DOF viewing. Given a pinhole or 360◦video without camera poses, our
+method builds a 4D Gaussian representation and renders it in stereo at headset resolution in real time. Top: as the head moves away from
+the captured viewpoint, the view shows correct motion parallax and occlusion, and each eye receives its own view (2.9K per eye, 82 fps).
+Bottom: the same displaced view rendered by baseline methods and ours. Our result stays faithful to the recording: details remain sharp,
+disoccluded regions show no floaters or holes, and moving content is not blurred.
+and hours of optimization per scene, while feed-forward dy-
+namic Gaussian models [27, 53, 54] are fast but work at low
+resolution and leave holes as the head moves. Generative
+world models [4, 16] fill every view, but slowly, and show
+a plausible scene rather than the recorded one. Monocular
+360◦video has received even less attention: layered depth-
+mesh methods [35] render in real time but with obvious
+artifacts in occluded regions, and single-panorama meth-
+ods [34, 44] are static and slow.
+Our starting point is the observation that limited 6-DOF
+is a short-baseline problem, and that for a single image, af-
+ter a line of work on single-image 3D photography [19, 36],
+it is already solved by recent feed-forward Gaussian pre-
+dictors [31, 39]. SHARP [31] regresses about 1.2 M metric
+3D Gaussians in two depth layers from one image in under
+a second, with occluded content filled for small viewpoint
+changes. What it does not provide is time. Running it in-
+dependently on every frame is expensive, in computation
+and even more in storage. More seriously, it is inconsistent
+over time: each frame’s depth is an independent monocular
+estimate, so the scene’s scale jumps from frame to frame.
+Under even a few centimeters of head motion the parallax
+jitters, the whole scene appears to breathe in stereo, and fine
+texture flickers.
+We present a training-free pipeline that turns SHARP
+into a 4D representation for monocular pinhole and 360◦
+video, without camera poses and for input videos of any
+length.
+Three ideas make this possible.
+First, keyframe
+prediction with flow-baked motion. SHARP runs only on
+keyframes, and every Gaussian is given a trajectory com-
+puted from dense flow chained through the in-between
+frames, and represented by a few coefficients of a low-rank
+basis shared by all Gaussians. Second, depth-consistency
+correction.
+To make depth consistent across keyframes
+and, for 360◦video, across the overlapping views of each
+panorama, we scale each Gaussian along its viewing ray by
+a smooth, bounded log-depth field, obtained by minimiz-
+ing flow-guided reprojection and depth residuals between
+neighboring keyframes together with depth disagreement
+between overlapping views, which share their optical cen-
+ter. Third, real-time headset viewing. Contribution-based
+pruning and a static background shared across keyframes
+reduce the Gaussians of each keyframe without visible loss
+in quality and the result plays in stereo at full headset res-
+olution in real time, a level of interactivity that per-scene
+4D reconstruction and generative methods do not reach. Fi-
+nally, since no public dataset provides monocular dynamic
+360◦video with ground-truth views at nearby viewpoints,
+we build Synth360, a synthetic dataset that enables quanti-
+tative novel-view evaluation for 360◦video.
+We evaluate novel views at short baselines on three pin-
+hole datasets and on Synth360. Compared with per-scene
+4D reconstruction, our method renders sharper views with
+fewer floaters and holes, while processing a video in min-
+utes instead of hours and with a fraction of the GPU mem-
+ory. Compared with feed-forward dynamic models at the
+2
+
+
+360° video
+pinhole video
+Keyframe Gaussians
+tangent
+views
+SHARP
+Two layers
+gaussians
+Flow chaining
+RAFT
+optical flow
+on sphere
+on image
+chain
+CoTracker
+fill gaps
+Depth consistency Correction
+across
+views
+across
+frames
++
++
+scale
+coarse
+fine
+fuse views
+Flow-baked motion
+chained tracks
+SVD
+B1
+B2
+B3
+shared bases
+β1
+β2
+β3
+…
+βJ
+per-Gaussian coefficients
+flow matches
+consistent depth
+3DoF+
+playback
+pretrained network
+shared
+360° only
+pinhole only
+keyframe 
+extraction
+depth correction field
+τ
+k
+k+1
+closed-form motion,
+cross-fade
+relocating & scaling 
+along the ray
+Rendering
+real time rendering
+rotation + translation
+Figure 3. Overview. Given a monocular pinhole or 360◦video without camera poses, our pipeline builds a 4D Gaussian representation
+for real-time limited 6-DOF playback. Most modules are shared by both camera types (blue); only a few steps are specific to 360◦video
+(orange) or to pinhole video (purple). Keyframe Gaussians: SHARP predicts Gaussians on every m-th frame; a panoramic frame is first
+split into tangent views. Flow chaining: RAFT flow is chained through the in-between frames, on the image plane or on the sphere, and
+CoTracker fills broken chains. Depth-consistency correction: predictions that see the same surface, overlapping views of a panorama
+or keyframes at several temporal distances, are paired, and a global scale and a coarse and a fine grid are fitted jointly. The resulting
+depth-correction field relocates and rescales every Gaussian along its own ray; panoramic views are then fused. Flow-baked motion: the
+chained tracks of a keyframe are decomposed by SVD into a few shared basis trajectories, and each Gaussian keeps only its coefficients.
+Rendering: at any time τ, the two neighboring keyframes are moved in closed form and cross-faded.
+low resolution they support, it is also the best with almost
+no holes as the head moves. On 360◦video, it outperforms
+baseline methods, most clearly on moving content, and its
+quality degrades gracefully as the eye leaves the capture po-
+sition.
+In summary, our contributions are:
+• A training-free, pose-free pipeline that lifts monocular
+pinhole and 360◦video of any length to spatial video with
+binocular and motion parallax.
+• Three techniques that make this pipeline work: a shared
+low-rank motion basis that moves Gaussians along opti-
+cal flow, a depth-consistency correction that corrects per-
+frame monocular predictions over time and across the
+views of a panorama, and a compact representation that
+plays in stereo at headset resolution in real time, to our
+knowledge the first for dynamic monocular 360◦video.
+• Synth360, a synthetic dataset of dynamic 360◦video with
+ground-truth views at nearby viewpoints, which enables
+quantitative novel-view evaluation for monocular 360◦
+video.
+2. Related Work
+Immersive video: from camera rigs to monocular 360◦
+video.
+Stereo 360◦video is recorded with camera rings
+and stitched into omnidirectional stereo (ODS) panora-
+mas [2], where each eye gets its own view but motion par-
+allax is absent; adding depth to the ODS pair restores par-
+allax only within a small range of head motion [42]. Light-
+field and volumetric capture reconstruct a whole view-
+ing volume, at the price of tens of synchronized cam-
+eras [6, 11, 33]; multi-sphere images predicted from an
+ODS pair render such content in real time [3].
+On the
+monocular side, Serrano et al. [35] add motion parallax to
+360◦video from a static camera with spherical mesh layers
+built from per-frame depth, occluded regions being extrap-
+olated from other frames and inpainted, and Liu et al. [29]
+follow the same route with temporally consistent depth and
+video inpainting; their geometry comes from a per-frame
+depth map and their fill-in from no model of the scene,
+so artifacts become visible as soon as the head moves.
+For a single panorama, PanoSynthVR [44], PERF [45]
+and 360◦3D Photos [34] predict or optimize a static rep-
+resentation in tens of minutes, UniSHARP [38] extends
+SHARP to panoramas but still treats a single image, per-
+scene reconstruction from 360◦video [8, 20, 60] recovers
+only the static scene, and generative methods [22, 59] ani-
+mate a panorama instead of reconstructing a recorded video.
+Our method handles dynamic monocular 360◦video feed-
+forward, keeping its tangent views consistent with each
+other and over time.
+3
+
+
+Monocular video to stereo and spatial video.
+2D-to-3D
+conversion turns a monocular video into a stereo pair, first
+with networks that predict the second view directly [51], re-
+cently by warping with video depth and inpainting the dis-
+occlusions with video diffusion [30, 37, 58], or by gener-
+ating the second view end to end [13, 52]. The output is
+a fixed stereo pair for one interpupillary distance, with no
+motion parallax when the head moves, and most of these
+methods run far below real time. Mono2VR [10] is closest
+to our setting: it reconstructs the static background and the
+dynamic foreground of a pinhole video separately for view-
+ing in a headset, but preprocessing takes several minutes per
+second of video, and it does not handle 360◦input.
+Dynamic reconstruction from monocular video.
+Per-
+scene methods recover a 4D scene from monocular video
+with neural scene flow and dynamic image-based render-
+ing [24, 25] or with deformable Gaussians [48]; Shape of
+Motion [46] and MoSca [21] describe the motion with a
+small set of shared motion bases or a sparse motion scaffold.
+They rely on camera poses from structure from motion,
+which often fails under large object motion, and take hours
+per scene.
+Feed-forward models predict dynamic Gaus-
+sians in minutes [26–28, 50, 53, 54], but most of them need
+known camera poses, and they either reconstruct at low res-
+olution or explain only what the input view sees, so holes
+appear as the head moves. Generative methods re-render
+the recorded video along new camera paths [5, 56], recon-
+struct 4D scenes from generated multi-view videos [49], or
+build explorable worlds [4, 16]; they fill every disocclusion
+but take minutes per clip, therefore are rarely interactive.
+Moreover, they only show plausible rather than recorded
+content, with no guarantee of consistency across views or
+over time. Our motion representation follows the trajectory
+bases of non-rigid structure from motion [1] and is closest
+to the shared bases of [15, 46], but ours are obtained from
+chained optical flow, without camera poses or optimization.
+3. Method
+3.1. Overview
+Given a monocular video, pinhole or equirectangular
+(ERP), we build a 4D Gaussian representation that can
+be rendered in real time within the limited 6-DOF range,
+without estimating camera poses (Fig. 3).
+It consists of
+keyframe Gaussians predicted by SHARP on every m-th
+frame (Sec. 3.2); a closed-form trajectory for every Gaus-
+sian, reconstructed from dense optical flow (Sec. 3.3); a
+depth correction that makes the independent predictions
+agree (Sec. 3.4); and a set of components that complete
+occluded content and make the representation compact
+enough for real-time stereo playback (Sec. 3.5).
+(a) On the image plane
+k+2
+k+3
+k+m
+occluder
+CoTracker
+check fails
+(b) On the sphere
+ωv
+k
+k+1
+ωw
+Figure 4. Flow chaining. (a) On the image plane, each row fol-
+lows one cell pc(s) from keyframe k to k+m. A cell on the mov-
+ing occluder (gray band) is chained through all frames. A back-
+ground cell is covered at k + 2: the reverse flow from there leads
+back along the occluder, not to pc(1), so the forward–backward
+check fails (×) and the chain ends. CoTracker completes it (blue,
+dashed), so the cell does not inherit the occluder’s motion. (b)
+For 360◦video, the flows of the tangent views v and w are fused
+into one field on the sphere, so a chain crosses the border between
+views without breaking. The view weights ωv and ωw (bottom)
+vanish toward the border of each view, where its flow is least reli-
+able.
+Views.
+SHARP takes a pinhole image, so we treat both
+kinds of input as sets of views that share one optical cen-
+ter. A pinhole frame is a single view with intrinsics K.
+A panoramic frame is cut into a set of overlapping tangent
+views, each with rotation Rv and intrinsics Kv. All later
+steps are described per view, and we point out where the
+panoramic case differs.
+SHARP.
+From a single image, SHARP [31] predicts N =
+2×7682 Gaussians G = {(µi, Σi, ci, αi)} in metric camera
+space, two per output pixel in two depth layers, the second
+of which holds content behind occluding edges. Its render-
+ings stay sharp, with occluded content filled for small view-
+point changes. For each Gaussian i, pi denotes the pixel it
+projects to and wi = 1/zi its inverse depth.
+3.2. Keyframe prediction
+We take every m-th frame as a keyframe and run SHARP on
+each of its views. To accelerate inference, we run SHARP in
+bfloat16 and compose the covariances directly on the GPU
+instead of the per-Gaussian decomposition. Where the two
+layers of a pixel lie within a few percent in depth, they
+describe the same surface and are merged into one Gaus-
+sian by opacity-weighted moment matching. Pixels with a
+real depth gap keep both Gaussians. For a panorama, the
+Gaussians of the overlapping views are fused once their
+depths have been corrected (Sec. 3.4), and the two layers
+are merged afterward. In the fusion, a Gaussian of view v
+keeps the opacity 1 −(1 −αi)ωvϕi, where ωv is normalized
+4
+
+
+(a) Shared bases and coefficients
+B1 56.0%
+B2 36.6%
+B3 5.7%
+(b) Closed-form motion
+pi
+pi(τ)
+2D flow
+1D depth
+k
+k+1
+(c) Recovered motion
+Figure 5. Flow-baked low-rank motion. (a) The first three basis
+trajectories Bj of one keyframe (top; light to dark in time, ring at
+the keyframe) and the coefficient βij of every Gaussian (bottom).
+The percentages give each basis’s share of the motion; the first
+three of J = 6 hold 98.3%. (b) Between keyframes k and k + 1,
+the pixel of a Gaussian moves along its 2D flow path from pi to
+pi(τ), while its inverse depth changes linearly along the ray, so
+that it lands on the surface predicted by keyframe k + 1. The dots
+mark in-between frames. (c) Trails of the recovered motion.
+over the views and ϕi ∈[0, 1] measures its agreement in
+depth with the other views’ Gaussians at the same location,
+so that overlapping views blend instead of stacking dupli-
+cate surfaces.
+3.3. Flow-baked low-rank motion
+SHARP provides Gaussians only at keyframes. Because its
+prediction is pixel-aligned, the 3D motion of a Gaussian
+needs no direct estimation: it splits into the 2D path of its
+pixel, obtained by chaining dense optical flow through the
+in-between frames, and a 1D motion along the viewing ray,
+modeled as a linear change of inverse depth toward each
+neighboring keyframe. Both are evaluated in closed form at
+render time.
+Flow chaining.
+Let pc be the center of cell c of SHARP’s
+output grid on keyframe k, which is frame tk. We follow it
+forward through the m frames up to the next keyframe with
+RAFT [40] flow,
+pc(s) = pc(s−1)+Fs
+ pc(s−1)
+
+,
+s = 1, . . . , m, (1)
+where Fs is the optical flow from frame tk + s −1 to frame
+tk + s and pc(0) = pc; the backward chain toward the
+previous keyframe (s = −1, . . . , −m) is built in the same
+way. Each step is verified by a forward–backward consis-
+tency check: following the reverse flow from pc(s) must
+land within δ = 2 grid cells of pc(s −1), and pc(s) must
+stay inside the image. The chain ends at the first step at
+which the check fails; such breaks typically occur where
+the cell becomes occluded, leaves the image, or moves too
+fast for the flow to be reliable. Broken chains are completed
+with CoTracker3 [17], so that background cells do not in-
+herit the motion of an occluding foreground (Fig. 4a). We
+write dc(s) = pc(s) −pc for the resulting way-points.
+For panoramic keyframes, flow is computed in each tan-
+gent view, but a chain confined to one view would stop at its
+border. We therefore fuse the views’ flows into a single field
+on the sphere. Chaining then follows Eq. (1) on a grid of di-
+rections, with the forward–backward error measured as an
+angle. Projecting the chained directions back into each tan-
+gent view gives the way-points dc(s) of its cells (Fig. 4b).
+Low-rank trajectory basis.
+The pixel trajectories of all
+cells across a keyframe are not independent: much of the
+motion is camera motion shared by all cells, and the rest
+comes from a few independently moving objects. The mo-
+tion of a keyframe is therefore low-rank. Following Shape
+of Motion [46] and SC-GS [15], which express complex
+dense motion with a small set of shared motion bases, we
+represent every trajectory as a combination of a few basis
+trajectories shared by all Gaussians of the keyframe; unlike
+them, we obtain the bases from the chained flow instead of
+optimizing them per scene. We stack the 2m way-points of
+each cell into dc ∈R4m and take the top J right singular
+vectors of the matrix of all fully valid trajectories. These J
+singular vectors form a basis {Bj}J
+j=1 of basis trajectories
+shared by the whole keyframe, and each cell’s trajectory
+is described by its projections onto them, the coefficients
+βcj = B⊤
+j dc (Fig. 5a).
+Trajectories are defined on cells and follow the visible
+surface. To keep background Gaussians, such as those of
+SHARP’s second layer, from being carried along by the
+motion of the foreground in front of them, each Gaussian
+i, projecting to pi with inverse depth wi, averages the coef-
+ficients of the cells c in a 5 × 5 window with depth-aware
+weights
+aic = exp
+
+−1
+2∥pi−pc∥2
+exp
+
+−
+wi −wc
+ϵ wi
+2
+αc, (2)
+where wc and αc are the inverse depth and opacity ren-
+dered from the keyframe at cell c, and distances are mea-
+sured in cells.
+The coefficients of Gaussian i are then
+βij = P
+c aicβcj/ P
+c aic.
+Depth along the trajectory.
+The end-point q = pc +
+dc(±m) of a chain lands on the neighboring keyframe k±1,
+whose SHARP depth gives the change of inverse depth
+∆w±
+c
+= wk±1(q) −wk(pc). Where the end-point fails
+the forward–backward check, the point is occluded in the
+neighbor and keeps its depth, ∆w±
+c = 0. This change of in-
+verse depth is attached to Gaussians with the same weights
+5
+
+
+(a) Depth correction
+scale
+coarse
++
+fine
++
+nearer
+farther
+(b) Across keyframes 
+p
+q
+rp
+rd
+Rk,j, tk,j
+flow
+k
+j
+(c) Across views
+r
+dv
+dw
+v
+w
+DAP
+(d) Displaced view
+no scale
+scale + field
+k
+k+1
+k+2
+k+4
+k+8
+…
+…
+no field
+scale + field
+Figure 6. Depth-consistency correction. (a) Each SHARP prediction is corrected by a global scale and a bounded log-depth field, the
+sum of a coarse and a fine grid. The fitted field (blue: moved nearer, red: moved farther) moves every Gaussian along its own ray, from
+its predicted depth (ring) to its corrected depth (dot). (b) For pinhole video, keyframe k is paired with multiple temporal intervals, so that
+scale errors cannot accumulate over long videos. For a pair (k, j), a flow correspondence (p, q) is back-projected with the corrected depth
+of k and transformed into j by (Rk,j, tk,j); rp is its distance to q in the image of j, and rd its log-depth difference to the surface predicted
+by j. (c) For 360◦video, the tangent views v and w of one keyframe share their optical center, so along a ray r in their overlap (hatched)
+they see the same surface and their corrected depths dv and dw must agree. The panoramic metric depth of DAP fixes the scale shared by
+all views. (d) Seen from a displaced eye, the uncorrected views split the basket at a seam (top, without the scale) and leave a floater at a
+view border (bottom, without the field); both artifacts (red arrows) disappear with the full correction.
+aic and clamped relative to each Gaussian’s own inverse
+depth, |∆w±
+i | ≤η wi. The clamp matters for occluded
+Gaussians: when no cell in the window lies at their depth,
+they inherit the depth change of the visible surface in front
+of them, which would otherwise pull distant background to-
+ward the camera.
+Closed-form evaluation.
+At a time offset τ ∈(−1, 1)
+from keyframe k, Gaussian i is placed at
+pi(τ) = pi + PJ
+j=1 βij Bj(τ),
+wi(τ) = wi + |τ| ∆w±
+i ,
+µi(τ) = wi(τ)−1 K−1
+pi(τ)⊤, 1
+⊤,
+(3)
+where µi(τ) is the moved center (Fig. 5b). Here Bj(τ)
+interpolates the basis trajectory linearly between its way-
+points at τ = s/m and vanishes at τ = 0, and the sign
+of ∆w±
+i follows the sign of τ. Covariance and color are
+kept. Each Gaussian thus stores J coefficients and the two
+inverse-depth changes ∆w±
+i .
+An intermediate frame is rendered from both neighbor-
+ing keyframes, each moved to the frame’s time by Eq. (3)
+and cross-faded in opacity, so that one fades out as the other
+takes over. Moreover, the two copies stay at the same depth
+during the cross-fade.
+3.4. Depth-consistency correction
+Every set of Gaussians predicted by SHARP carries its in-
+dependent monocular depth estimate. Two predictions that
+see the same surface, keyframes of a pinhole video or over-
+lapping tangent views of a panorama, therefore place it at
+different depths. Seen from a displaced eye, the surface
+then appears twice, or its parallax jumps when playback
+switches from one prediction to the other (Fig. 6d). The
+disagreement has two parts. Monocular depth is ambigu-
+ous mostly in its overall scale, so each prediction is off by a
+global factor that changes from one prediction to the next;
+on top of it, the error varies smoothly across the image, for
+example between near and far content. We therefore correct
+each prediction a with a global log-scale sa and a smooth,
+bounded log-depth field ga along its own rays, and estimate
+both together by minimizing an energy (Fig. 6a). Together,
+they account for overall scale differences between predic-
+tions and for spatially varying depth errors within each pre-
+diction. Each Gaussian is scaled about the optical center by
+the correction at its own projection,
+µi ←esa+ga(pi)µi,
+Σi ←e2(sa+ga(pi))Σi.
+(4)
+This moves every Gaussian along its own ray and scales it
+with its distance.
+Correction field.
+The correction field is described as
+ga(p) = b tanh
+ B(Θc
+a, p) + B(Θf
+a, p)
+
+/b
+
+,
+(5)
+where Θc
+a and Θf
+a are a coarse and a fine grid, B is bilinear
+interpolation, and the bound b limits the field to a factor of
+e±b. The scales and the fields of all predictions minimize
+the energy
+E = Es + Ec + Er.
+(6)
+6
+
+
+NVIDIA
+N3DV
+DyCheck
+Method
+PSNR↑SSIM↑LPIPS↓Hole↓PSNR↑SSIM↑LPIPS↓Hole↓mPSNR↑mSSIM↑mLPIPS↓Hole↓
+4DGT [53]
+19.16
+0.493
+0.392
+0.053
+23.04
+0.804
+0.156
+0.010
+14.50
+0.500
+0.426
+0.096
+MoVieS [27]
+16.11
+0.630
+0.199
+0.072
+16.01
+0.775
+0.179
+0.106
+12.16
+0.470
+0.416
+0.267
+NeoVerse [54]
+17.55
+0.667
+0.208
+0.072
+16.91
+0.754
+0.213
+0.102
+9.63
+0.390
+0.535
+0.434
+T4GS [18]
+10.32
+0.327
+0.633
+0.389
+15.35
+0.642
+0.368
+0.187
+10.40
+0.432
+0.673
+0.362
+FL4N† [14]
+19.13
+0.432
+0.304
+–
+18.93
+0.559
+0.325
+–
+15.55
+0.521
+0.462
+–
+Splatialize (Ours)
+24.24
+0.755
+0.142
+0.000
+25.32
+0.859
+0.102
+0.001
+15.32
+0.521
+0.410
+0.174
+Table 1. Comparison with feed-forward methods at low resolution: NVIDIA at 512×288, N3DV at 512×384, DyCheck at 360×480.
+Hole is not ranked; FL4N renders an implicit field without holes (–). Best, second and third results are highlighted in red, orange and
+yellow. †FL4N outputs no depth, so on NVIDIA and N3DV its translation scale is chosen per scene against the ground truth (in its favor);
+on DyCheck it uses the ground-truth poses.
+The scale term Es compares whole predictions a and a′ at
+different frames or different views in one panoramic frame,
+Es =
+X
+(a,a′)
+γaa′ ρ
+ sa −sa′ −ℓaa′
+,
+(7)
+where ℓaa′ is the relative scale of two predictions, estimated
+from their correspondences, γaa′ its confidence, and ρ a Hu-
+ber penalty; where an absolute depth reference is available
+(in panoramic video), it adds terms of the same form. The
+correspondence term Ec penalizes, with the same ρ, the re-
+maining disagreement between corresponding points of two
+predictions after correction. The regularizer
+Er =
+X
+a
+λ1∥∇Θa∥2 + λ0∥Θa∥2,
+(8)
+where Θa denotes both grids of ga, keeps each field smooth
+and close to zero. The field therefore corrects only what
+varies across the image, while an error that is uniform over
+a prediction is left to its scale, which Es ties to the other
+predictions.
+We first minimize Es alone and start the joint minimiza-
+tion of E from its solution. Pinhole and panoramic video
+differ only in which predictions are paired and how their
+correspondences are formed, as described next.
+Across keyframes.
+For pinhole video, we pair keyframes
+at multiple temporal intervals (Fig. 6b):
+neighboring
+pairs enforce local depth consistency, while more dis-
+tant pairs help prevent scale drift from accumulating over
+long videos.
+Correspondences (p, q) are obtained from
+forward–backward consistent optical flow. For a pair (k, j),
+we back-project p using its corrected depth, and transform
+it into keyframe j using a rigid transform (Rk,j, tk,j). The
+geometric residuals measure disagreement in image posi-
+tion and log depth: rp measures the difference between its
+projected image position and q, while rd measures the dif-
+ference between its log depth and the corrected log depth at
+q. Both residuals are penalized with the Huber penalty ρ.
+For keyframe pairs at different temporal intervals, we es-
+timate their relative scales using a robust Umeyama fit [43].
+We reject correspondences with large reprojection errors to
+reduce the influence of moving objects. We then solve for
+a consistent set of keyframe scales by matching their differ-
+ences to these estimates, weighted by confidence. We first
+minimize Es to initialize the scales, then jointly optimize
+them with the local correction fields and temporary rigid
+transforms.
+Across views.
+The tangent views of one panoramic
+keyframe share their optical center (Fig. 6c). In an overlap,
+two views look along the same ray r and see the same sur-
+face, so every overlap correspondence is an exact constraint.
+We enforce agreement between their corrected log-depths,
+giving greater weight to nearby surfaces, where depth errors
+cause larger parallax discrepancies. Overlap constraints de-
+termine depth only up to a common scale. We therefore
+anchor the corrected depths to the panoramic metric depth
+predicted by DAP [9], providing a shared scale reference
+across views and keyframes.
+3.5. Occlusion completion and compact representa-
+tion
+Cross-keyframe occlusion completion.
+A keyframe sees
+only part of the background behind its foreground, and
+when the eye moves, the rest is filled by SHARP’s guess.
+Much of it, however, has been filmed in a neighboring
+keyframe. Using the consistent depth and the relative sim-
+ilarities of Sec. 3.4, we transform the static Gaussians of
+neighboring keyframes into the current keyframe and keep
+only those in regions that the current keyframe does not see.
+Nearer sources take precedence, and the borrowed Gaus-
+sians receive motion as in Sec. 3.3. Depth consistency is a
+prerequisite: without it, borrowed content would lie at a dif-
+ferent depth from the current keyframe and produce double
+surfaces.
+7
+
+
+Input
+MoVieS [27]
+NeoVerse [54]
+FL4N† [14]
+4DGT [53]
+Ours
+GT
+Figure 7. Qualitative comparison with feed-forward methods at low resolution. From top to bottom: Jumping and Umbrella (NVIDIA),
+Cook spinach and Flame steak (N3DV), Paper windmill (DyCheck). Input is the input frame, GT the held-out view at the same time.
+Contribution pruning.
+Many predicted Gaussians never
+become visible within the viewing range, for example
+SHARP’s second layer behind surfaces that are never un-
+covered, or duplicates in the overlap of panoramic views.
+We score each Gaussian by its largest contribution to an im-
+age over a set of cameras C that covers the limited 6-DOF
+range,
+κi = max
+u∈C
+X
+p
+αu
+i (p) T u
+i (p),
+(9)
+where αu
+i (p) T u
+i (p) is its blending weight at pixel p of
+camera u. The sum equals the gradient of the summed ren-
+dered image with respect to a constant color of the Gaus-
+sian, so one backward pass of the rasterizer per camera
+scores all Gaussians at once. Gaussians whose score is be-
+low a threshold are removed together with their motion.
+Shared static background.
+Consecutive keyframes pre-
+dict the static background anew. This costs storage, and
+fine texture, guessed differently in every keyframe, flick-
+ers at each switch. We divide the video into segments of
+ns keyframes and let the middle keyframe of each segment
+provide the static background for the whole segment. A
+pixel is static if its intensity stays close to its temporal me-
+dian over the segment; a Gaussian is static if it projects into
+the dilated static region and its baked motion is negligible
+in image position and in inverse depth. Under camera mo-
+tion few pixels are static, so this step leaves the keyframes
+unchanged.
+Motion hole filling.
+When a near object moves fast, its
+Gaussians are carried away between keyframes and can
+leave pixels that no Gaussian covers. We fill them with
+the current keyframe rendered without motion, I = Iτ +
+(1 −Aτ) I0, where Iτ and Aτ are the color and accumu-
+lated opacity of the moved keyframe.
+4. Experiments
+4.1. Evaluation protocol
+A spatial video is watched from close to the capture posi-
+tion, so we evaluate novel views at short baselines: every
+method takes a monocular video, and ground truth comes
+from other synchronized cameras next to the input cam-
+era. For pinhole datasets, NVIDIA Dynamic Scenes [55]
+records each scene with a rig of 12 synchronized cameras.
+The whole video of cam09, up to 151 frames, is the input,
+and the nearest camera cam08 is evaluated. N3DV [23] pro-
+vides six scenes of 300 frames at 2704×2028. The video of
+cam00 is the input, and cam05 and cam06 are used for eval-
+uation. DyCheck [12] films with a moving handheld camera
+8
+
+
+NVIDIA (1920×1080)
+N3DV (2704×2028)
+Method
+PSNR↑SSIM↑LPIPS↓Hole↓Time↓
+Mem.↓
+PSNR↑SSIM↑LPIPS↓Hole↓Time↓
+Mem.↓
+SoM [46]
+17.30
+0.638
+0.259
+0.059
+3.3 h
+18.2 GB
+17.31
+0.810
+0.281
+0.079
+6.8 h
+11.9 GB
+MoSca [21]
+19.37
+0.675
+0.228
+0.018
+2.4 h
+95.1 GB
+18.33
+0.828
+0.265
+0.055
+3.8 h
+94.7 GB
+WorldTree [47]
+19.11
+0.679
+0.231
+0.027
+6.8 h
+68.5 GB
+18.03
+0.822
+0.283
+0.063
+7.1 h
+75.8 GB
+SE3-BSplineGS [57]
+19.07
+0.667
+0.254
+0.022
+4.3 h
+94.7 GB
+18.28
+0.824
+0.277
+0.057
+4.6 h
+94.5 GB
+SplineGS [32]
+20.63
+0.664
+0.262
+0.072
+16.9 h 38.9 GB
+22.03
+0.861
+0.251
+0.085
+15.2 h 45.1 GB
+Splatialize (Ours)
+22.04
+0.674
+0.209
+0.000
+4 min
+5.7 GB
+24.82
+0.882
+0.194
+0.000
+3 min
+12.9 GB
+Table 2. Comparison with per-scene optimization methods at native resolution. Time: processing time per scene. Mem.: peak GPU
+memory. Best, second and third results are highlighted in red, orange and yellow.
+and evaluates two static cameras far from it, we use its seven
+scenes with held-out views and its covisibility masks. For
+360◦video, we also introduce Synth360, a dataset of two
+indoor and two outdoor scenes, which we describe in detail
+in Sec. 4.4.
+We report PSNR, SSIM and LPIPS (AlexNet) on the full
+image, with uncovered pixels counted as black, and their
+masked versions on DyCheck. Hole is the fraction of pixels
+with rendered opacity below 0.5. All experiments run on
+one NVIDIA H20 GPU.
+4.2. Comparison with feed-forward methods
+We compare with recent feed-forward methods that recon-
+struct a dynamic scene from monocular video: 4DGT [53],
+MoVieS [27], NeoVerse [54], T4GS [18] and FL4N [14].
+They are trained at low resolution and cannot process hight-
+resolution input, so in this experiment every method, in-
+cluding ours, takes the same downsampled video. We eval-
+uate on NVIDIA, N3DV and DyCheck with the protocol of
+Sec. 4.1.
+Although our method is designed for high-resolution in-
+put, Tab. 1 shows that at this low resolution it is still best
+in all metrics on NVIDIA and N3DV, by a wide margin.
+Figure 7 shows where the differences come from. MoVieS
+and NeoVerse place Gaussians only where the input cam-
+era saw the scene, so part of the image stays uncovered
+when the view moves away from the input camera, and Neo-
+Verse also leaves black silhouettes where the background
+behind moving people is disoccluded. MoVieS also dis-
+torts fast-moving objects such as the umbrella and the wind-
+mill. FL4N renders an implicit field that never leaves holes,
+but its output is blurry throughout, and 4DGT smears mov-
+ing objects and the image borders.
+Our keyframes con-
+tain a second layer of Gaussians behind the visible surfaces
+(Sec. 3.2), so our renderings leave almost no holes, and both
+the static background and the moving people stay sharp.
+DyCheck tests a different regime: its held-out cameras have
+a larger distance to the input camera, far beyond the range
+of head motion. All methods score low there. Our method
+keeps the observed content sharp, as the windmill in Fig. 7
+shows, but it has no content for regions the input video never
+saw, which remain as holes.
+4.3. Comparison with per-scene optimization
+At native resolution, we compare with five per-scene op-
+timization methods for monocular dynamic video: Shape
+of Motion (SoM) [46], MoSca [21], WorldTree [47], SE3-
+BSplineGS [57] and SplineGS [32]. Each of them optimizes
+a dynamic Gaussian representation for a single video and
+fuses all of its frames, at a cost of hours of training per
+scene. Input and evaluation cameras follow Sec. 4.1.
+Our method achieves the best overall results on both
+datasets (Tab. 2). Figure 8 shows the artifacts of the per-
+scene methods at the held-out views. Floating fragments
+surround the moving person in Jumping, and the umbrella
+in Umbrella is distorted. On N3DV, the window blinds are
+smeared in Flame steak, dark streaks run across the cook in
+Sear steak, and black regions appear in the window of Cof-
+fee martini and along the image borders. SplineGS shows
+fewer of these artifacts but smears parts of the static back-
+ground, such as the pillar and the bag in Jumping. Our
+renderings keep both the static background and the moving
+content sharp, and leave no holes. Moreover, the per-scene
+methods need hours of optimization per scene, and MoSca
+and SE3-BSplineGS nearly fill the 96 GB of GPU memory.
+Our method processes a video in minutes, which is hun-
+dreds of times faster, with only 5.7 GB of GPU memory on
+NVIDIA and 12.9 GB at the higher resolution of N3DV.
+4.4. Comparison on 360◦video
+Synth360 dataset.
+No public dataset provides monocu-
+lar dynamic 360◦video together with ground-truth views
+from nearby viewpoints: existing multi-camera captures are
+either pinhole, or, like Google Immersive [7], cover only
+about 120◦×90◦per camera. We therefore build Synth360,
+four dynamic scenes rendered in Blender (two indoor and
+two outdoor). Dynamic content consists of humans ani-
+mated with Mixamo motions (walking, jogging, talking and
+9
+
+
+Input
+MoSca [21]
+WorldTree [47] SE3-BSplineGS [57]
+SplineGS [32]
+Ours
+GT
+Figure 8. Qualitative comparison with per-scene optimization methods at native resolution. From top to bottom: Jumping and Umbrella
+(NVIDIA), Coffee martini, Flame steak and Sear steak (N3DV); every row shows the same image region of the input frame, of the
+renderings at the held-out view and of its ground truth.
+gesturing) and rigid objects such as rolling balls, and the
+scenes cover a range of distances to the camera. Each scene
+is recorded by a camera rig that follows a handheld walking
+trajectory with sway, bob, slow yaw and small tilt jitter, for
+240 frames at 30 fps. The center camera of the rig provides
+the input video as 8192 × 4096 frames. Four further cam-
+eras fixed to the same rig, displaced by 10 cm to the right,
+10 cm forward, 15 cm back-right and 20 cm to the left, ren-
+der 4096 × 2048 ground truth for novel-view evaluation,
+which matches the head translation of seated limited 6-DOF
+viewing. For every camera we also export depth map and
+per-pixel dynamic masks.
+Methods.
+Few methods reconstruct a dynamic scene from
+monocular 360° video. We compare with Serrano et al. [35],
+who add motion parallax to 360° video with layered meshes
+built from per-frame depth, and with HoloTime [59], which
+turns a panoramic video into a 4D Gaussian scene.
+We
+also compare with two recent pose-free per-scene optimiza-
+tion methods, PFGS360 [60] and OmniLocalRF [8]. They
+model only the static scene, but by fusing all frames they
+give the strongest reconstruction of the static background,
+and they show what per-scene optimization costs.
+Full image
+Dynamic regions
+Cost
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+LPIPS↓
+Time↓
+Mem.↓
+Serrano et al. [35]
+28.21
+0.777
+0.131
+23.09
+0.177
+14 min
+3.3 GB
+HoloTime [59]
+24.31
+0.765
+0.443
+19.56
+0.513
+4.1 h
+35.1 GB
+PFGS360 [60]
+30.23
+0.875
+0.160
+20.29
+0.434
+6.6 h
+19.1 GB
+OmniLocalRF [8]
+29.86
+0.854
+0.245
+20.29
+0.499
+5.7 h
+93.6 GB
+Splatialize (Ours)
+30.51
+0.841
+0.079
+25.56
+0.104
+24 min
+22.3 GB
+Table 3. Novel-view comparison on Synth360. Dynamic regions:
+metrics inside the dynamic masks. Cost: total processing time
+including preprocessing and peak GPU memory. Best, second and
+third results are highlighted in red, orange and yellow.
+Results.
+Our method achieves the best LPIPS by a wide
+margin (0.079 against 0.131 for the next best method) and
+the best PSNR, and it is best on dynamic regions in both
+metrics (Tab. 3). The static-scene methods obtain the high-
+est SSIM: fusing all frames gives them a clean static back-
+ground, which covers most pixels. Moving content, how-
+ever, is either removed or broken apart (Fig. 9), and their
+dynamic-region PSNR is about 5 dB below ours.
+The
+meshes of Serrano et al. stretch across depth discontinu-
+ities, so the background tears open behind moving people
+as soon as the viewpoint moves (Fig. 9, Park). HoloTime
+renders blurry views on every scene.
+10
+
+
+Serrano et al. [35]
+HoloTime [59]
+PFGS360 [60]
+OmniLocalRF [8]
+Ours
+GT
+Lounge
+Parlor
+Courtyard
+Park
+Figure 9. Qualitative comparison on Synth360. One row per scene; each cell shows the full panorama at a displaced camera, with the
+zoomed regions outlined.
+4.5. Analysis
+Quality versus head displacement.
+A seated viewer
+moves the head by a few to a few tens of centimeters, so
+a spatial video should degrade gracefully as the eye leaves
+the capture position. Figure 10 plots LPIPS against the dis-
+tance between the evaluated camera and the input camera.
+On Synth360, our error rises slowly, from 0.050 at the cap-
+ture position to 0.091 at 20 cm. Serrano et al. are close to
+us at the capture position, where their mesh reproduces the
+input frame, but their error more than doubles at 10 cm.
+The error of the static-scene methods PFGS360 and Om-
+niLocalRF hardly depends on the position but is high ev-
+erywhere. On N3DV, our method is best at every distance,
+both against the per-scene methods of Sec. 4.3 and against
+the feed-forward methods of Sec. 4.2, and its margin per-
+sists beyond the limited 6-DOF range.
+Efficiency.
+Table 4 summarizes the cost of our method.
+A 10 s pinhole video at 2704×2028 is processed in 2.6
+minutes, and an 8 s 360◦video at 8192×4096 in 24 min-
+utes, since every keyframe is predicted for 18 tangent views.
+How much storage the shared static background (Sec. 3.5)
+saves depends on the camera.
+For the static camera of
+N3DV, 87% of the pixels are static, and a keyframe keeps
+only its dynamic Gaussians, so 19% of the predicted Gaus-
+sians remain. Under camera motion, as in Synth360, few
+pixels stay static and no background is shared (Sec. 3.5);
+contribution pruning then removes 18% of the Gaussians.
+Rendering runs at headset resolution in real time, at 71 fps
+for pinhole video and 72 fps for 360◦video in stereo with
+2913×2913 pixels per eye, including the motion of every
+Gaussian.
+Video length.
+SHARP runs on one keyframe at a time and
+motion is computed between neighboring keyframes, only
+the depth-consistency correction is solved jointly over all
+keyframes. We run it on the 475 frames of DyCheck apple
+at 360×480, on its first 60 to 240 frames, and, to go fur-
+ther, on the clip played forward and backward up to 1900
+frames. Figure 11 shows that the processing time grows lin-
+11
+
+
+0
+10
+15
+20
+Camera offset (cm)
+0.1
+0.2
+0.3
+0.4
+LPIPS 
+(a) Synth360 (360°)
+Ours
+Serrano et al.
+HoloTime
+PFGS360
+OmniLocalRF
+<10%
+10 20%
+20 30%
+>30%
+Offset / median scene depth
+0.2
+0.3
+0.4
+0.5
+(b) N3DV, per-scene methods
+Ours
+MoSca
+SoM
+WorldTree
+SE3-BSplineGS
+SplineGS
+<10%
+10 20%
+20 30%
+>30%
+Offset / median scene depth
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+(c) N3DV 512, feed-forward
+Ours
+MoVieS
+NeoVerse
+4DGT
+T4GS
+FL4N
+Figure 10. Novel-view LPIPS versus distance to the input camera. (a) Synth360, averaged over the four scenes; the 10 cm point averages the
+right and forward cameras, and each distance comes with its own direction. (b) N3DV at native resolution against per-scene reconstruction.
+(c) N3DV at 512×384 against feed-forward methods. On N3DV, cameras are grouped by distance relative to the median scene depth, and
+each scene counts once per group.
+Processing
+Gaussians / keyframe
+Stereo
+Input
+Time
+Mem.
+Predicted
+Kept
+Static px
+fps
+Pinhole, N3DV, 10 s 2.6 min 12.9 GB
+0.6 M
+19%
+87%
+71
+360◦, Synth360, 8 s
+24 min 23.1 GB
+11.1 M
+82%
+–
+72
+Table 4.
+Cost of our method, averaged over the six N3DV
+scenes (2704×2028, 300 frames) and the four Synth360 scenes
+(8192×4096, 240 frames).
+Kept: Gaussians that remain after
+contribution pruning and background sharing. Static px: share of
+static pixels. Stereo fps: rendering at 2×2913×2913 pixels (100◦
+per eye).
+LPIPS↓
+Depth
+Variant
+Novel In-betw. dyn. δ10 ↑Scale std↓
+Full
+0.113
+0.104
+0.510
+3.2%
+No depth correction
+0.143
+0.110
+0.400
+6.2%
+Overlap scale only
+0.115
+0.105
+0.564
+4.8%
+Scale + field, w/o DAP
+0.110
+0.104
+0.563
+4.7%
+w/o CoTracker completion 0.113
+0.112
+0.510
+3.2%
+Linear motion
+0.114
+0.117
+0.510
+3.1%
+Quadratic motion
+0.114
+0.112
+0.510
+3.2%
+Low-rank basis, J = 2
+0.114
+0.114
+0.510
+3.2%
+Table 5. Ablation on Synth360 Park. δ10: share of pixels in the
+novel views whose depth, after one scale per frame, lies within
+10% of the ground truth. Scale std: standard deviation over time
+of that scale at the input camera.
+early, at 0.41 s per frame, and that the peak memory stays
+at 5.7 GB for every length. Feed-forward methods, by con-
+trast, process a fixed window of frames at once: the mem-
+ory of MoVieS grows with the window, from 14 GB for 30
+frames to 25 GB for 80, so longer videos have to be cut
+0
+1000
+Number of frames
+5
+10
+Processing time (min)
+(a) Time (ours)
+30
+100
+300
+1000
+Number of frames
+0
+10
+20
+30
+Peak GPU memory (GB)
+Ours (whole video)
+MoVieS
+(one window)
+(b) Memory
+Figure 11. Scaling with video length on DyCheck apple. (a) Pro-
+cessing time of our method. (b) Peak GPU memory of our method
+over the whole video and of MoVieS over a single window of
+frames.
+into independent windows. The depth-consistency correc-
+tion also keeps the scale stable over the video. Comparing
+the depth of each keyframe with the iPhone sensor depth of
+DyCheck, the scale of the independent SHARP predictions
+varies by 4.7% (standard deviation of the log-ratio) over the
+475 frames and drifts by up to 14% from the first keyframe;
+after correction it varies by 2.3% and stays within 4.6% of
+the first keyframe, with no growth over the length of the
+video (Figure 14).
+4.6. Ablation study
+We ablate each component on one scene per setting, where
+it matters: Synth360 Park for 360◦video (Tab. 5), and
+DyCheck apple for pinhole video under camera motion
+(Tab. 7). Besides novel-view quality at the held-out cam-
+eras (Novel), we measure the in-between frames at the in-
+put camera (In-between), which are real frames held out in
+time and therefore test the motion model, on Synth360 also
+12
+
+
+No depth correction
+Ours
+GT
+Figure 12. Depth correction on Synth360 Park, ground seen from
+displaced cameras. Without the correction, the tangent views dis-
+agree in depth, so the ground is blurred and its stone joints and
+shadow edges are shifted.
+within the dynamic masks only (dyn.), and the consistency
+of the depth over time.
+Depth consistency.
+Without the correction, the tangent
+views of a panorama disagree in depth, and novel-view
+LPIPS on Park rises from 0.113 to 0.143 (Fig. 12), while
+the scale of the panorama fluctuates twice as much over
+time (6.2% instead of 3.2%). Overlap constraints alone al-
+ready fix most of the disagreement within a panorama, but
+leave the scale free to fluctuate from keyframe to keyframe
+(4.8%). Anchoring to DAP is what keeps the scale stable
+over time: without it, single frames are marginally better,
+but the scale varies by 4.7%. For pinhole video, the correc-
+tion improves novel views on apple and bounds the scale
+drift. Figure 14 shows why keyframes have to be paired
+at several temporal intervals: with neighboring pairs only,
+small scale errors accumulate to 14% over the clip, as much
+as without any correction, whereas the full correction stays
+within 5%. On this clip the depth field alone, without the
+separate global scale, performs on par with the full correc-
+tion (scale variation 1.5% against 2.3%, same novel-view
+quality), so the gain comes from the jointly optimized field
+and the multiple intervals.
+Number of tangent views.
+By default, each panorama is
+cut into 18 overlapping tangent views with a field of view
+of 72◦.
+Table 6 compares this layout with the six non-
+overlapping faces of a cube map and with 8 and 14 over-
+lapping views. Every view is predicted at 1536×1536 pix-
+els, so a narrower view also has a higher angular resolution.
+Both overlap and resolution matter: at the same 90◦field
+of view, overlapping views lower novel-view LPIPS from
+0.129 (6 views) to 0.114 (14 views). The wide 105◦views
+LPIPS↓
+Processing
+Stereo
+Views
+FoV
+Novel In-between
+Time
+Mem.
+fps↑
+6 (cube map)
+90◦
+0.129
+0.082
+9.0 min
+15.2 GB
+138
+8
+105◦
+0.125
+0.087
+12.3 min 16.6 GB
+107
+14
+90◦
+0.114
+0.069
+19.6 min 21.1 GB
+82
+18 (ours)
+72◦
+0.113
+0.057
+23.8 min 22.3 GB
+71
+Table 6.
+Number of tangent views on Synth360 Park.
+Pro-
+cessing: time and peak GPU memory. Stereo fps: rendering at
+2 × 2913×2913 pixels (100◦per eye).
+of the 8-view layout lose detail despite their overlap, and the
+narrower views of our layout give the sharpest in-between
+frames. More views cost processing time, memory and ren-
+dering speed, but 18 views still render in stereo at headset
+resolution at 71 fps.
+Motion model.
+The motion components mainly affect
+the in-between frames. Without CoTracker filling broken
+chains, the in-between error rises from 0.104 to 0.112 on
+the dynamic regions of Park. We compare our learned basis
+(J = 6) with polynomial trajectories fitted per Gaussian to
+the same chained flow: linear motion, a constant velocity
+with two coefficients, and quadratic motion, velocity and
+acceleration with four. Per Gaussian, the three models thus
+store two, four and six motion coefficients, while the J ba-
+sis trajectories are shared by all Gaussians of a keyframe.
+Storage is dominated by the Gaussians themselves, their po-
+sition, covariance, color and opacity, so a few more motion
+coefficients barely change the total. Yet the polynomials
+fall clearly behind on the in-between frames (Fig. 13). With
+only a handful of coefficients per Gaussian, our basis gains
+5.0 dB and 3.4 dB over the linear and quadratic fits on ap-
+ple, and on Park it lowers the error of moving content from
+0.117 and 0.112 to 0.104. With the same two coefficients as
+the linear fit, a learned basis of J = 2 is 2.1 dB better and
+on apple matches the quadratic fit, which needs four. Novel
+views change little, since the motion model only affects the
+frames between keyframes. The keyframe interval trades
+quality against cost: an interval of two frames improves the
+in-between frames at twice the storage, and an interval of
+eight halves the storage at 25.65 dB and 0.120.
+5. Limitations
+Our method targets the short baselines novel view synthsis.
+It does not invent content that the video never shows: be-
+hind occluders, the views are completed by SHARP’s sec-
+ond layer and by neighboring keyframes, and when the eye
+moves far from the capture position, as for the held-out
+cameras of DyCheck, the missing regions remain as holes
+(Sec. 4.2). Generative completion could fill them, at the cost
+of speed and of faithfulness to the recording. The geome-
+13
+
+
+Linear
+Quadratic
+J = 2
+Ours
+GT
+Figure 13. Motion model on DyCheck apple: in-between frames
+at the input camera, halfway between two keyframes. Polynomial
+trajectories and a basis of J = 2 misplace the hand and leave
+artifacts on the fingers (red arrows); our basis of J = 6 matches
+the held-out frame.
+In-between
+Novel
+Scale vs. sensor
+Variant
+PSNR↑LPIPS↓mLPIPS↓Std↓Max dev.↓Storage
+Full
+27.57
+0.100
+0.522
+2.3%
+4.6%
+3.6 GB
+No depth correction
+27.59
+0.099
+0.542
+4.7%
+13.7%
+3.6 GB
+Global scale only
+27.60
+0.099
+0.541
+3.2%
+8.6%
+3.6 GB
+Depth field only
+27.57
+0.100
+0.521
+1.5%
+5.4%
+3.6 GB
+Neighboring pairs only
+27.56
+0.100
+0.524
+4.2%
+15.0%
+3.6 GB
+w/o CoTracker completion
+27.09
+0.104
+0.522
+2.3%
+4.6%
+3.6 GB
+Linear motion
+22.59
+0.164
+0.532
+2.3%
+4.6%
+3.0 GB
+Quadratic motion
+24.19
+0.133
+0.528
+2.3%
+4.6%
+3.3 GB
+Low-rank basis, J = 2
+24.66
+0.133
+0.527
+2.3%
+4.6%
+3.0 GB
+Keyframe interval 2
+28.71
+0.090
+0.523
+2.1%
+5.0%
+7.1 GB
+Keyframe interval 8
+25.65
+0.120
+0.519
+0.9%
+2.8%
+1.8 GB
+Table 7. Ablation on DyCheck apple (360×480, 475 frames, mov-
+ing camera). Scale vs. sensor: median ratio of the rendered depth
+of each keyframe to the iPhone sensor depth, standard deviation
+of its logarithm and maximum deviation from the first keyframe.
+Storage: keyframe Gaussians and baked motion.
+0
+100
+200
+300
+400
+Frame
+10
+0
+10
+Scale drift (%)
+No correction
+Neighbouring pairs only
+Global scale only
+Full
+Figure 14. Scale of every keyframe of DyCheck apple against the
+iPhone sensor depth, relative to the first keyframe. Curves: no
+correction, neighboring pairs only, global scale only, and the full
+correction.
+try and the occluded content of each keyframe are monocu-
+lar guesses. The depth correction makes their depths agree
+but not their texture, so under camera motion, where no
+static background is shared, fine texture can still change
+when playback switches keyframes. Motion is taken from
+optical flow, and the depth of a Gaussian changes linearly
+between keyframes, which captures fast motion toward or
+away from the camera only coarsely. Finally, the represen-
+tation is much larger than the input video, 3.6 GB for the
+475 frames of DyCheck apple, so streaming will require
+further compression.
+6. Conclusion
+We presented Splatialize, a method that lifts monocular
+pinhole and 360◦video to 4D Gaussians for limited 6-
+DOF viewing, without training or camera poses. Gaussians
+are predicted feed-forward only on keyframes and, in the
+frames between them, follow trajectories obtained by chain-
+ing optical flow and compressed into a low-rank basis. A
+depth-consistency correction, a global scale and a smooth,
+bounded field along each Gaussian’s ray, makes the inde-
+pendent predictions agree across keyframes and across the
+views of a panorama. We also introduced Synth360, a syn-
+thetic dynamic 360◦dataset with ground truth at nearby
+viewpoints.
+On pinhole and 360◦benchmarks, Splatial-
+ize renders better novel views than per-scene optimization,
+feed-forward and 360◦video methods, takes minutes rather
+than hours per video, and renders both eyes at headset reso-
+lution in real time.
+References
+[1] Ijaz Akhter, Yaser Sheikh, Sohaib Khan, and Takeo Kanade.
+Nonrigid structure from motion in trajectory space.
+In
+NeurIPS, 2008. 4
+[2] Robert Anderson, David Gallup, Jonathan T. Barron, Janne
+Kontkanen, Noah Snavely, Carlos Hern´andez, Sameer Agar-
+wal, and Steven M. Seitz. Jump: Virtual reality video. ACM
+Transactions on Graphics, 35(6), 2016. 3
+[3] Benjamin Attal, Selena Ling, Aaron Gokaslan, Christian
+Richardt, and James Tompkin.
+MatryODShka: real-time
+6DoF video view synthesis using Multi-Sphere images. In
+ECCV, 2020. 3
+[4] Sherwin Bahmani, Tianchang Shen, Jiawei Ren, Jiahui
+Huang, Yifeng Jiang, Haithem Turki, Andrea Tagliasacchi,
+David B. Lindell, Zan Gojcic, Sanja Fidler, Huan Ling, Jun
+Gao, and Xuanchi Ren. Lyra: Generative 3D scene recon-
+struction via video diffusion model self-distillation. In ICLR,
+2026. 2, 4
+[5] Jianhong Bai, Menghan Xia, Xiao Fu, Xintao Wang, Lianrui
+Mu, Jinwen Cao, Zuozhu Liu, Haoji Hu, Xiang Bai, Pengfei
+Wan, and Di Zhang.
+ReCamMaster: Camera-Controlled
+generative rendering from a single video. In ICCV, 2025.
+4
+[6] Jill M. Boyce, Renaud Dor´e, Adrian Dziembowski, Julien
+Fleureau, Joel Jung, Bart Kroon, Basel Salahieh, Vinod Ku-
+14
+
+
+mar Malamal Vadakital, and Lu Yu. MPEG immersive video
+coding standard. Proceedings of the IEEE, 109(9), 2021. 3
+[7] Michael Broxton, John Flynn, Ryan Overbeck, Daniel Er-
+ickson, Peter Hedman, Matthew DuVall, Jason Dourgarian,
+Jay Busch, Matt Whalen, and Paul Debevec. Immersive light
+field video with a layered mesh representation. ACM Trans-
+actions on Graphics, 39(4), 2020. 9
+[8] Dongyoung Choi, Hyeonjoong Jang, and Min H. Kim. Om-
+niLocalRF: omnidirectional local radiance fields from dy-
+namic videos. In CVPR, 2024. 3, 10, 11
+[9] DAP Authors. Depth any panoramas: A foundation model
+for panoramic depth estimation. arXiv preprint, 2025. 7
+[10] Anthony Dickson, Lo, Schrimper, Knott, Jonathan Ventura,
+and Stefanie Zollmann. Mono2VR: Exploring immersive ex-
+periences of monocular videos. Research Square preprint rs-
+7302128, 2025. 4
+[11] John Flynn, Michael Broxton, Paul Debevec, Matthew Du-
+Vall, Graham Fyffe, Ryan Overbeck, Noah Snavely, and
+Richard Tucker. DeepView: view synthesis with learned gra-
+dient descent. In CVPR, 2019. 3
+[12] Hang Gao, Ruilong Li, Shubham Tulsiani, Bryan Russell,
+and Angjoo Kanazawa. Monocular dynamic view synthesis:
+A reality check. In NeurIPS, 2022. 8
+[13] Michal Geyer, Omer Tov, Linyi Jin, Richard Tucker, Inbar
+Mosseri, Tali Dekel, and Noah Snavely. Eye2Eye: a sim-
+ple approach for Monocular-to-Stereo video synthesis. arXiv
+preprint arXiv:2505.00135, 2025. 4
+[14] Eunbeen Hong, Hyeonseo Yu, Honggyu An, Jooho Son,
+Hyunah Ko, Soowon Son, Chaehyun Kim, Jahyeok Koo,
+Jisoo Kim, Junhwa Hur, and Seungryong Kim. FL4N: Feed-
+forward latent model for 4D novel view synthesis.
+arXiv
+preprint arXiv:2610.35854, 2026. 7, 8, 9
+[15] Yi-Hua Huang, Yang-Tian Sun, Ziyi Yang, Xiaoyang Lyu,
+Yan-Pei Cao, and Xiaojuan Qi. SC-GS: Sparse-controlled
+Gaussian splatting for editable dynamic scenes. In CVPR,
+2024. 4, 5
+[16] HunyuanWorld Team. HunyuanWorld 1.0: Generating im-
+mersive, explorable, and interactive 3D worlds from words
+or pixels. arXiv preprint arXiv:2507.21809, 2025. 2, 4
+[17] Nikita Karaev, Iurii Makarov, Jianyuan Wang, Natalia
+Neverova, Andrea Vedaldi, and Christian Rupprecht. Co-
+Tracker3:
+Simpler and better point tracking by pseudo-
+labelling real videos.
+arXiv preprint arXiv:2410.11831,
+2024. 5
+[18] Mungyeom Kim, Minkyeong Jeon, Honggyu An, Jaewoo
+Jung, Hyuna Ko, Jisang Han, Hyeonseo Yu, Donghwan Shin,
+Sunghwan Hong, Takuya Narihira, et al. Learning global
+motion with compact Gaussians for feed-forward 4D recon-
+struction. arXiv preprint arXiv:2605.31595, 2026. 7, 9
+[19] Johannes Kopf, Kevin Matzen, Suhib Alsisan, Ocean
+Quigley, Francis Ge, Yangming Chong, Josh Patterson, Jan-
+Michael Frahm, Shu Wu, Matthew Yu, Peizhao Zhang, Zi-
+jian He, Peter Vajda, Ayush Saraf, and Michael Cohen. One
+shot 3D photography. ACM Transactions on Graphics, 2020.
+2
+[20] Suyoung Lee, Jaeyoung Chung, Jaeyoo Huh, and Ky-
+oung Mu Lee. ODGS: 3D scene reconstruction from omni-
+directional images with 3D gaussian splattings. In NeurIPS,
+2024. 3
+[21] Jiahui Lei, Yijia Weng, Adam Harley, Leonidas Guibas, and
+Kostas Daniilidis. MoSca: Dynamic Gaussian fusion from
+casual videos via 4D motion scaffolds. In CVPR, 2025. 1, 4,
+9, 10
+[22] Renjie Li, Panwang Pan, Bangbang Yang, Dejia Xu, Shi-
+jie Zhou, Xuanyang Zhang, Zeming Li, Achuta Kadambi,
+Zhangyang Wang,
+Zhengzhong Tu,
+and Zhiwen Fan.
+4K4DGen: panoramic 4D generation at 4K resolution. In
+ICLR, 2025. 3
+[23] Tianye Li, Mira Slavcheva, Michael Zollh¨ofer, Simon Green,
+Christoph Lassner, Changil Kim, Tanner Schmidt, Steven
+Lovegrove, Michael Goesele, Richard Newcombe, and
+Zhaoyang Lv. Neural 3D video synthesis from multi-view
+video. In CVPR, 2022. 8
+[24] Zhengqi Li, Simon Niklaus, Noah Snavely, and Oliver Wang.
+Neural scene flow fields for Space-Time view synthesis of
+dynamic scenes. In CVPR, 2021. 4
+[25] Zhengqi Li, Qianqian Wang, Forrester Cole, Richard Tucker,
+and Noah Snavely. DynIBaR: neural dynamic Image-Based
+rendering. In CVPR, 2023. 4
+[26] Hanxue Liang, Jiawei Ren, Ashkan Mirzaei, Antonio Tor-
+ralba, Ziwei Liu, Igor Gilitschenski, Sanja Fidler, Cengiz
+Oztireli, Huan Ling, Zan Gojcic, and Jiahui Huang. Feed-
+Forward Bullet-Time reconstruction of dynamic scenes from
+monocular videos. In NeurIPS, 2025. 4
+[27] Chenguo Lin, Yuchen Lin, Panwang Pan, Yifan Yu, Tao
+Hu, Honglei Yan, Katerina Fragkiadaki, and Yadong Mu.
+MoVieS: Motion-aware 4D dynamic view synthesis in one
+second. In CVPR, 2026. 2, 7, 8, 9
+[28] Chieh Hubert Lin, Zhaoyang Lv, Songyin Wu, Zhen Xu,
+Thu Nguyen-Phuoc, Hung-Yu Tseng, Julian Straub, Numair
+Khan, Lei Xiao, Ming-Hsuan Yang, Yuheng Ren, Richard
+Newcombe, Zhao Dong, and Zhengqin Li. DGS-LRM: Real-
+Time deformable 3D gaussian reconstruction from monocu-
+lar videos. In NeurIPS, 2025. 4
+[29] Y. Liu, C. Chen, H. Yu, et al. Free viewpoint video synthesis
+within the constrained range of an omnidirectional video us-
+ing DIBR and layered inpainting. Signal, Image and Video
+Processing, 2026. 3
+[30] Zhen Lv, Yangqi Long, Congzhentao Huang, Cao Li,
+Chengfei Lv, Hao Ren, and Dian Zheng. SpatialDreamer:
+self-supervised stereo video synthesis from monocular input.
+In CVPR, 2025. 4
+[31] Lars Mescheder, Wei Dong, Shiwei Li, Xuyang Bai, Marcel
+Santos, Peiyun Hu, Bruno Lecouat, Mingmin Zhen, Ama¨el
+Delaunoy, Tian Fang, Yanghai Tsin, Stephan R. Richter, and
+Vladlen Koltun. Sharp monocular view synthesis in less than
+a second. In ICLR, 2026. 2, 4
+[32] Jongmin Park, Minh-Quan Viet Bui, Juan Luis Gonza-
+lez Bello, Jaeho Moon, Jihyong Oh, and Munchurl Kim.
+SplineGS: Robust motion-adaptive spline for real-time dy-
+namic 3D Gaussians from monocular video. In CVPR, 2025.
+9, 10
+[33] Albert Parra Pozo, Michael Toksvig, Terry Filiba Schrager,
+Joyse Hsu, Uday Mathur, Alexander Sorkine-Hornung,
+15
+
+
+Richard Szeliski, and Brian Cabral.
+An integrated 6DoF
+video camera and system design.
+ACM Transactions on
+Graphics, 38(6), 2019. 3
+[34] Manuel Rey-Area and Christian Richardt. 360◦3D photos
+from a single 360◦input image. IEEE Transactions on Visu-
+alization and Computer Graphics, 31(5), 2025. 2, 3
+[35] Ana Serrano, Incheol Kim, Zhili Chen, Stephen DiVerdi,
+Diego Gutierrez, Aaron Hertzmann, and Belen Masia. Mo-
+tion parallax for 360◦RGBD video.
+IEEE Transactions
+on Visualization and Computer Graphics, 25(5):1817–1827,
+2019. 1, 2, 3, 10, 11
+[36] Meng-Li Shih, Shih-Yang Su, Johannes Kopf, and Jia-Bin
+Huang. 3D photography using context-aware layered depth
+inpainting. In CVPR, 2020. 2
+[37] Nina Shvetsova, Goutam Bhat, Prune Truong, Hilde Kuehne,
+and Federico Tombari. M2SVid: End-to-end inpainting and
+refinement for monocular-to-stereo video conversion.
+In
+3DV, 2026. 1, 4
+[38] Meixi Song, Dizhe Zhang, Hao Ren, Ruiyang Zhang, Bo Du,
+Ming-Hsuan Yang, and Lu Qi. UniSHARP: universal sharp
+monocular view synthesis. arXiv preprint arXiv:2606.07514,
+2026. 3
+[39] Stanislaw Szymanowicz,
+Eldar Insafutdinov,
+Chuanxia
+Zheng, Dylan Campbell, Jo˜ao F. Henriques, Christian Rup-
+precht, and Andrea Vedaldi. Flash3D: Feed-Forward gen-
+eralisable 3D scene reconstruction from a single image. In
+3DV, 2025. 2
+[40] Zachary Teed and Jia Deng. RAFT: Recurrent all-pairs field
+transforms for optical flow. In ECCV, 2020. 5
+[41] Jayant Thatte and Bernd Girod. Towards perceptual evalua-
+tion of six degrees of freedom virtual reality rendering from
+stacked omnistereo representation. In IS&T Electronic Imag-
+ing, 2018. 1
+[42] Jayant Thatte, Jean-Baptiste Boin, Haricharan Lakshman,
+and Bernd Girod.
+Depth augmented stereo panorama for
+cinematic virtual reality with head-motion parallax. In IEEE
+International Conference on Multimedia and Expo (ICME),
+2016. 3
+[43] Shinji Umeyama. Least-squares estimation of transformation
+parameters between two point patterns. IEEE Transactions
+on Pattern Analysis and Machine Intelligence, 13(4):376–
+380, 1991. 7
+[44] John Waidhofer, Richa Gadgil, Anthony Dickson, Ste-
+fanie Zollmann, and Jonathan Ventura. PanoSynthVR: To-
+ward light-weight 360-degree view synthesis from a single
+panoramic input. In ISMAR, 2022. 2, 3
+[45] Guangcong Wang, Peng Wang, Zhaoxi Chen, Wenping
+Wang, Chen Change Loy, and Ziwei Liu. PERF: panoramic
+neural radiance field from a single panorama. IEEE Trans-
+actions on Pattern Analysis and Machine Intelligence, 2024.
+3
+[46] Qianqian Wang, Vickie Ye, Hang Gao, Weijia Zeng, Jake
+Austin, Zhengqi Li, and Angjoo Kanazawa. Shape of mo-
+tion: 4D reconstruction from a single video. arXiv preprint
+arXiv:2407.13764, 2024. 1, 4, 5, 9
+[47] Qisen Wang, Yifan Zhao, and Jia Li. WorldTree: Towards
+4D dynamic worlds from monocular video using tree-chains.
+In ICLR, 2026. 9, 10
+[48] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng
+Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang.
+4D gaussian splatting for Real-Time dynamic scene render-
+ing. In CVPR, 2024. 4
+[49] Rundi Wu, Ruiqi Gao, Ben Poole, Alex Trevithick, Changxi
+Zheng, Jonathan T. Barron, and Aleksander Holynski.
+CAT4D: create anything in 4D with Multi-View video dif-
+fusion models. In CVPR, 2025. 4
+[50] Zike Wu, Qi Yan, Xuanyu Yi, Lele Wang, and Renjie Liao.
+StreamSplat: Towards online dynamic 3D reconstruction
+from uncalibrated video streams. In ICLR, 2026. 4
+[51] Junyuan Xie, Ross Girshick, and Ali Farhadi. Deep3D: fully
+automatic 2D-to-3D video conversion with deep convolu-
+tional neural networks. In ECCV, 2016. 4
+[52] Ke Xing, Xiaojie Jin, Longfei Li, Yuyang Yin, Hanwen
+Liang, Guixun Luo, Chen Fang, Jue Wang, Konstantinos N.
+Plataniotis, Yao Zhao, and Yunchao Wei.
+StereoWorld:
+Geometry-aware monocular-to-stereo video generation. In
+CVPR, 2026. 4
+[53] Zhen Xu, Zhengqin Li, Zhao Dong, Xiaowei Zhou, Richard
+Newcombe, and Zhaoyang Lv. 4DGT: Learning a 4D Gaus-
+sian transformer using real-world monocular videos.
+In
+NeurIPS, 2025. 2, 4, 7, 8, 9
+[54] Yuxue Yang, Lue Fan, Ziqi Shi, Junran Peng, Feng Wang,
+and Zhaoxiang Zhang.
+NeoVerse: Enhancing 4D world
+model with in-the-wild monocular videos. In CVPR, 2026.
+2, 4, 7, 8, 9
+[55] Jae Shin Yoon, Kihwan Kim, Orazio Gallo, Hyun Soo Park,
+and Jan Kautz.
+Novel view synthesis of dynamic scenes
+with globally coherent depths from a monocular camera. In
+CVPR, 2020. 8
+[56] Mark Yu, Wenbo Hu, Jinbo Xing, and Ying Shan.
+Tra-
+jectoryCrafter: redirecting camera trajectory for monocular
+videos via diffusion models. In ICCV, 2025. 4
+[57] Xuankai Zhang, Junjin Xiao, Shangwei Huang, Wei-shi
+Zheng, and Qing Zhang. Learning explicit continuous mo-
+tion representation for dynamic Gaussian splatting from
+monocular videos. In CVPR, 2026. 9, 10
+[58] Sijie Zhao, Wenbo Hu, Xiaodong Cun, Yong Zhang, Xi-
+aoyu Li, Zhe Kong, Xiangjun Gao, Muyao Niu, and Ying
+Shan. StereoCrafter: Diffusion-based generation of long and
+high-fidelity stereoscopic 3D from monocular videos. arXiv
+preprint arXiv:2409.07447, 2024. 1, 4
+[59] Haiyang Zhou, Wangbo Yu, Jiawen Guan, Xinhua Cheng,
+Yonghong Tian, and Li Yuan. HoloTime: taming video dif-
+fusion models for panoramic 4D scene generation. In ACM
+Multimedia, 2025. 3, 10, 11
+[60] Chuanqing Zhuang, Xin Lu, Zehui Deng, Zhengda Lu,
+Yiqun Wang, Junqi Diao, and Jun Xiao. Pose-free omnidi-
+rectional Gaussian splatting for 360-degree videos with con-
+sistent depth priors. In CVPR, 2026. 3, 10, 11
+16

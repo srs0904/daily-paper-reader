@@ -1,0 +1,2287 @@
+Reason2Relight: Relighting Gaussian Scenes with VLM Priors
+Jonathan Schmidt
+Simon Giebenhain
+Matthias Nießner
+Technical University of Munich
+jonathsch.github.io/reason2relight/
+Any Gaussian scene
+Agentic reasoning
+PBR materials
+Relighting
+Wood
+Brick
+Ceramic
+Albedo
+Roughness
+Metallic
+Normal
+Figure 1. Reason2Relight takes any existing Gaussian scene as input and infers per-Gaussian PBR materials using an inverse-rendering-free,
+agentic framework that is robust to imperfect scene geometry and poor lighting conditions. We obtain an intrinsically decomposed version of
+the scene that can be relit under arbitrary illumination.
+Abstract
+We introduce Reason2Relight, a method that converts any
+existing 3D Gaussian scene into a relightable representation
+by inferring materials through vision-language reasoning
+instead of inverse rendering. Recovering PBR materials from
+images is highly ambiguous. Inverse rendering requires ac-
+curate geometry, which real captures rarely provide, while
+current diffusion priors estimate roughness and metallicity
+inconsistently and with a systematic bias. Our key observa-
+tion is that these two properties are largely semantic: they
+are approximately constant within an object part and follow
+from the surface’s material and finish. We therefore segment
+rendered views of the scene into material parts and ask a
+pretrained vision-language model (VLM) to estimate their
+roughness and metallicity. With its world knowledge, the
+VLM is far more accurate than diffusion predictors. To ob-
+tain these parts, the VLM audits class-agnostic instance pro-
+posals and directs a promptable segmenter to split those that
+mix materials. We fuse the per-part estimates and diffusion-
+predicted albedo into per-Gaussian PBR attributes on the
+fixed geometry, without estimating the original scene illu-
+mination. Our method outperforms state-of-the-art inverse
+rendering approaches in material estimation and relighting
+across synthetic and real-world scenes, turning Gaussian
+reconstructions into high-quality relightable assets.
+1. Introduction
+3D Gaussians are widely used in reconstruction and gener-
+ation pipelines, from multi-view optimization [24, 28, 70]
+to feed-forward reconstruction [9, 12, 39] and world mod-
+els that generate explorable environments from images or
+text [23, 52, 53, 68]. These methods enable high-quality
+novel-view synthesis, but typically bake the original illu-
+mination into the appearance, which ties each scene to the
+lighting it was captured or generated under. Downstream
+applications such as editing or virtual object insertion un-
+der new lighting require an intrinsically decomposed scene
+whose physically based rendering (PBR) materials (albedo,
+roughness, and metallicity) respond consistently to new light
+sources. Recovering these materials from ordinary image
+observations is challenging because the same observed ap-
+pearance can be explained by different combinations of re-
+flectance and illumination [31].
+Existing inverse-rendering methods formulate the prob-
+lem as analysis-by-synthesis, optimizing materials and illu-
+mination on reconstructed geometry to reproduce the input
+images [11, 31, 37, 38, 60, 65, 74]. At scene scale, this
+requires accounting for spatially varying illumination and
+indirect light transport. FIPT [60] and Intrinsic Image Fusion
+(IIF) [31] achieve impressive results under the assumption of
+near perfect meshes, but geometric inaccuracies can distort
+their recovered materials. This limits their applicability to
+1
+arXiv:2612.02417v1  [cs.CV]  1 Dec 2026
+
+
+RGB
+RGB-X [71]
+Ours
+GT
+Figure 2. Diffusion prior failures: RGB-X underestimates rough-
+ness (top) and assigns metallicity to nonmetallic surfaces (bottom).
+real scenes, where even geometry reconstructed from dense,
+high-resolution captures such as ScanNet++ [67] remains
+imperfect. Gaussian-based methods, such as GS-IR [37], GI-
+GS [11], and PTIR-GS [74], model lighting with a single
+distant environment map, which does not hold for indoor
+scenes lit by local emitters, while EAG-PT [65] assumes
+purely diffuse surfaces. To better constrain the optimiza-
+tion, recent work [15, 31, 32] incorporates material priors
+from diffusion-based predictors [30, 57, 71]. However, these
+predictors learn from synthetic datasets in which reliable
+roughness and metallicity labels are rare [50, 73]. As we
+show in Fig. 2, their estimates are inaccurate and biased.
+We therefore seek to estimate materials without relying on
+accurate light transport or on predictors trained on scarce
+material labels.
+To this end, we introduce Reason2Relight, which equips
+an existing Gaussian scene with PBR materials by identify-
+ing what each object part is made of, rather than fitting the
+materials through inverse rendering. While large diffusion
+models drive much of the recent progress in inverse and for-
+ward rendering [22, 35], we find that the world knowledge
+of a pretrained vision-language model (VLM) gives consid-
+erably more accurate roughness and metallicity estimates.
+Roughness and metallicity are largely determined by what
+a surface is made of and how it is finished, and they tend
+to be uniform across an object part. A VLM can therefore
+judge them once per part without material-specific training,
+which sidesteps the lack of reliable roughness and metallic-
+ity supervision. For this, each part must contain only one
+material. Off-the-shelf instance segmentation models do not
+ensure this, because they often merge different materials,
+such as a chair seat and its frame, into a single mask. We
+therefore render views of the input scene, and a VLM re-
+views each mask and proposes text queries for a promptable
+segmenter, which splits mixed regions into parts of a single
+material. Next, a VLM estimates roughness and metallicity
+for all regions of a view in a single query, while a diffusion
+model supplies spatially varying albedo. Finally, we fuse
+these per-view estimates into per-Gaussian attributes on the
+fixed geometry and apply learned per-part affine leveling that
+absorbs inconsistencies between views. Because the fusion
+never shades the scene, it avoids both the noisy gradients
+of differentiable light transport [5] and estimating the orig-
+inal illumination, which is ambiguous when materials are
+unknown [49, 60]. The resulting scenes can be relit directly
+with existing Gaussian PBR renderers, from path tracing to
+real-time shading. On both synthetic and real-world scenes,
+our method outperforms mesh- and Gaussian-based inverse-
+rendering baselines, and enables photorealistic relighting.
+Overall, our contributions are:
+• A training-free estimation scheme for dense roughness and
+metallicity maps that queries a pretrained VLM instead of
+learning from scarce material supervision.
+• A material-part segmentation stage in which a VLM audits
+masks and directs a promptable segmenter to split them
+into parts of uniform roughness and metallicity.
+2. Related work
+2D intrinsic decomposition. Intrinsic image decompo-
+sition is a highly underconstrained problem due to am-
+biguity between reflectance and illumination [31]. Early
+approaches separate reflectance from shading [6]; later
+learning-based methods jointly predict materials, geometry,
+and lighting [33]. More recently, pretrained diffusion models
+have enabled detailed prediction of albedo, roughness, and
+metallicity from individual images [27, 30, 41, 57, 71]. To
+address inconsistent predictions across observations, video
+and multi-view methods exploit temporal and cross-view in-
+formation [22, 34, 35, 62], while Geo-ID [13] uses geometric
+consensus to couple pretrained single-view estimators at in-
+ference time. ReasonX [14] incorporates semantic reasoning
+through multimodal-model comparisons that supervise fine-
+tuning of intrinsic predictors. Multimodal models also assign
+materials to individual 3D assets, either by retrieving library
+materials per part [16] or by suggesting roughness and met-
+alness for manual adjustment [59], and estimate mechanical
+properties for simulation [63]. Our approach instead directly
+queries a VLM for per-instance roughness and metallicity,
+retaining diffusion-derived albedo without fine-tuning an
+intrinsic predictor.
+Scene-level inverse rendering. Scene-level inverse ren-
+dering estimates materials and illumination by explaining
+multi-view observations through a rendering model [60,
+66]. Neural lighting representations and radiometric con-
+straints account for spatially varying illumination and inter-
+reflections [20, 72], while explicit emitter estimation en-
+ables light editing in indoor scenes [60] and for emissive
+objects [25]. More recently, IRIS [38] extends reconstruction
+to LDR images by jointly estimating materials, HDR illumi-
+nation, and camera response. IIF [31] further incorporates
+diffusion priors, fusing inconsistent single-view predictions
+into a probabilistic material field and then refining a com-
+pact set of per-object material parameters through inverse
+2
+
+
+(a) Gaussian Scene
+(b) Material-Part Segmentation
+(c) VLM Material Reasoning
+(d) Multi-View Material Fusion
+Input Gaussian Scene
+Coverage Sampling
+VLM
+Per-Part BRDF Parameter Estimation
+Albedo
+Roughness
+Metallic
+Marigold
+VLM
+Material Targets
+Per-View Affine Leveling
+3D Material Fusion
+Per-Gaussian PBR
+VLM Audit
+Grounding
+Material Parts
+Proposals
+Crop
+RGB-X
+input
+potted plant → split
+●pot       ●soil  
+Image 
+prompt
+Text prompt
+●pot
+●soil
+output
+× N proposals
+× Q queries
+N → M parts
+Part crops
+Prompt
+Image
+r = 0.90
+m = 0.00
+r = 0.25
+m = 0.00
+r = 0.40
+m = 0.80
+…
+…
+…
+A1T1+b1
+View 1
+A2T2+b2
+View 2
+AVTV+bV
+View V
+…
+Gaussian
+frozen geometry
+Figure 3. Method overview. (a) Starting from an existing Gaussian scene, we sample views with a maximum-coverage strategy (Sec. 3.2).
+(b) Material-part segmentation splits each rendered view into regions (Sec. 3.3), and (c) a VLM infers PBR parameters for every region
+(Sec. 3.4). (d) Per-region affine leveling fuses the view-inconsistent predictions into a consistent 3D material field (Sec. 3.5), which we
+relight with Gaussian path tracing (Sec. 3.6).
+path tracing. These methods remain coupled to the geomet-
+ric accuracy and light-transport assumptions of the renderer.
+Our approach instead estimates materials from image and se-
+mantic priors and fuses them onto fixed Gaussian geometry,
+without inverse path-tracing optimization.
+Relightable Gaussians. Soon after 3DGS [28] appeared,
+extensions added shading models and material–lighting de-
+composition to enable relighting [18, 26, 37]. Subsequent
+approaches advance Gaussian inverse rendering through de-
+ferred shading [11, 19, 51], differentiable Gaussian ray trac-
+ing [19, 21, 74], and radiance consistency constraints [21,
+56]. Recent work further incorporates path-traced light trans-
+port [65, 74] and explicit emitters [51, 65]. Diffusion-guided
+approaches incorporate learned material priors into Gaus-
+sian inverse rendering [15, 32], with MatSpray transferring
+per-view PBR predictions onto Gaussian geometry and learn-
+ing a merger to improve cross-view consistency. Because
+these methods optimize materials jointly with the scene il-
+lumination, errors in the lighting model propagate into the
+recovered materials. Our approach differs from all of these
+methods: it recognizes roughness and metallicity through
+VLM reasoning over material parts instead of fitting them by
+optimization or predicting them with a diffusion model, and
+fuses them with diffusion-derived albedo onto fixed Gaussian
+geometry without estimating the illumination.
+3. Method
+Given an existing Gaussian scene G, we recover per-
+Gaussian materials for physically based relighting. As shown
+in Fig. 3, we render views of the scene, prepare its geometry,
+split each view into material parts, and infer their materi-
+als. We then fuse the per-view estimates on the prepared
+geometry and relight the result with Gaussian path tracing.
+3.1. Preliminaries
+We represent the prepared scene with planar Gaus-
+sian surfels [24], G
+=
+{Gk}K
+k=1. Each surfel Gk
+=
+(µk, qk, sk, σk, ck) stores a center, an orientation that de-
+fines its surface normal, two in-plane scales, an opacity,
+and spherical harmonic coefficients [28]. For relighting, we
+replace the baked appearance ck with material attributes
+pk = [a⊤
+k , rk, mk]⊤: albedo, roughness, and metallicity.
+3.2. Gaussian scene preparation
+View sampling. We select views with greedy coverage-based
+camera selection [17, 54] on an occupancy grid built from
+the Gaussian centers and opacities. Candidate cameras keep
+clearance from the geometry, and we reject views dominated
+by nearby geometry or empty space. Each step adds the view
+whose rays hit the most voxels from azimuth bins not yet
+covered for those voxels. An upward-looking pass improves
+ceiling coverage.
+Conversion and normal fitting. For a volumetric Gaussian
+input, we initialize one surfel per Gaussian with the same
+center, opacity, and appearance. Its first two local axes and
+scales define the surfel plane, and its third axis defines the
+initial normal. With the number of surfels fixed, we refine
+the scene against RGB renders of the input Gaussians. The
+loss combines the photometric L1 and SSIM terms of [28],
+a cosine distance to per-view MoGe-2 normals [58], the
+depth-normal and depth-distortion regularizers of [24], and
+3
+
+
+a smoothness term that penalizes the cosine difference be-
+tween the normals of nearby surfels with similar orientations,
+ignoring the normal sign. We weight the L1, SSIM, normal,
+and depth-normal terms by 0.4, 0.1, 1.6, and 0.5. Inputs that
+already consist of planar Gaussians skip the conversion.
+3.3. Material-part segmentation
+We estimate one roughness and metallicity pair per region
+and let albedo vary spatially. This makes per-region VLM
+queries possible, but only if each region contains a single
+material. Initial masks {Mj}J
+j=1 from CropFormer [47] of-
+ten group several materials within one object, so we split
+them at material boundaries. We omit the view index in this
+section.
+Mask audit. For each RGB view I, we create an overlay
+Oseg that draws all mask boundaries on I and labels each
+mask with its ID. Since parts of one object can differ mainly
+in finish, we also provide a roughness map H, the pixel-
+wise median of 16 diffusion predictions [71], whose spatial
+changes help the VLM separate such parts. For mask Mj, we
+extract an RGB crop Bj and an annotated copy eBj showing
+its boundary. The segmentation VLM Vseg audits all masks
+in one call per view as
+ dj, Qj
+J
+j=1 = Vseg
+ I, Oseg, H, (Bj, eBj)J
+j=1
+
+,
+(1)
+where dj is the decision to keep, split, or mark the region as
+uncertain, and Qj contains text queries for all parts except
+the dominant one, which remains as the residual.
+Part grounding. For each query q ∈Qj of a region marked
+for splitting, a promptable segmenter S [36] predicts soft
+part masks S(Bj, q) on the parent crop Bj. Vseg writes each
+query in Qj as one sentence that describes the part’s appear-
+ance, its owning object, and its location. Small parts are often
+missed at the native crop size, so we upsample every crop
+to at least 5122 pixels before grounding. If S rejects a query
+because the part is absent, we drop that part. We threshold
+the soft masks at 0.5, map them back to image coordinates,
+and clip them to Mj, keeping proposals with at least 30% of
+their area inside the parent. The smallest clipped mask owns
+overlapping pixels, and the residual keeps the parent label.
+If the proposals cover the entire parent, we keep its original
+mask.
+Unlabeled regions. CropFormer leaves some pixels with-
+out a mask. We treat them as one additional parent that
+Vseg audits and S splits within connected pieces of at least
+256 pixels. Pixels that no part claims form one region per
+connected piece, and smaller pieces stay unlabeled. The
+resulting masks are defined independently in each view.
+3.4. VLM material inference
+Given the RGB render Ii of view i and its Ji material masks
+Rij from Sec. 3.3, we estimate a roughness and metallicity
+pair (rij, mij) for each region.
+Region-level inference. Following [64], an overlay Oi out-
+lines all regions, and a list Di records their IDs, area fractions,
+bounding boxes, and centroids. Each region covering at least
+0.05% of the image is numbered on Oi and receives a crop
+pair in Ci: a padded crop of its bounding box and a copy
+outlining its mask, placed side by side and enlarged to at
+least 256 pixels in height. The VLM Vmat maps these inputs
+to one prediction per region,
+ rij, mij, eij
+Ji
+j=1 = Vmat
+ Ii, Oi, Di, Ci
+
+,
+(2)
+where rij, mij ∈[0, 1] denote roughness and metallicity,
+and eij contains object and material descriptions, as well as
+confidence. The prompt anchors the roughness scale, treats
+an ideal mirror as (rij, mij) = (0, 1), and asks for cues such
+as reflection sharpness, highlight tint, and surface sheen.
+Smaller regions receive no number or crop, and the VLM
+estimates them only from the full view and their entry in Di.
+Dense material maps. Marigold [46] supplies dense albedo
+ai, which retains color and texture variation within a region.
+Its predictions are very dark on mirrors and suppress their re-
+flections, so when eij identifies a mirror, we set its albedo to
+white and (rij, mij) to (0, 1). We copy each pair (rij, mij)
+to every pixel of Rij to obtain dense maps ri and mi, as-
+signing roughness 1 and metallicity 0 to pixels without an
+estimate. Stacking them with albedo gives the five-channel
+target Ti(u) = [ai(u)⊤, ri(u), mi(u)]⊤at pixel u.
+3.5. 3D material fusion
+Given the targets Ti and the prepared scene G, we recover
+a material vector pk for each Gaussian. Independent views
+can assign different values to the same surface, and fusion
+reconciles them by fitting one set of attributes shared across
+views.
+Material rendering. We render a material map Pi for each
+view by alpha-compositing the attributes pk as in Gaus-
+sian splatting [28], normalized by the accumulated opacity.
+Shared Gaussian attributes couple the views even when re-
+gion labels are assigned independently.
+Per-region affine leveling. Following Intrinsic Image Fu-
+sion [31], we level the target of each region in each view
+with a learned affine map,
+eTi(u) = clip[0,1]
+ AijTi(u) + bij
+
+,
+j = ji(u),
+(3)
+where ji(u) is the region label of u, with a background
+label for unlabeled pixels. Aij = diag(Aa
+ij, sr
+ij, sm
+ij) com-
+bines a 3 × 3 albedo color matrix with scalar roughness and
+metallicity scales, and bij ∈R5 holds the offsets.
+Optimization. On fixed geometry, we optimize the material
+attributes and leveling maps with
+L = meani,u∥Pi(u) −eTi(u)∥1 + λregEid,
+Eid = meani
+P
+j ωij
+ ∥Aij −I∥2
+F + ∥bij∥2
++ ∥Aa
+ijAa⊤
+ij −I∥2
+F
+
+,
+(4)
+4
+
+
+RGB
+FIPT [60]
+IRIS [38]
+IIF [31]
+Ours
+GT
+Figure 4. Qualitative comparison on synthetic scenes: While mesh-based methods struggle with thin structures and small objects, our
+method recovers clean materials for all objects, even in scenes with diffuse lighting where specularity can hardly be inferred from RGB
+observations. Each panel depicts roughness (left), albedo (upper right), and metallicity (lower right). Brighter grayscale values indicate
+higher roughness/metallicity values. Albedo is scale-aligned to GT.
+where albedo is compared in linear RGB, ωij is the pixel
+fraction of region j in view i, and λreg = 0.1.
+3.6. Rendering
+For each target view, we rasterize the Gaussian scene to ob-
+tain depth, shading normals, and material parameters. We
+shade the resulting surface points with a metallic–roughness
+BRDF that combines Lambertian diffuse reflection with
+GGX microfacet specular reflection [8]. Under local lights
+or environment maps, PTIR-GS [74] traces shadow rays for
+direct-light visibility and multi-bounce paths for indirect il-
+lumination. We denoise the resulting images with OIDN [1],
+using rasterized albedo and shading normals as guides.
+3.7. Implementation details
+We implement our pipeline in PyTorch [45] and adopt the
+custom CUDA/OptiX logic from PTIR-GS [74] for path
+tracing. As our segmentation VLM Vseg we use GPT-6.1
+Terra [44] via the Codex CLI [42]. For S we use WeVisOne-
+VL-4B [36] in its segmentation mode, with the upstream
+segmentation prompt template, one referring expression per
+call, greedy decoding, and the default maximum input size;
+parent crops include a 15% margin on each side. For the
+material VLM Vmat we use Claude Opus 5.5 [4] via the
+Claude Code CLI [3]. The supplementary lists both prompts
+and compares the cost and quality of different VLMs. Once
+the priors are obtained from the VLMs, running our pipeline
+end-to-end takes around 3 hours. All experiments were con-
+ducted on a single NVIDIA RTX A6000 GPU.
+Table 1. Material estimation on synthetic scenes: Compared to
+existing inverse rendering approaches, our reasoning-based method
+robustly handles noisy geometry and thus recovers PBR materials
+with lower error across a diverse set of synthetic scenes from [7]
+and Physicl [40]. Albedo maps are scale-aligned before scoring.
+Best, second, and third results are highlighted.
+Albedo
+Rough.
+Metal.
+Method
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+RMSE ↓
+RMSE ↓
+IoU ↑
+F1 ↑
+FIPT [60]
+21.83
+0.798
+0.279
+0.232
+0.093
+0.185
+0.070
+IRIS [38]
+20.22
+0.790
+0.251
+0.233
+0.080
+0.150
+0.043
+IIF [31]
+19.65
+0.834
+0.223
+0.316
+0.046
+0.438
+0.340
+GS-IR [37]
+14.66
+0.692
+0.438
+0.337
+0.262
+0.035
+0.143
+GI-GS [11]
+14.46
+0.707
+0.399
+0.346
+0.241
+0.047
+0.174
+EAG-PT [65]
+20.49
+0.784
+0.286
+–
+–
+–
+–
+Ours
+23.70
+0.882
+0.153
+0.157
+0.039
+0.635
+0.513
+4. Experiments
+4.1. Evaluation protocol
+Datasets. For quantitative evaluation, we use nine synthetic
+indoor scenes: four from [7] and five from Physicl [40], a
+curated dataset of 6.5K artist-created scenes with full PBR
+materials and explicit light emitters. We convert all scenes to
+Blender and simplify all materials to opaque surfaces with
+albedo, roughness, and metallicity. For each scene, we ren-
+der 200 training views and 20 held-out views, together with
+reference material maps and moving-bulb sequences. We
+fit planar Gaussians following [24], use MCMC densifica-
+tion [29] with a budget of 5 million primitives, and directly
+regularize the rendered normals with MoGe-2 estimates [58].
+For qualitative evaluation, we use ScanNet++ [67]
+scenes and existing Gaussian scenes from SpAItial’s Echo-
+5
+
+
+RGB
+FIPT [60]
+IRIS [38]
+IIF [31]
+Ours
+Figure 5. Material estimation on ScanNet++ [67] scenes e7af285f7d (top) and 4517d988d8 (bottom). Our method reliably identifies
+metallic items in both scenes, and produces clean and plausible roughness maps, where baselines predict overly diffuse materials and bake
+illumination into the albedo. Panels show roughness (left), albedo (upper right), and metallicity (lower right).
+RGB
+GS-IR [37]
+GI-GS [11]
+EAG-PT [65]
+Ours
+Figure 6. Material estimation on Echo-3 scenes [55]: Previous Gaussian-based inverse rendering methods struggle to recover PBR materials
+at scene scale, or only model diffuse materials, while our method recovers high-quality materials.
+3 gallery [55]. On ScanNet++, we fit Gaussians with the
+same optimization as on the synthetic scenes using the posed
+DSLR images. For the Echo-3 scenes, we sample and ren-
+der views from the supplied Gaussians and convert them
+to planar Gaussians as described in Sec. 3.2. In all experi-
+ments, we use 200 views for inferring and fusing materials
+and normals.
+Baselines. We run FIPT [60], IRIS [38], and IIF [31] on
+MonoSDF [69] meshes reconstructed with MoGe-2 depth
+and normal cues. FIPT uses standard-dynamic-range inputs
+and IRIS’s emitter estimates. IRIS uses our Marigold albedo,
+and IIF uses our material priors and per-view masks for
+prior fusion. IRIS and IIF use 3D-consistent GT instance
+labels where they need them. GS-IR [37] and GI-GS [11]
+fit normals and materials on fixed geometry, starting from
+a shared Gaussian reconstruction on synthetic scenes and
+the supplied Gaussians on Echo-3 scenes. EAG-PT [65] is
+initialized from the same Gaussian scenes as ours, and uses
+MoGe-2 normals and estimated emitter masks.
+4.2. Material estimation
+Tab. 1 compares material estimates on the held-out views
+of all nine synthetic scenes. We exclude emitter pixels, and
+align albedo per view and color channel with the GT be-
+fore scoring. Roughness and metallicity are scored directly
+without alignment. Metallic pixels are sparse, so predict-
+ing zero metallicity everywhere can still yield a low RMSE.
+We therefore also report pooled pixel IoU at a metallicity
+threshold of 0.5 and part-level F1 over all annotated parts in
+all views. A part is metallic if most of its reference pixels
+exceed 0.5 and predicted metallic if its mean prediction does.
+Each part therefore counts equally, regardless of its size. Our
+method leads across all reported metrics. IIF receives the
+same material priors as our method, yet its final estimates
+are less accurate than its own fused priors before inverse
+path tracing. On imperfect geometry, inverse rendering can
+therefore degrade good priors instead of refining them. In
+Fig. 4 we qualitatively compare our approach to baselines.
+Our method consistently obtains the most accurate rough-
+ness values even for tiny objects, and recovers the thin metal
+frames of the kitchen stools that all baselines largely miss.
+For readability, we show only the three mesh-based baselines.
+The supplementary compares all methods qualitatively.
+On ScanNet++ (Fig. 5), our method separates the bath-
+room mirror from the surrounding tiles as a smooth, metallic
+surface. The albedo maps also show less of the light spill
+around the vanity visible in the baselines. In the bedroom,
+our method limits metallicity to the metal bed frame and fur-
+niture legs, whereas FIPT and IRIS mark most of the room
+as metallic.
+In Fig. 6 we compare our method to Gaussian-based in-
+verse rendering methods on the Echo-3 scenes [55]. EAG-
+6
+
+
+Figure 7. Relightings: We show renderings from our method using different illumination settings. Scenes are taken from the synthetic Physicl
+dataset [40] (top), ScanNet++ [67] (middle), and Echo-3 [55] (bottom). For a comparison to baselines, please refer to the supplementary.
+Table 2. Relighting on synthetic scenes: Moving-bulb relighting
+on the synthetic scenes from [7] and [40] (182 frames per scene).
+We fit one brightness gain per scene and mask the bulb pixels.
+Method
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+FLIP [2] ↓
+FIPT [60]
+25.39
+0.868
+0.215
+0.146
+IRIS [38]
+23.69
+0.858
+0.235
+0.185
+IIF [31]
+23.07
+0.852
+0.264
+0.216
+EAG-PT [65]
+23.58
+0.828
+0.313
+0.153
+Ours
+26.26
+0.899
+0.149
+0.139
+Table 3. Ablation of the material-part segmentation on 4 syn-
+thetic scenes from [7]. Region precision, mixing, and missing are
+pixel fractions in % that sum to 100. Mask Exp. (mask expansion)
+marks stages that add masks for pixels without an initial mask.
+Method
+Region prec. ↑
+Mixing ↓
+Mask Exp.
+Missing ↓
+CropFormer [47] only
+75.00
+22.49
+-
+2.52
++ VLM
+80.81
+16.67
+×
+2.52
++ parent-crop grounding
+81.22
+16.26
+×
+2.52
++ RGB-X roughness hint
+81.59
+15.89
+×
+2.52
++ high-resolution grounding
+82.27
+15.21
+×
+2.52
++ unlabeled-region pass
+82.98
+15.37
+✓
+1.65
+PT [65] models only diffuse surfaces and does not recover
+roughness or metallicity. Our estimates show clean material
+decompositions even on large scenes, while GS-IR [37] and
+GI-GS [11] bake most scene illumination into the albedo and
+reconstruct implausible materials.
+4.3. Relighting
+Tab. 2 evaluates moving-bulb relighting on the nine synthetic
+scenes. We switch off the original lights and move an emis-
+sive sphere along a straight path, first with a fixed camera
+and then with a moving camera, for 182 frames per scene.
+We render the reference sequences in Blender Cycles. For
+FIPT, IRIS, and IIF, we bake the estimated materials onto
+their MonoSDF meshes and render in Cycles with the same
+camera poses, bulb trajectory, and BRDF as the reference.
+EAG-PT uses its native diffuse Gaussian path tracer, and
+we render our scenes as described in Sec. 3.6. We fit one
+brightness gain per method and scene over the full sequence
+in linear RGB and mask pixels at the reference bulb. Our
+method leads across all reported metrics.
+Fig. 7 shows qualitative relightings of our method. For the
+environment-map renders, we use window masks from mul-
+tiple views to remove or shrink Gaussians that occlude the
+panes, then restrict incoming environment light to the result-
+ing openings. Sunlight projects the window-frame pattern
+onto the Physicl [40] bathroom floor, local lights illuminate
+the ScanNet++ backsplash and bathtub surround, and the
+Echo-3 fireplace casts a warm reflection across the wood
+floor.
+4.4. Ablations
+Material-part segmentation. Fig. 8 illustrates two ways the
+initial masks can fail. The chair seat and frame share a mask
+and would receive the same material estimate. The VLM
+audit identifies parts to split, the roughness hint helps distin-
+guish surface finishes, and grounding on higher-resolution
+parent crops helps trace the thin frame. The books on the
+shelves are missed entirely and require a separate pass over
+unlabeled pixels. Tab. 3 measures both errors on the four syn-
+thetic scenes from [7]. For each covered pixel, we compute
+the fraction of its predicted mask that shares its reference
+material, defined by roughness and metallicity. This fraction
+contributes to region precision, and the remainder counts as
+mixing. An uncovered pixel counts entirely as missing. We
+average over pixels within each reference region and give all
+regions equal weight. Splitting a region into several masks
+of the same material therefore receives full credit. The VLM
+7
+
+
+RGB
+CropFormer [47]
++ VLM audit
++ Parent crop
++ RGB-X hint
++ High-res
++ Unlabeled pass
+GT
+Figure 8. Ablation of the material-part segmentation: With only an off-the-shelf segmentation model, we get masks that mix different
+materials together. With our VLM audit and grounding refinement we obtain better masks for individual materials in the image, and fill in
+masks the initial pass missed.
+audit gives the largest gain in region precision, and only the
+unlabeled-region pass reduces missing pixels.
+Material inference. In Fig. 9, the diffusion prior assigns
+metallicity to parts of the wood floor and picture frames.
+The whole-view query gives the VLM scene context, paired
+crops connect local appearance to the target region, and
+the prompt anchors the roughness scale and specifies how
+to represent mirrors. The resulting estimates recover the
+roughness contrast between the bedroom rug and floor and
+concentrate high metallicity on the fireplace insert. Tab. 4
+isolates material inference by using reference masks and
+scoring predictions before fusion. The whole-view VLM
+query gives the largest drop in roughness and metallicity
+error, and crop pairs and the material convention reduce it
+further.
+VLM choice. We select the VLM for each task empirically
+by comparing candidate models on held-out views of the
+synthetic scenes from [7]. To test an open-weights variant,
+we replace the material VLM with Qwen3.6-27B [48] and
+keep its inputs and prompt. It falls behind the closed model,
+mainly in metallic-region detection, but still improves on
+the diffusion prior in roughness error, metallicity error, and
+metal IoU (Tab. 4).
+4.5. Limitations
+Material fusion tolerates imperfect geometry, but the quality
+of the input Gaussian scene still limits relighting. In par-
+ticular, incorrect surface normals cause shading artifacts in
+the relit images. Material-part segmentation and material
+inference also require sufficient detail in the rendered views
+to reason reliably about parts and their materials. Assigning
+one roughness and metallicity pair to each region limits our
+ability to represent gradual changes in finish or localized
+wear within a surface. Finally, view selection, material-part
+segmentation, material inference, and fusion run as four sep-
+arate stages. Integrating them into a joint agentic loop is an
+interesting direction for future work.
+Roughness
+Metallicity
+RGB
+Diffusion
+prior
++ Whole-
+view VLM
++ Crop
+pairs
++ Material
+convention
+GT
+Squared error 0
+≥0.25
+Figure 9. Ablation of the VLM material inference. While the
+diffusion prior [57] overestimates the glossiness and metallicity of
+the scene, our VLM-based prior gives estimates with far smaller
+errors. Providing complementary conditioning further improves
+estimates. Insets depict per-pixel error.
+Table 4. Ablation of material inference. We evaluate on four
+synthetic scenes from [7] using ground-truth instance masks. The
+open-weights variant uses Qwen3.6-27B [48] with the same inputs
+and prompt as the + material convention configuration.
+Method
+Rough. RMSE ↓
+Metal. RMSE ↓
+Metal IoU ↑
+Metal F1 ↑
+Diffusion prior [57]
+0.356
+0.124
+0.378
+0.635
++ VLM (whole-view)
+0.158
+0.028
+0.944
+0.781
++ segment crop pairs
+0.156
+0.021
+0.962
+0.796
++ material convention
+0.141
+0.017
+0.981
+0.796
+w/ open-weights VLM
+0.172
+0.058
+0.506
+0.581
+5. Conclusion
+We presented Reason2Relight, which adds physically based
+materials to existing Gaussian scenes. Our experiments show
+that roughness and metallicity, which both diffusion pri-
+ors and inverse rendering struggle to recover, can be read
+from appearance by a pretrained VLM once each view is
+split into parts of a single material. Because the fusion only
+needs these per-view estimates, the materials stay accurate
+on imperfect geometry and carry over to captured scenes
+without any training. Even an open-weights VLM improves
+on the diffusion prior in most metrics, which shows that the
+approach does not depend on a single closed model. We be-
+lieve that frontier VLMs, which improve with every model
+generation, can turn the growing number of Gaussian scenes
+into relightable assets.
+8
+
+
+Acknowledgments
+This project was funded by the Institute of Media Technology
+and Experience Design, Huawei. Matthias Nießner was sup-
+ported by the ERC Consolidator Grant Gen3D (101171131).
+Additionally, we would like to thank Angela Dai for the
+video voice-over.
+LLM Usage Statement
+We used Claude Code (Opus 5.5) and OpenAI Codex (GPT-
+6.1 Sol) as coding and writing assistants. Under our close
+supervision, these tools helped implement the method from
+specifications we wrote and assisted with other coding tasks,
+including writing and revising the scripts that produce the
+figures and tables. They also helped draft the relighting sce-
+narios presented in the paper and supplementary material.
+We used these tools to search the literature and to draft and
+edit portions of the manuscript from detailed outlines we pre-
+pared. We revised the resulting prose ourselves over several
+rounds. We did not use these tools to generate images for the
+paper, create or edit datasets, translate text, develop theoreti-
+cal models or conceptual frameworks, or formulate or prove
+mathematical claims. We reviewed all work produced with
+LLM assistance and tested the generated code. We verified
+every number reported in the paper, all of which came from
+our evaluation pipeline. We take full responsibility for the
+final text, claims, and accompanying artifacts.
+References
+[1] Attila T. ´Afra. Intel Open Image Denoise, 2026. https:
+//www.openimagedenoise.org. 5, 12
+[2] Pontus Andersson, Jim Nilsson, Tomas Akenine-M¨oller, Mag-
+nus Oskarsson, Kalle ˚Astr¨om, and Mark D. Fairchild. FLIP:
+A difference evaluator for alternating images. Proceedings of
+the ACM on Computer Graphics and Interactive Techniques,
+3(2):15:1–15:23, 2020. 7
+[3] Anthropic.
+Claude Code overview.
+https://code.
+claude.com/docs/en/overview, 2026. 5
+[4] Anthropic.
+Claude Opus 5.5.
+https : / / www .
+anthropic.com/claude-opus-5-5, 2026. 5, 13
+[5] Dejan Azinovi´c, Tzu-Mao Li, Anton Kaplanyan, and Matthias
+Nießner. Inverse path tracing for joint material and lighting
+estimation. In CVPR, 2019. 2
+[6] Sean Bell, Kavita Bala, and Noah Snavely. Intrinsic images
+in the wild. ACM TOG, 33(4):159:1–159:12, 2014. 2
+[7] Benedikt Bitterli. Rendering resources, 2016. https://benedikt-
+bitterli.me/resources/. 5, 7, 8, 12, 13, 14
+[8] Brent Burley. Physically-based shading at Disney. ACM
+SIGGRAPH Course Notes, 2012. 5
+[9] David Charatan, Sizhe Lester Li, Andrea Tagliasacchi, and
+Vincent Sitzmann. pixelSplat: 3D Gaussian splats from image
+pairs for scalable generalizable 3D reconstruction. In CVPR,
+pages 19457–19467, 2024. 1
+[10] Dongping Chen, Ruoxi Chen, Shilin Zhang, Yinuo Liu,
+Yaochen Wang, Huichi Zhou, Qihui Zhang, Yao Wan, Pan
+Zhou, and Lichao Sun. MLLM-as-a-Judge: Assessing multi-
+modal LLM-as-a-Judge with vision-language benchmark. In
+ICML, 2024. 13
+[11] Hongze Chen, Zehong Lin, and Jun Zhang. GI-GS: Global
+illumination decomposition on Gaussian splatting for inverse
+rendering. In ICLR, 2025. 1, 2, 3, 5, 6, 7, 14, 15, 16, 17, 18,
+19
+[12] Yuedong Chen, Haofei Xu, Chuanxia Zheng, Bohan Zhuang,
+Marc Pollefeys, Andreas Geiger, Tat-Jen Cham, and Jianfei
+Cai. MVSplat: Efficient 3D Gaussian splatting from sparse
+multi-view images. In ECCV, 2024. 1
+[13] Alara Dirik and Stefanos Zafeiriou. Geo-ID: Test-time ge-
+ometric consensus for cross-view consistent intrinsics. In
+ECCV, 2026. 2
+[14] Alara Dirik, Tuanfeng Yang Wang, Duygu Ceylan, Stefanos
+Zafeiriou, and Anna Fr¨uhst¨uck. ReasonX: MLLM-guided
+intrinsic image decomposition. In CVPR, pages 30802–30812,
+2026. 2
+[15] Kang Du, Zhihao Liang, Yulin Shen, and Zeyu Wang. GS-ID:
+Illumination decomposition on Gaussian splatting via adap-
+tive light aggregation and diffusion-guided material priors. In
+ICCV, pages 26220–26229, 2025. 2, 3
+[16] Ye Fang, Zeyi Sun, Tong Wu, Jiaqi Wang, Ziwei Liu, Gor-
+don Wetzstein, and Dahua Lin. Make-it-Real: Unleashing
+large multimodal model for painting 3D objects with realistic
+materials. In NeurIPS, 2024. 2
+[17] Shachar Fleishman, Daniel Cohen-Or, and Dani Lischinski.
+Automatic camera placement for image-based modeling. In
+Pacific Conference on Computer Graphics and Applications,
+pages 12–20, 1999. 3
+[18] Jian Gao, Chun Gu, Youtian Lin, Zhihao Li, Hao Zhu, Xun
+Cao, Li Zhang, and Yao Yao. Relightable 3D Gaussians:
+Realistic point cloud relighting with BRDF decomposition
+and ray tracing. In ECCV, 2024. 3
+[19] Chun Gu, Xiaofei Wei, Zixuan Zeng, Yuxuan Yao, and Li
+Zhang. IRGS: Inter-reflective Gaussian splatting with 2D
+Gaussian ray tracing. In CVPR, pages 10943–10952, 2025. 3
+[20] Saeed Hadadan, Geng Lin, Jan Nov´ak, Fabrice Rousselle, and
+Matthias Zwicker. Inverse global illumination using a neural
+radiometric prior. In ACM SIGGRAPH, 2023. 2
+[21] Kyu Beom Han, Jaeyoon Kim, Woo Jae Kim, Jinhwan Seo,
+and Sung-Eui Yoon. Radiometrically consistent Gaussian
+surfels for inverse rendering. In ICLR, 2026. 3
+[22] Kai He, Ruofan Liang, Jacob Munkberg, Jon Hasselgren,
+Nandita Vijaykumar, Alexander Keller, Sanja Fidler, Igor
+Gilitschenski, Zan Gojcic, and Zian Wang. UniRelight: Learn-
+ing joint decomposition and synthesis for video relighting. In
+NeurIPS, 2025. 2
+[23] Lukas H¨ollein and Matthias Nießner. World reconstruction
+from inconsistent views. In ECCV, 2026. 1
+[24] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2D Gaussian splatting for geometrically ac-
+curate radiance fields. In ACM SIGGRAPH, 2024. 1, 3, 5
+[25] Jinseo Jeong, Junseo Koo, Qimeng Zhang, and Gunhee Kim.
+ESR-NeRF: Emissive source reconstruction using LDR multi-
+view images. In CVPR, pages 4598–4609, 2024. 2
+9
+
+
+[26] Yingwenqi Jiang, Jiadong Tu, Yuan Liu, Xifeng Gao, Xiaox-
+iao Long, Wenping Wang, and Yuexin Ma. GaussianShader:
+3D Gaussian splatting with shading functions for reflective
+surfaces. In CVPR, 2024. 3
+[27] Bingxin Ke, Kevin Qu, Tianfu Wang, Nando Metzger,
+Shengyu Huang, Bo Li, Anton Obukhov, and Konrad
+Schindler. Marigold: Affordable adaptation of diffusion-based
+image generators for image analysis. IEEE TPAMI, pages
+1–18, 2025. Early access. 2
+[28] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler, and
+George Drettakis. 3D Gaussian splatting for real-time radi-
+ance field rendering. ACM TOG, 42(4), 2023. 1, 3, 4
+[29] Shakiba Kheradmand, Daniel Rebain, Gopal Sharma, Weiwei
+Sun, Yang-Che Tseng, Hossam Isack, Abhishek Kar, Andrea
+Tagliasacchi, and Kwang Moo Yi. 3d gaussian splatting as
+markov chain monte carlo. Advances in Neural Information
+Processing Systems, 37:80965–80986, 2024. 5
+[30] Peter Kocsis, Vincent Sitzmann, and Matthias Nießner. Intrin-
+sic image diffusion for indoor single-view material estimation.
+In CVPR, pages 5198–5208, 2024. 2
+[31] Peter Kocsis, Lukas H¨ollein, and Matthias Nießner. Intrinsic
+image fusion for multi-view 3D material reconstruction. In
+CVPR, 2026. 1, 2, 4, 5, 6, 7, 14, 16, 17, 18
+[32] Philipp Langsteiner, Jan-Niklas Dihlmann, and Hendrik P. A.
+Lensch. MatSpray: Fusing 2D material world knowledge on
+3D geometry. In CVPR, 2026. 2, 3
+[33] Zhengqin Li, Mohammad Shafiei, Ravi Ramamoorthi, Kalyan
+Sunkavalli, and Manmohan Chandraker. Inverse rendering for
+complex indoor scenes: Shape, spatially-varying lighting and
+SVBRDF from a single image. In CVPR, pages 2475–2484,
+2020. 2
+[34] Zhibing Li, Tong Wu, Jing Tan, Mengchen Zhang, Jiaqi Wang,
+and Dahua Lin. IDArb: Intrinsic decomposition for arbitrary
+number of input views and illuminations. In ICLR, 2025. 2
+[35] Ruofan Liang, Zan Gojcic, Huan Ling, Jacob Munkberg, Jon
+Hasselgren, Zhi-Hao Lin, Jun Gao, Alexander Keller, Nandita
+Vijaykumar, Sanja Fidler, and Zian Wang. DiffusionRenderer:
+Neural inverse and forward rendering with video diffusion
+models. In CVPR, 2025. 2, 13
+[36] Tianming Liang, Junyi Pan, Yuxi Li, Canmiao Fu, Zhipeng
+Huang, Chong Sun, Chen Li, and Jing Lyu.
+WeVisOne-
+VL: Unified visual perception from objects to pixels. arXiv
+preprint arXiv:2610.31329, 2026. 4, 5
+[37] Zhihao Liang, Qi Zhang, Ying Feng, Ying Shan, and Kui Jia.
+GS-IR: 3D Gaussian splatting for inverse rendering. In CVPR,
+2024. 1, 2, 3, 5, 6, 7, 14, 15, 16, 17, 18, 19
+[38] Chih-Hao Lin, Jia-Bin Huang, Zhengqin Li, Zhao Dong,
+Christian Richardt, Tuotuo Li, Michael Zollh¨ofer, Johannes
+Kopf, Shenlong Wang, and Changil Kim. IRIS: Inverse ren-
+dering of indoor scenes from low dynamic range images. In
+CVPR, 2025. 1, 2, 5, 6, 7, 14, 16, 17, 18
+[39] Yueh-Cheng Liu, Jozef Hladk´y, Matthias Nießner, and An-
+gela Dai. Diff3R: Feed-forward 3D Gaussian splatting with
+uncertainty-aware differentiable optimization. In NeurIPS,
+2026. 1
+[40] Yueh-Cheng Liu, Snehal Jauhri, Matthias Nießner, and An-
+gela Dai.
+Physicl Scenes: An artist-created 3D dataset
+for learning perception and action.
+arXiv preprint
+arXiv:2611.33137, 2026. 5, 7, 12, 15, 17
+[41] Jundan Luo, Duygu Ceylan, Jae Shin Yoon, Nanxuan Zhao,
+Julien Philip, Anna Fr¨uhst¨uck, Wenbin Li, Christian Richardt,
+and Tuanfeng Y. Wang. IntrinsicDiffusion: Joint intrinsic
+layers from latent diffusion models. In ACM SIGGRAPH,
+2024. 2
+[42] OpenAI. Codex CLI. https://learn.chatgpt.com/
+docs/codex/cli, 2026. 5
+[43] OpenAI. Introducing GPT-6.1 Sol. https://openai.
+com/index/introducing-gpt-6-1-sol/, 2026.
+13
+[44] OpenAI.
+GPT-6.1 Terra.
+https://developers.
+openai . com / api / docs / models / gpt - 6 . 1 -
+terra, 2026. 5, 13
+[45] Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer,
+James Bradbury, Gregory Chanan, Trevor Killeen, Zeming
+Lin, Natalia Gimelshein, Luca Antiga, Alban Desmaison, An-
+dreas K¨opf, Edward Yang, Zachary DeVito, Martin Raison,
+Alykhan Tejani, Sasank Chilamkurthy, Benoit Steiner, Lu
+Fang, Junjie Bai, and Soumith Chintala. PyTorch: An im-
+perative style, high-performance deep learning library. In
+Advances in Neural Information Processing Systems, 2019. 5
+[46] Igor Pavlovic, Thiemo Wandel, Anton Obukhov, Luca Bar-
+tolomei, Andrey Davydov, Fabio Tosi, Matteo Poggi, Sabine
+S¨usstrunk, and Dengxin Dai. Marigold V2: Revisiting dif-
+fusion transformers for monocular depth estimation. arXiv
+preprint arXiv:2609.08084, 2026. 4
+[47] Lu Qi, Jason Kuen, Tiancheng Shen, Jiuxiang Gu, Wenbo
+Li, Weidong Guo, Jiaya Jia, Zhe Lin, and Ming-Hsuan Yang.
+High quality entity segmentation. In ICCV, 2023. 4, 7, 8
+[48] Qwen Team. Qwen3.6-27B: Flagship-level coding in a 27B
+dense model. https://qwen.ai/blog?id=qwen3.
+6-27b, 2026. 8, 13
+[49] Ravi Ramamoorthi and Pat Hanrahan. A signal-processing
+framework for inverse rendering. In ACM SIGGRAPH, 2001.
+2
+[50] Mike Roberts, Jason Ramapuram, Anurag Ranjan, Atulit Ku-
+mar, Miguel Angel Bautista, Nathan Paczan, Russ Webb, and
+Joshua M. Susskind. Hypersim: A photorealistic synthetic
+dataset for holistic indoor scene understanding. In ICCV,
+pages 10912–10922, 2021. 2
+[51] Mohamed Shawky Sabae, Philipp Langsteiner, Jan-Niklas
+Dihlmann, and Hendrik Lensch. AEGIR: Modeling area
+emitters for indoor inverse rendering using Gaussian splatting.
+arXiv preprint arXiv:2606.28635, 2026. 3
+[52] Manuel-Andreas Schneider, Lukas H¨ollein, and Matthias
+Nießner. WorldExplorer: Towards generating fully navigable
+3D scenes. In ACM SIGGRAPH Asia, pages 1–11, 2025. 1
+[53] Tianchang
+Shen,
+Sherwin
+Bahmani,
+Kai
+He,
+Sangeetha Grama Srinivasan, Tianshi Cao, Jiawei Ren,
+Ruilong Li, Zian Wang, Nicholas Sharp, Zan Gojcic, et al.
+Lyra 2.0: Explorable generative 3d worlds. arXiv preprint
+arXiv:2604.13036, 2026. 1
+[54] Shuran Song, Linguang Zhang, and Jianxiong Xiao. Robot in
+a room: Toward perfect object recognition in closed environ-
+ments. arXiv preprint arXiv:1507.02703, 2015. 3
+10
+
+
+[55] SpAItial. Echo Gallery: 3D worlds made with Echo. https:
+//spaitial.ai/gallery. Echo-3 worlds. Accessed
+November 14, 2026. 6, 7, 19
+[56] Hanxiao Sun, Yupeng Gao, Jin Xie, Jian Yang, and Beibei
+Wang.
+SVG-IR: Spatially-varying Gaussian splatting for
+inverse rendering. In CVPR, pages 16143–16152, 2025. 3
+[57] Shanlin Sun, Yifan Wang, Hanwen Zhang, Yifeng Xiong, Qin
+Ren, Ruogu Fang, Xiaohui Xie, and Chenyu You. Ouroboros:
+Single-step diffusion models for cycle-consistent forward and
+inverse rendering. In ICCV, 2025. 2, 8
+[58] Ruicheng Wang, Sicheng Xu, Yue Dong, Yu Deng, Jianfeng
+Xiang, Zelong Lv, Guangzhong Sun, Xin Tong, and Jiaolong
+Yang. MoGe-2: Accurate monocular geometry with metric
+scale and sharp details. In Advances in Neural Information
+Processing Systems, 2025. 3, 5
+[59] Yitong Wang, Xudong Xu, Li Ma, Haoran Wang, and Bo Dai.
+Boosting 3D object generation through PBR materials. In
+ACM SIGGRAPH Asia, 2024. 2
+[60] Liwen Wu, Rui Zhu, Mustafa B. Yaldiz, Yinhao Zhu, Hong
+Cai, Janarbek Matai, Fatih Porikli, Tzu-Mao Li, Manmohan
+Chandraker, and Ravi Ramamoorthi. Factorized inverse path
+tracing for efficient and accurate material-lighting estimation.
+In ICCV, 2023. 1, 2, 5, 6, 7, 14, 16, 17, 18
+[61] Tong Wu, Guandao Yang, Zhibing Li, Kai Zhang, Ziwei Liu,
+Leonidas Guibas, Dahua Lin, and Gordon Wetzstein. GPT-
+4V(ision) is a human-aligned evaluator for text-to-3D genera-
+tion. In CVPR, 2024. 13
+[62] Xiangzuo Wu, Chengwei Ren, Jun Zhou, Xiu Li, and Yuan
+Liu. MVInverse: Feed-forward multi-view inverse rendering
+in seconds. In CVPR, 2026. 2
+[63] Xinli Xu, Wenhang Ge, Dicong Qiu, ZhiFei Chen, Dongyu
+Yan, Zhuoyun Liu, Haoyu Zhao, Hanfeng Zhao, Shunsi
+Zhang, Junwei Liang, and Ying-Cong Chen. GaussianProp-
+erty: Integrating physical properties to 3D Gaussians with
+LMMs. In ICCV, pages 7231–7240, 2025. 2
+[64] Jianwei Yang, Hao Zhang, Feng Li, Xueyan Zou, Chunyuan
+Li, and Jianfeng Gao.
+Set-of-mark prompting unleashes
+extraordinary visual grounding in GPT-4V. arXiv preprint
+arXiv:2310.11441, 2023. 4
+[65] Xijie Yang, Mulin Yu, Changjian Jiang, Kerui Ren, Tao Lu,
+Jiangmiao Pang, Dahua Lin, Bo Dai, and Linning Xu. EAG-
+PT: Emission-aware Gaussians and path tracing for diffuse
+indoor scene reconstruction and editing. In ACM SIGGRAPH,
+2026. 1, 2, 3, 5, 6, 7, 14, 15, 16, 17, 18, 19
+[66] Yao Yao, Jingyang Zhang, Jingbo Liu, Yihang Qu, Tian Fang,
+David McKinnon, Yanghai Tsin, and Long Quan. NeILF:
+Neural incident light field for physically-based material esti-
+mation. In ECCV, pages 700–716, 2022. 2
+[67] Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner, and
+Angela Dai. Scannet++: A high-fidelity dataset of 3d indoor
+scenes. In Proceedings of the International Conference on
+Computer Vision (ICCV), 2023. 2, 5, 6, 7, 16, 18
+[68] Hong-Xing Yu, Haoyi Duan, Charles Herrmann, William T.
+Freeman, and Jiajun Wu. WonderWorld: Interactive 3D scene
+generation from a single image. In CVPR, 2025. 1
+[69] Zehao Yu, Songyou Peng, Michael Niemeyer, Torsten Sat-
+tler, and Andreas Geiger. MonoSDF: Exploring monocular
+geometric cues for neural implicit surface reconstruction. In
+NeurIPS, 2022. 6
+[70] Zehao Yu, Anpei Chen, Binbin Huang, Torsten Sattler, and
+Andreas Geiger. Mip-Splatting: Alias-free 3D Gaussian splat-
+ting. In CVPR, pages 19447–19456, 2024. 1
+[71] Zheng Zeng, Valentin Deschaintre, Iliyan Georgiev, Yannick
+Hold-Geoffroy, Yiwei Hu, Fujun Luan, Ling-Qi Yan, and
+Miloˇs Haˇsan. RGB↔X: Image decomposition and synthesis
+using material- and lighting-aware diffusion models. In ACM
+SIGGRAPH, 2024. 2, 4, 12
+[72] Jingyang Zhang, Yao Yao, Shiwei Li, Jingbo Liu, Tian Fang,
+David McKinnon, Yanghai Tsin, and Long Quan. NeILF++:
+Inter-reflectable light fields for geometry and material estima-
+tion. In ICCV, pages 3601–3610, 2023. 2
+[73] Jingsen Zhu, Fujun Luan, Yuchi Huo, Zihao Lin, Zhihua
+Zhong, Dianbing Xi, Rui Wang, Hujun Bao, Jiaxiang Zheng,
+and Rui Tang. Learning-based inverse rendering of complex
+indoor scenes with differentiable monte carlo raytracing. In
+ACM SIGGRAPH Asia, 2022. 2
+[74] Junke Zhu, Hao Zhang, Yutian Zhu, Ang Li, Chenxiao Hu,
+Meng Gai, Fei Zhu, Zhangjin Huang, and Sheng Li. PTIR-
+GS: Path-traced inverse rendering with global illumination in
+3D Gaussian fields. ACM TOG, 45(6), 2026. 1, 2, 3, 5, 12
+11
+
+
+A. Additional Implementation Details
+A.1. View sampling and surfel fitting
+View sampling. Fusion can only reconcile inconsistent per-
+view estimates of a surface if several views observe it. We
+greedily select views by the number of new pairs of occu-
+pied voxels and viewing azimuths they cover. This criterion
+promotes coverage of surfaces from multiple directions. Can-
+didate cameras stand in free space at typical eye heights and
+keep a clearance from the geometry. We reject candidates
+that are dominated by nearby surfaces or by empty space,
+because such views give the VLMs too little context to rec-
+ognize objects. Because cameras at eye height rarely capture
+the ceiling, we add an upward-looking pass to cover surfaces
+near the top of the room.
+Conversion and normal fitting. The conversion keeps one
+surfel per input Gaussian and never densifies, such that the
+converted scene stays aligned with the input. Relighting
+depends more on normals than on color, which is why the
+MoGe-2 normal term has the largest weight. The smoothness
+term compares only nearby surfels with similar orientations,
+which removes noise on planar surfaces without rounding
+off edges, and it ignores the sign of the normal, which is
+ambiguous for a surfel.
+A.2. VLM queries
+Figs. 19 and 20 show the prompts of Vseg and Vmat. Each
+query runs in a fresh session with access limited to its prompt
+and input images. This prevents information transfer between
+queries and excludes access to reference data.
+Segmentation. Vseg audits all masks of a view in a single
+query. The full view shows which parts belong to the same
+object, and a single query keeps the API cost equivalent at
+about $0.03 per view. The roughness hint is the median of 16
+RGB-X [71] samples, which suppresses the variance of indi-
+vidual samples. The prompt tells the VLM that its absolute
+values are not calibrated and that only spatial changes that
+agree with the image indicate a material boundary. Because
+the promptable segmenter sees only the plain RGB crop,
+the prompt asks for queries that describe visible appearance,
+the owning object, and the location of a part, and forbids
+negations such as “without”.
+Material inference. To ground roughness estimates in the
+observed surface finish, the prompt defines the endpoints of
+the roughness scale and gives visual cues such as reflection
+sharpness and highlight tint.
+A.3. Material fusion and rendering
+Fusion. We store albedo, roughness, and metallicity directly
+as Gaussian attributes and project them back to [0, 1] after
+every update. A sigmoid would have vanishing gradients
+at 0 and 1, which are common values for metallicity and
+for mirrors. For the first 500 of 3,000 updates, we hold the
+leveling maps at the identity and fit the attributes to the
+raw targets. Subsequent updates allow the leveling maps to
+absorb differences between views. Geometry and normals
+stay fixed throughout.
+Path tracing. For each pixel, we rasterize the fused scene
+to obtain the first surface point, its normal, and the mate-
+rial values optimized during fusion. PTIR-GS [74] traces
+all shadow and bounce rays from there. The moving-bulb
+benchmark uses 64 samples per pixel and six bounces, and
+the figures use 1024 samples per pixel and eight bounces, all
+denoised with OIDN [1].
+Environment maps. Environment light enters only through
+windows: a path receives environment radiance only if it
+leaves the room through a window pane. In the Echo-3
+scenes, Gaussians block the windows. We let Vmat label
+windows in each view, vote the labels onto the Gaussians, fit
+one plane per window, and remove the Gaussians in front
+of the pane that most observing views see as open, while
+keeping frames and mullions.
+B. Experimental setup
+Synthetic scenes. We use the bathroom, bedroom, kitchen,
+and living room from [7]. We use five Physicl [40] scenes,
+one per room type.
+• BATHROOM-LS-MEA 495-UN
+• BEDROOM-LS-MEA 636-UN
+• KITCHEN-LS-MEA 1869-UN
+• LIVINGROOM-LS-MEA 308-UN
+• OFFICE-LS-MEA 9204-UN
+To define the reference material maps exactly, we reduce
+every material to a principled BSDF with base color, rough-
+ness, and metallicity. In the Physicl scenes, emissive window
+panes replace the sky and sun. We render 200 training and
+20 held-out views per scene with Cycles at 1024 × 1024
+pixels, with cameras chosen by greedy coverage. For the
+moving-bulb sequences, we switch off all original emitters
+and add a spherical light whose radius scales with the room.
+It travels along the longest straight segment that keeps it
+clear of the geometry and visible, for 91 frames with a fixed
+camera and 91 frames with an orbiting camera.
+Baselines.
+To isolate differences in inverse rendering,
+we provide each baseline with the same inputs as our
+method wherever the baseline supports them. FIPT, IRIS,
+and IIF share one MonoSDF mesh per scene, reconstructed
+with MoGe-2 depth and normal cues. IRIS receives our
+Marigold V2 albedo, and IIF receives our albedo, VLM
+roughness and metallicity, and per-view masks; we report
+IIF after inverse path tracing. FIPT receives 8-bit images,
+linearized with the inverse sRGB curve, and the emitters
+estimated by IRIS. GS-IR and GI-GS optimize materials
+and their own normals on frozen geometry from one shared
+Gaussian reconstruction with the same MoGe-2 cues, and
+both model lighting as one distant environment map. EAG-
+PT uses MoGe-2 normals and emitter masks from regions
+12
+
+
+Table 5. Choice of VLM for segmentation and material inference. Scores were computed on the held-out views of the synthetic scenes
+from [7] and Tab. 4. Cost is the API-equivalent per view at list prices at time of submission.
+Material-Part Segmentation
+Material Inference
+VLM
+Region prec. ↑
+Mixing ↓
+Missing ↓
+$/view ↓
+Rough. RMSE ↓
+Metal IoU ↑
+Metal F1 ↑
+$/view ↓
+GPT-6.1 Terra [44]
+82.27
+15.21
+2.52
+0.027
+0.150
+0.831
+0.769
+0.051
+GPT-6.1 Sol [43]
+83.57
+13.91
+2.52
+0.078
+0.142
+0.901
+0.780
+0.134
+Claude Opus 5.5 [4]
+82.20
+15.28
+2.52
+0.298
+0.141
+0.981
+0.796
+0.535
+Qwen3.6-27B [48]
+78.76
+18.73
+2.52
+local
+0.172
+0.506
+0.581
+local
+that Vmat describes as light sources. For the moving-bulb
+benchmark, we bake the materials of the mesh-based base-
+lines onto their meshes and use the reference BSDF, cameras,
+bulb, and Cycles settings. This limits differences from the
+reference to materials and geometry. EAG-PT uses its own
+diffuse path tracer.
+Metrics. We align albedo per view and color channel by the
+ratio of the mean reference to the mean prediction and score
+it in linear space. Mirror pixels are excluded from the albedo
+scores, since a mirror’s appearance comes from its reflections
+rather than its albedo. For relighting, the brightness gain is
+the median of the per-pixel log ratio between reference and
+prediction in linear HDR, which is robust to highlights and
+outliers. To prevent the bright bulb and its highlights from
+dominating the image metrics, we tone-map both sequences
+with Reinhard’s operator and the sRGB curve before scoring.
+The material-inference ablation (Tab. 4) scores the per-view
+VLM estimates on reference instance masks at full resolution
+before fusion, pooled over all views.
+C. Choice of VLM
+Tab. 5 compares candidate VLMs for both tasks on the
+scenes from [7]. For segmentation, the three closed mod-
+els are within 1.4 points of one another in region precision.
+We use GPT-6.1 Terra because its per-view cost is approxi-
+mately one-third of GPT-6.1 Sol’s and one-tenth of Claude
+Opus 5.5’s. For material inference, Opus 5.5 gives the lowest
+roughness error and by far the best metal detection, with a
+metal IoU of 0.981 against 0.901 for Sol. Because missed or
+spurious metal detections have the largest effect on relit ap-
+pearance, we use Claude Opus 5.5 despite its approximately
+fourfold cost relative to GPT-6.1 Sol. The open-weights
+Qwen3.6-27B runs locally at no API cost and reaches a
+roughness error of 0.172 against 0.141–0.150, but it detects
+metal far less reliably.
+D. Additional results
+D.1. Qualitative material comparisons
+Fig. 10 adds GS-IR, GI-GS, and EAG-PT to the comparison
+of Fig. 4, with one view each of the four Physicl scenes;
+EAG-PT estimates albedo only. Figs. 11 and 12 extend Fig. 5
+to one view each of a kitchen, a bathroom, and a bedroom.
+D.2. Relighting comparison
+Figs. 13 and 15 compare the Physicl and ScanNet++ re-
+lightings of Fig. 7 with FIPT, IRIS, and IIF under identical
+lights. Figs. 14 and 16 show the same views and lights with
+EAG-PT, GS-IR, and GI-GS. Figs. 17 and 18 compare our
+Echo-3 relightings with the same Gaussian baselines. All
+Gaussian baselines are rendered with our renderer through
+their own reconstructions. Each relighting figure shows four
+view–light combinations.
+In addition, we highly encourage the reader to watch the
+supplementary video, where we show dynamic relighting
+results.
+D.3. Perceptual evaluation with a VLM judge
+In the absence of reference relightings for real scenes, we
+ask a VLM to select the most realistic relit image [35, 61].
+Setup. We relight 21 views of seven scenes from Physicl,
+ScanNet++, and Echo-3 with 37 setups of bulbs or environ-
+ment maps. We render the mesh-based baselines in Cycles
+using their baked materials and render the Gaussian-based
+baselines with our renderer using their own reconstructions.
+The comparisons isolate differences in materials and geome-
+try. To prevent brightness from determining the comparison,
+we match each baseline’s median luminance to our result.
+We also show a reference image of the same view under
+its original lighting. Each screen shows our method and the
+three baselines of one family, labeled only A–D. The judge
+is Claude Opus 5.5 with the prompt in Fig. 21, in a fresh
+session per query.
+Bias controls. To mitigate positional bias in VLM judg-
+ments [10], we present each screen in all four cyclic orders.
+We also compare each pair of methods in both orders and
+allow a tie. The judge picks the same method in all four
+orders on 91% of the screens and the same winner in both
+orders on 93% of the pairs, and it answers “tie” whenever it
+sees the same image twice.
+Results. The VLM judge selects our relighting most often
+on Physicl, ScanNet++, and Echo-3 (Tab. 6).
+13
+
+
+Table 6. VLM-judged relighting realism. Best-of-four reports
+selection rates within each method family. Pairwise reports our win
+rate against each baseline. Brackets show 95% confidence intervals.
+Best-of-four (%)
+Ours wins
+Method
+Physicl
+ScanNet++
+Echo-3
+All
+pairwise (%)
+FIPT [60]
+0.0
+2.8
+–
+1.1 [0.0, 3.3]
+93.3 [80.0, 100]
+IRIS [38]
+0.0
+5.6
+–
+2.2 [0.0, 6.7]
+94.4 [83.3, 100]
+IIF [31]
+0.0
+0.0
+–
+0.0
+100
+Ours
+100
+91.7
+–
+96.7 [90.0, 100]
+–
+EAG-PT [65]
+0.0
+0.0
+32.1
+9.2 [4.8, 12.9]
+90.4 [87.1, 94.4]
+GS-IR [37]
+0.0
+0.0
+0.0
+0.0
+100
+GI-GS [11]
+0.0
+0.0
+0.0
+0.0
+100
+Ours
+100
+100
+67.9
+90.8 [87.1, 95.2]
+–
+D.4. User study
+Setup. Participants see a set of 30 relighting examples from
+the screens of Sec. D.3, which cover all baselines as well
+as synthetic and real-world scenes. Each screen shows the
+reference image, the four relightings with the same exposure
+matching, labeled A–D, and one line that names the new
+light; participants pick the most realistic relighting. Screens
+appear in random order, and the positions of the methods
+are balanced across participants. Before the first screen, four
+examples from setups that are not scored explain what to
+look for: highlights and reflections, sunlight and shadows,
+artifacts, and details compared with the reference.
+Results. Tab. 7 reports the share of choices per method,
+averaged over the screens of each scene and then over scenes,
+with 95% confidence intervals from resampling participants.
+Participants choose our relighting in 84% of the choices
+among the mesh-based and in 85% among the Gaussian-
+based methods. As for the VLM judge, the closest scenes
+are on Echo-3, where EAG-PT receives 37% of the choices,
+and on ScanNet++ among the mesh-based methods, where
+FIPT, IRIS, and IIF together receive 28%.
+Table 7. User study on relighting realism. Values are the per-
+centages of participant choices for each method within its family.
+Brackets show 95% confidence intervals.
+Method
+Physicl
+ScanNet++
+Echo-3
+All
+FIPT [60]
+4.4
+9.2
+–
+6.3 [2.6, 10.4]
+IRIS [38]
+1.8
+11.0
+–
+5.4 [2.6, 8.4]
+IIF [31]
+2.0
+7.9
+–
+4.4 [1.8, 7.4]
+Ours
+91.8
+71.9
+–
+83.9 [77.4, 90.0]
+EAG-PT [65]
+0.6
+12.3
+36.8
+14.3 [9.8, 18.9]
+GS-IR [37]
+0.0
+0.0
+0.0
+0.0
+GI-GS [11]
+0.0
+2.2
+0.0
+0.6 [0.0, 1.9]
+Ours
+99.4
+85.5
+63.2
+85.1 [79.9, 90.0]
+D.5. Per-scene material results
+Tabs. 8 and 9 break down the material estimation results in
+Tab. 1 by scene.
+Table 8. Material estimation by scene on Bitterli’s synthetic
+scenes [7]. Best, second, and third results are highlighted per
+metric and scene. EAG-PT reports albedo only.
+Albedo
+Rough.
+Metal.
+Method
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+RMSE ↓
+RMSE ↓
+IoU ↑
+F1 ↑
+Bathroom
+FIPT
+17.02
+0.692
+0.320
+0.217
+0.336
+0.140
+0.110
+IRIS
+17.19
+0.715
+0.212
+0.130
+0.215
+0.611
+0.147
+IIF
+18.43
+0.782
+0.174
+0.179
+0.036
+0.949
+0.840
+GS-IR
+14.06
+0.667
+0.356
+0.303
+0.379
+0.060
+0.041
+GI-GS
+14.22
+0.702
+0.308
+0.309
+0.417
+0.054
+0.031
+EAG-PT
+16.56
+0.616
+0.347
+–
+–
+–
+–
+Ours
+20.72
+0.825
+0.147
+0.127
+0.028
+0.968
+0.981
+Bedroom
+FIPT
+24.63
+0.802
+0.339
+0.105
+0.059
+0.327
+0.161
+IRIS
+21.68
+0.833
+0.212
+0.111
+0.061
+0.269
+0.161
+IIF
+24.45
+0.880
+0.148
+0.252
+0.048
+0.375
+0.348
+GS-IR
+16.11
+0.756
+0.414
+0.247
+0.272
+0.033
+0.197
+GI-GS
+15.93
+0.779
+0.382
+0.265
+0.300
+0.023
+0.221
+EAG-PT
+22.96
+0.883
+0.198
+–
+–
+–
+–
+Ours
+27.60
+0.933
+0.094
+0.103
+0.038
+0.767
+0.462
+Kitchen
+FIPT
+21.91
+0.828
+0.269
+0.109
+0.077
+0.648
+0.358
+IRIS
+21.03
+0.838
+0.234
+0.125
+0.059
+0.332
+0.080
+IIF
+16.73
+0.853
+0.258
+0.401
+0.029
+0.836
+0.524
+GS-IR
+12.83
+0.664
+0.496
+0.352
+0.205
+0.069
+0.292
+GI-GS
+13.04
+0.718
+0.418
+0.346
+0.177
+0.096
+0.300
+EAG-PT
+21.36
+0.822
+0.262
+–
+–
+–
+–
+Ours
+21.49
+0.901
+0.180
+0.186
+0.028
+0.806
+0.700
+Living room
+FIPT
+22.58
+0.885
+0.160
+0.279
+0.062
+0.000
+0.000
+IRIS
+20.35
+0.829
+0.170
+0.303
+0.055
+0.000
+0.000
+IIF
+17.97
+0.852
+0.195
+0.346
+0.031
+0.268
+0.606
+GS-IR
+14.60
+0.728
+0.404
+0.382
+0.222
+0.060
+0.362
+GI-GS
+14.52
+0.740
+0.372
+0.394
+0.185
+0.115
+0.377
+EAG-PT
+18.79
+0.825
+0.254
+–
+–
+–
+–
+Ours
+23.63
+0.926
+0.096
+0.124
+0.022
+0.950
+0.800
+14
+
+
+Table 9. Material estimation by scene on Physicl [40]. EAG-PT
+reports albedo only.
+Albedo
+Rough.
+Metal.
+Method
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+RMSE ↓
+RMSE ↓
+IoU ↑
+F1 ↑
+Bathroom
+FIPT
+21.76
+0.818
+0.266
+0.299
+0.083
+0.165
+0.000
+IRIS
+20.13
+0.779
+0.263
+0.338
+0.088
+0.110
+0.000
+IIF
+20.23
+0.841
+0.244
+0.383
+0.062
+0.537
+0.256
+GS-IR
+15.38
+0.733
+0.405
+0.482
+0.291
+0.006
+0.085
+GI-GS
+14.66
+0.731
+0.378
+0.490
+0.240
+0.013
+0.190
+EAG-PT
+20.81
+0.823
+0.272
+–
+–
+–
+–
+Ours
+25.06
+0.905
+0.139
+0.218
+0.044
+0.686
+0.559
+Bedroom
+FIPT
+24.04
+0.806
+0.285
+0.318
+0.066
+0.293
+0.000
+IRIS
+18.63
+0.780
+0.381
+0.331
+0.081
+0.000
+0.000
+IIF
+17.98
+0.815
+0.321
+0.432
+0.061
+0.661
+0.194
+GS-IR
+14.64
+0.673
+0.506
+0.297
+0.239
+0.050
+0.000
+GI-GS
+14.61
+0.680
+0.457
+0.305
+0.203
+0.065
+0.043
+EAG-PT
+21.20
+0.773
+0.362
+–
+–
+–
+–
+Ours
+25.30
+0.857
+0.254
+0.158
+0.048
+0.803
+0.200
+Kitchen
+FIPT
+22.13
+0.757
+0.273
+0.170
+0.062
+0.000
+0.000
+IRIS
+22.80
+0.728
+0.258
+0.268
+0.066
+0.000
+0.000
+IIF
+21.13
+0.773
+0.253
+0.255
+0.051
+0.203
+0.247
+GS-IR
+13.99
+0.600
+0.480
+0.355
+0.208
+0.028
+0.236
+GI-GS
+14.01
+0.619
+0.449
+0.369
+0.192
+0.045
+0.314
+EAG-PT
+20.72
+0.704
+0.335
+–
+–
+–
+–
+Ours
+23.64
+0.814
+0.192
+0.215
+0.048
+0.170
+0.250
+Living room
+FIPT
+20.85
+0.755
+0.398
+0.159
+0.038
+0.000
+0.000
+IRIS
+20.44
+0.808
+0.299
+0.214
+0.039
+0.000
+0.000
+IIF
+20.36
+0.851
+0.244
+0.246
+0.037
+0.117
+0.048
+GS-IR
+14.57
+0.664
+0.533
+0.278
+0.209
+0.002
+0.068
+GI-GS
+14.10
+0.686
+0.476
+0.285
+0.191
+0.005
+0.082
+EAG-PT
+22.20
+0.813
+0.295
+–
+–
+–
+–
+Ours
+22.06
+0.881
+0.160
+0.122
+0.031
+0.193
+0.233
+Office
+FIPT
+21.53
+0.841
+0.204
+0.430
+0.056
+0.094
+0.000
+IRIS
+19.74
+0.796
+0.229
+0.281
+0.059
+0.028
+0.000
+IIF
+19.58
+0.857
+0.175
+0.354
+0.062
+0.000
+0.000
+GS-IR
+15.76
+0.738
+0.344
+0.339
+0.330
+0.006
+0.009
+GI-GS
+15.08
+0.705
+0.354
+0.352
+0.265
+0.004
+0.011
+EAG-PT
+19.77
+0.801
+0.252
+–
+–
+–
+–
+Ours
+23.76
+0.898
+0.113
+0.157
+0.063
+0.375
+0.435
+RGB
+GS-IR [37]
+GI-GS [11]
+EAG-PT [65]
+Ours
+GT
+Figure 10. Material comparison with Gaussian baselines on Physicl [40]
+15
+
+
+RGB
+FIPT [60]
+IRIS [38]
+IIF [31]
+Ours
+Figure 11. Material comparison with mesh baselines on ScanNet++ [67]
+RGB
+GS-IR [37]
+GI-GS [11]
+EAG-PT [65]
+Ours
+Figure 12. Material comparison with Gaussian baselines on ScanNet++ [67]
+16
+
+
+RGB
+FIPT [60]
+IRIS [38]
+IIF [31]
+Ours
+Figure 13. Relighting comparison with mesh baselines on Physicl [40]
+RGB
+EAG-PT [65]
+GS-IR [37]
+GI-GS [11]
+Ours
+Figure 14. Relighting comparison with Gaussian baselines on Physicl [40]
+17
+
+
+RGB
+FIPT [60]
+IRIS [38]
+IIF [31]
+Ours
+Figure 15. Relighting comparison with mesh baselines on ScanNet++ [67]
+RGB
+EAG-PT [65]
+GS-IR [37]
+GI-GS [11]
+Ours
+Figure 16. Relighting comparison with Gaussian baselines on ScanNet++ [67]
+18
+
+
+RGB
+EAG-PT [65]
+GS-IR [37]
+GI-GS [11]
+Ours
+Figure 17. Relighting comparison on the Echo-3 apartment [55]. The RGB column renders the supplied Gaussians under their original
+appearance.
+RGB
+EAG-PT [65]
+GS-IR [37]
+GI-GS [11]
+Ours
+Figure 18. Relighting comparison on the Echo-3 fireplace lounge [55].
+19
+
+
+Audit EVERY listed parent region in this ONE image for material-part segmentation.
+The goal is regions with approximately uniform PBR roughness and metallic behavior.
+Inputs are supplied by filename in this order:
+1. photo.png: the unmodified full RGB image.
+2. overlay_ids.png: the same image with cyan region boundaries and numeric parent IDs. Labels are navigation aids;
+crowded labels must be resolved using the per-parent crop and registry.
+3. roughness_rgbx.png: the full-image RGBX roughness map described below.
+4. crop_pNNN.png for every listed parent: a side-by-side pair [plain RGB crop | the identical crop with ONLY this
+parent’s boundary outlined in cyan]. Boundary outlines include separate components and holes. The left panel is
+the RGB crop that the downstream segmenter will see.
+The attached registry lists every parent ID, its original-image area and bounding box, its crop box, and its crop
+filename. Every parent has a close-up, including tiny parents. Image coordinates use x right and y down; box
+maxima are exclusive.
+roughness_rgbx.png is an RGBX-predicted roughness map for the same full image, spatially aligned to photo.png.
+Black means lower predicted roughness (smoother/glossier); white means higher predicted roughness (rougher/more
+matte). Use spatially coherent changes as additional evidence of material regions, checking their
+correspondence to the RGB image and each parent’s actual boundary. The map can be biased and contain texture,
+shading or prediction artifacts; its absolute values are not calibrated material estimates, and brightness
+differences alone do not establish distinct materials. This is a roughness map, not a metallic map. Only this
+full-image roughness map is supplied; there are no roughness crops. Extraction queries must still describe
+visible RGB appearance and location because the downstream segmenter receives only the plain RGB crop.
+Judge only visible surfaces belonging to each parent. Other regions and objects visible through holes are outside
+that parent even when they appear inside its bounding rectangle. Do not transfer a proposed part from one
+parent to another. If region membership or material evidence is unclear, return uncertain rather than assuming
+the region is uniform.
+Ignore color patterns, illumination, shadows, and reflections alone. Separate visibly different materials or
+finishes; do not split identical material merely because it belongs to different objects.
+For each parent return keep if it is already sufficiently uniform, uncertain if evidence is insufficient, or split
+otherwise. For split, choose one dominant material to remain as the residual and list the other visible
+material parts to extract. Do not request a mask for the residual or the whole parent. Prefer extracting small
+contrasting parts from a dominant surface. If several large materials are mixed, list the non-residual
+materials too. Do not invent parts. Group repeated instances of the same part/material within this parent into
+one extraction query.
+Each extraction query must be a concise POSITIVE description of visible appearance, owning object and location
+within the LEFT crop panel for this parent. The segmenter will receive only that plain RGB crop. Do not mention
+masks, IDs, panels, image filenames or invisible properties. Do not use "without", "excluding", or "everything
+except".
+Return JSON only:
+{"audits":[{"parent_id":1,"action":"keep|split|uncertain","object":"brief description","reason":"brief visual
+justification","residual_material":"material/finish, or
+unknown","parts":[{"part":"name","material":"material/finish","query":"positive description"}]}]}
+Return exactly one audit for every parent ID in the registry, in registry order, with no missing, duplicate or
+extra IDs. Keep and uncertain require an empty parts list. Split requires 1 to 8 entries; if a reliable plan
+needs more, return uncertain. No global pooled parts and no pixel masks are requested.
+Appended to the task message in the unlabeled-region pass
+Note on parent {pid}: it is not one object. It is the set of pixels that no other region covers, mostly objects
+that were never segmented, sometimes in several separate pieces. Its residual pixels stay unassigned, so for
+split list every visible material in it as a part, including the dominant one; return keep only if all of its
+pixels are one material.
+Grounding template of S (WeVisOne-VL-4B), one call per query
+Locate the instances that match the following description and provide the alpha mattes: {query}
+Figure 19. Segmentation VLM prompt. The middle box adds instructions for pixels without an initial mask. The bottom box shows the
+template used to ground each extraction query.
+20
+
+
+You are a vision model doing a BLIND per-instance material estimation from images, for {n} views of a rendered
+{scene}. Work ONLY inside these {n_word} directories and open ONLY the files listed below. Do NOT open, list,
+grep or search any other directory or file (nothing in [data directory], nothing in [code repository], no other
+view directories), and do not look for ground truth, labels or instance names anywhere. Use the Read tool to
+look at images.
+View directories (process them one after the other):
+{dirs}
+Files in each view directory:
+- photo.png: a 1024x1024 rendering of the room from that view.
+- overlay_ids.png: the same photo with instance outlines in cyan and each instance’s numeric id drawn at its
+centroid.
+- instances_blind.json: a list of instances with fields id, area_fraction, bbox_xyxy, centroid_xy, crop (a crop
+filename or null).
+- crop_<id>.png: for the larger instances, a close-up pair [plain crop | same crop with the instance outlined in
+cyan].
+Task, for EVERY id in each view’s instances_blind.json: judge from the images what the object is and what material
+it has, and estimate its PBR parameters using this convention: roughness in [0,1] where 1.0 = fully
+matte/diffuse and 0.0 = perfectly smooth/mirror; metallic in [0,1] where 1.0 = a metal (mirrors count as
+metallic 1.0, roughness 0.0). Judge from appearance: sharp reflections or bright tinted highlights indicate low
+roughness / metal; soft broad sheen indicates a satin dielectric; no highlight at all indicates matte. For
+instances with no crop (tiny ones), use the overlay and your best guess from context and mark confidence "low".
+Procedure per view: read photo.png and overlay_ids.png first, then instances_blind.json, then every crop_<id>.png
+it lists. Then write ONE file in that view directory, predictions.json, a JSON list with one entry per id:
+{"id": int, "object": str, "material": str, "roughness": float, "metallic": float, "reasoning": str (one
+sentence, what you saw), "confidence": "high"|"medium"|"low"}. Write it with the Write tool. Judge each view on
+its own evidence; the same object may appear in several views and that is fine. Do not write anything else. In
+your final reply, state for each view how many entries you wrote and list any ids you were unsure about.
+Figure 20. Material VLM prompt. Each session processes five views of one scene. The ScanNet++ variant describes photographs. Internal
+paths are redacted.
+System prompt:
+You are an expert judge in a perceptual study of relit indoor scenes. Each request shows one room from one camera,
+lit by a new light source and rendered from reconstructions made by different methods. A reference image shows
+the same room from the same camera as captured, under its original lighting: use it to judge materials and
+shapes, not the light. Judge which image looks most like a real photograph of the room under the new light.
+Consider materials, light and shadows, reflections, and visible artifacts. Image letters are arbitrary labels;
+their order means nothing. Give a brief justification, then your choice.
+User message:
+Reference (the room as captured, original light): <image>
+Image A: <image>
+Image B: <image>
+Image C: <image>
+Image D: <image>
+Which relit image looks most realistic? Consider materials, illumination, and visible artifacts.
+Pairwise queries show Images A and B only and ask:
+Which of the two relit images looks more realistic? Consider materials, illumination, and visible artifacts. Answer
+tie only if neither is more realistic.
+Answer (JSON schema): {"justification": <string>, "choice": "A" | "B" | "C" | "D"}
+(pairwise: "A" | "B" | "tie")
+Figure 21. Prompt of the VLM judge (Sec. D.3).
+21

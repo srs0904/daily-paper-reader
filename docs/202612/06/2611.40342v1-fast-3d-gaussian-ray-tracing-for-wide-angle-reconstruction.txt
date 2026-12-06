@@ -1,0 +1,1396 @@
+Fast 3D Gaussian Ray Tracing for Wide-Angle Reconstruction
+Miguel Lemus1†
+Yohan Poirier-Ginter1,2†
+Jean-François Lalonde1
+1Université Laval
+2Centre Inria d’Université Côte d’Azur
+†Equal contribution
+GT
+Ours
+DF-GS
+3DGUT
+Absolute error
+0
+≥ 0.1
+708 FPS
+32.37 dB
+436 FPS
+30.55 dB
+275 FPS
+30.57 dB
+Figure 1. Our generic Gaussian ray tracer outperforms specialized wide-angle rasterizers while supporting arbitrary lens distortion models.
+Left: a held-out fisheye photograph of atrium, a scene from our new circular fisheye benchmark Fish&Chips. Right: the framed region
+rendered by each method (top) and its absolute error (bottom), alongside frame rates and PSNR averaged over all Fish&Chips scenes.
+Abstract
+3D Gaussian Splatting’s rasterization enables fast, high-
+quality novel-view synthesis, but is poorly suited to wide-
+angle lenses.
+While Gaussian ray tracing natively sup-
+ports arbitrary camera models, early methods were slower,
+leading prior work to adapt rasterization instead. In this
+work, we present the first Gaussian ray tracer to match the
+performance of the original 3DGS method and, building
+on this advance, revisit wide-angle Gaussian reconstruc-
+tion through ray tracing. Our generic method surpasses
+state-of-the-art rasterizers specialized for wide-angle fish-
+eye benchmarks while supporting arbitrary lens distortion
+models, and outperforms omnidirectional methods by train-
+ing directly on unstitched dual-fisheye inputs. We further
+use it to systematically evaluate more complex lens dis-
+tortion functions, and find that accounting for non-central
+parallax can substantially improve reconstruction in scenes
+with near-field occluders. To demonstrate this, we introduce
+a new dataset of seven circular fisheye scenes. Our results
+suggest that ray tracing is not only a natural fit, but also a
+practical solution for wide-angle Gaussian reconstruction.
+All code and data will be released upon publication.
+1. Introduction
+3D Gaussian Splatting (3DGS) [29] is widely adopted for
+novel-view synthesis as its explicit Gaussian-based formu-
+lation enables high-quality radiance-field rendering in real
+time.
+This efficiency comes from its rasterization-based
+pipeline [74], which projects 3D Gaussians onto the im-
+age plane and composites them in screen space. Much of
+3DGS’s popularity comes from its speed, and much of that
+speed comes from rasterization.
+Unfortunately, rasterization inherently assumes a pin-
+hole camera model.
+Therefore, to handle distortion and
+lenses with larger fields of view, rasterization-based ap-
+proaches must train on rectified input images [29, 58, 69].
+While this approach is effective for mild distortion, rectify-
+ing wide-angle images stretches them excessively [13].
+3D Gaussians can also be rendered by ray tracing [43],
+which natively supports arbitrary lens models. In practice,
+as early ray tracers were substantially slower than splat-
+ting, methods focused on adapting rasterization to wide-
+angle imagery. Unfortunately, the camera-projection lin-
+earization used by 3DGS becomes inaccurate in this set-
+ting [1, 34, 37, 39, 68]; exact 3D rasterizers can resolve this
+issue but involve other compromises [26, 36, 64].
+In this work, we introduce the first Gaussian ray tracer to
+match the speed and quality of the original 3DGS method.
+In particular, we accelerate ray tracing by introducing a dif-
+ferentiable cost regularizer that explicitly accounts for ren-
+1
+arXiv:2611.40342v1  [cs.CV]  30 Nov 2026
+
+
+dering speed in the optimization objective. This allows for
+cost-aware optimization strategies that find better local per-
+formance trade-offs: specifically, we use it to guide both the
+pruning of Gaussians and the adjustment of per-Gaussian
+hyperparameters. Our state-of-the-art ray tracer renders an
+order of magnitude faster than 3DGRT [43] at its PSNR.
+Building on this advance, we revisit wide-angle Gaus-
+sian rendering through ray tracing, and show that a generic
+method trained directly on distorted fisheye images can out-
+perform Gaussian rasterizers explicitly designed for wide-
+angle reconstruction. Further, it can outperform omnidirec-
+tional methods by training directly on the dual-fisheye im-
+ages captured by 360° cameras. As it does not compromise
+rendering speed, our method calls into question the prefer-
+ence for rasterization in wide-angle reconstruction.
+Finally, we use our method’s support for arbitrary lens
+models to systematically evaluate more complex distor-
+tion functions, including one that accounts for lens non-
+centrality, i.e., tracing rays from different origins. We find
+that accounting for non-central parallax can substantially
+improve reconstruction in scenes with near-field occluders,
+which we demonstrate in a new circular fisheye benchmark
+comprising seven scenes with near-field perspective effects.
+Our contributions are:
+• A state-of-the-art Gaussian ray tracer, the first to match
+3DGS in both quality and speed through differentiable
+cost-aware regularization;
+• State-of-the-art wide-angle Gaussian reconstruction on
+standard fisheye and omnidirectional datasets with an un-
+specialized approach;
+• A systematic evaluation of lens distortion models, show-
+ing that modeling non-central effects can increase recon-
+struction quality in the presence of near-field occluders;
+• A benchmark of seven challenging circular fisheye scenes
+featuring occasional near-field occluders.
+Our results show that ray tracing is not only a natural
+fit, but a practical solution for wide-angle Gaussian recon-
+struction and real-time rendering. All code and data will be
+released upon publication.
+2. Related work
+We review Gaussian splatting and ray tracing (sec. 2.1) and
+their adaptations to wide-angle lenses (sec. 2.2).
+2.1. Gaussian splatting and ray tracing
+At a high level, Gaussian splatting [29] and ray tracing [43]
+both render anisotropic 3D Gaussians through three main
+steps: assigning Gaussians to the pixels they influence (at-
+tribution), ordering them front-to-back (sorting), and alpha-
+blending their evaluated contributions (compositing).
+Tile-based rasterization.
+3DGS’s rasterizer partitions
+the image into fixed-size tiles. Since perspective projection
+(a) tile-based rasterization
+(b) ray tracing with a BVH
+Figure 2. Typical rasterizers coarsely assign Gaussians to tiles and
+process them collectively using approximations, while ray tracers
+evaluate each pixel exactly and independently.
+does not preserve Gaussianity, it flattens each primitive onto
+the image plane using a local affine approximation. The re-
+sulting 2D footprints are assigned to tiles using conservative
+screen-space bounds and sorted by centroid depth (fig. 2a);
+each pixel blends its tile’s Gaussians in this shared order.
+This efficient approach unfortunately requires undis-
+torted input images. Moreover, the affine approximation in-
+troduces errors for Gaussians spanning large image regions,
+and sharing the depth ordering causes popping as overlap-
+ping Gaussians swap order during camera motion; both is-
+sues worsen at wider fields of view.
+Hardware-accelerated ray tracing.
+3DGRT [43] and
+other Gaussian ray tracers [4, 5, 7, 8, 33, 40, 48, 57, 66]
+use a hardware-accelerated [46] bounding volume hierar-
+chy (BVH) to identify the Gaussians intersected by each ray
+(fig. 2b). These are sorted per pixel and evaluated exactly
+in 3D during compositing, avoiding rasterization’s approxi-
+mations and supporting arbitrary lens models.
+While per-pixel processing can be slower than splat-
+ting, GRay [49] approaches the speed of 3DGS by reducing
+ray-Gaussian intersections via dense initialization [31] and
+scale regularization that results in smaller Gaussians with
+limited volumetric overlap. This narrows the performance
+gap with Gaussian splatting, which we close in this work.
+Improved rasterization.
+StopThePop [50] resolves pop-
+ping through per-pixel sorting but remains somewhat ex-
+pensive. To reduce affine projection error, Huang et al. [25]
+project Gaussians onto view-aligned tangent planes. Ad-
+dressing both limitations, Hahlbohm et al.’s perspective-
+accurate rasterizer [18] evaluates Gaussians exactly in 3D
+and limits per-pixel sorting to the nearest few Gaussians,
+blending the rest approximately. These methods approach
+ray tracing’s accuracy more efficiently for perspective im-
+ages, but remain relatively difficult to extend to wide-angle
+lenses.
+2
+
+
+2.2. Wide-angle adaptations
+Several methods already adapt 3D Gaussians to wide-angle
+images, but nearly all opt for rasterization. Tab. 1 summa-
+rizes how wide-angle rasterizers either fall short of 3DGS’s
+speed or sacrifice ray tracing’s capabilities.
+3DGUT DF-GS 3DGEER SPaGS UTS Ours
+Exact tile attribution
+×
+✓
+✓
+✓
+✓
+✓
+Exact 3D evaluation
+✓
+×
+✓
+✓
+×
+✓
+Accurate pinhole render
+✓
+×
+✓
+✓
+✓
+✓
+Supports any distortion
+✓
+✓
+✓
+×
+✓
+✓
+Resampling-free
+✓
+✓
+×/✓
+✓
+×
+✓
+Popping-free
+×/✓
+×
+×
+✓
+×
+✓
+3DGS-level speed
+✓/×
+✓
+×
+✓
+×
+✓
+Table 1. Capabilities of wide-angle Gaussian rendering methods.
+Rasterization-based methods make trade-offs to maintain 3DGS-
+level speed; we present a new ray tracer that avoids such compro-
+mises without sacrificing speed.
+Fisheye methods.
+Fisheye-GS [39] extends 3DGS to fish-
+eye cameras by replacing the perspective projection and its
+affine approximation with their equidistant fisheye counter-
+parts. DirectFisheye-GS [68] (DF-GS) additionally incor-
+porates radial coefficients from the Kannala–Brandt [28]
+distortion model. These methods support various lens mod-
+els without undistortion, but linearizing the projection can
+introduce errors under strong deformation (fig. 3) or when
+switching to a pinhole camera after training [72].
+Omnidirectional methods.
+Omnidirectional approaches
+take equirectangular 360° panoramas as input [13], typ-
+ically stitched from dual-fisheye images [22].
+Approx-
+imate methods include OmniGS [37], 360-GS [1], and
+ODGS [34], which likewise implement the affine approx-
+imation in equirectangular space.
+The state-of-the-art
+SPaGS [36] extends perspective-accurate rendering [18] to
+equirectangular cameras by evaluating Gaussians exactly in
+3D. However, it requires specialized footprint bounds and
+fisheye stitching, which introduces parallax artifacts that
+persist in the reconstruction [56]; our method avoids these
+by training directly on dual-fisheye images.
+General-purpose
+methods.
+3DGUT
+[64]
+evaluates
+Gaussians exactly in 3D but assigns them to tiles using
+coarse bounds from projected sigma points, assuming
+limited distortion (fig. 3). It exhibits popping unless it uses
+slower per-pixel sorting [50]. UniTriSplat [72] (UTS) ren-
+ders to a uniform HEALPix sphere [15], with resampling
+trading off aliasing against rendering cost. 3DGEER [26]
+makes both evaluation and bounding exact, evaluating each
+Gaussian in closed form along the pixel ray and bounding
+it with a frustum derived from its 3D covariance.
+Its
+(a) far ﬁeld
+30◦
+60◦
+90◦
+(b) near ﬁeld
+30◦
+60◦
+90◦
+exact (ray traced)
+local aﬃne (Fisheye-GS, DF-GS)
+unscented (3DGUT tile assignment)
+Figure 3. Image-space footprint of the same 3D Gaussian in an
+equidistant fisheye image at incident angles of 0°, 60°, and 80°,
+(a) far from and (b) near the camera. The approximations used
+by many rasterizers drift towards the rim where the exact footprint
+bends with the projection.
+default equiangular grid requires resampling to and from
+the camera image; we use its released implementation’s
+direct Kannala–Brandt rendering [28] in our comparisons,
+which significantly outperforms the paper’s formulation.
+Ray tracing methods.
+Unlike the preceding methods,
+ray tracing supports arbitrary wide-angle camera models
+without modifying the renderer beyond camera-ray gen-
+eration. FullCircle [14] recently applied 3DGRT directly
+to raw dual-fisheye captures, demonstrating its practicality
+for stitchless omnidirectional reconstruction, but retained
+its relatively low frame rates.
+Other Gaussian ray trac-
+ers [5, 7, 8, 40, 43, 49] likewise do not match 3DGS’s qual-
+ity and speed. In this work, we present the first Gaussian ray
+tracer to do so and to outperform rasterization approaches in
+several wide-angle reconstruction tasks.
+Other works.
+NeRF-based methods [2, 42, 44] naturally
+accommodate arbitrary camera models through ray march-
+ing, motivating numerous wide-angle approaches [16, 32,
+38, 55, 60, 65, 67]; these achieve high quality, but fall short
+of real-time rendering. Wide-angle reconstruction has also
+been explored in self-calibrating [9, 24] and pose-free ap-
+proaches [73].
+We defer further discussion of these ap-
+proaches to the supplemental.
+3. Method
+We introduce the first Gaussian ray tracer to match the per-
+formance of 3DGS (sec. 3.1) and use it to model fisheye
+lenses natively (sec. 3.2), further enabling reconstruction
+beyond central projection (sec. 3.3).
+3
+
+
+u푖(푣)
+푛푖(푣)
+퐴푖(푣)
+GRay
+휆=0
+휆=5.5·10−5
+Ours
+0
+64
+128
+192
+256
+hits/px
+(a) hit count and orthographic proxy
+(b) resulting hits per pixel
+Figure 4. Hit-count regularization. (a) The pixels of view v whose rays hit the bounding box of Gaussian i (dots) give its realized cost
+ni(v); as the box’s footprint bends under lens distortion, we instead differentiate the area Ai(v) of the box’s orthographic projection along
+the direction ui(v) from the camera to the Gaussian center (dashed). (b) Bounding-box hits per pixel on a Mip-NeRF 360 garden test view
+for GRay and for our method, shown both with (λ=5.5·10−5) and without (λ=0) hit-count regularization.
+3.1. Cost-aware Gaussian ray tracing
+Our key idea is to make reconstruction aware of the BVH
+traversal costs through a differentiable proxy objective.
+This regularization allows optimization, pruning, and hy-
+perparameter tuning to jointly balance computational over-
+head against quality.
+Hit-count regularization.
+Inspired by the surface area
+heuristic [47], which estimates BVH traversal cost from
+bounding-box area averaged over uniform directions, we
+seek to minimize the mean projected area of the Gaussians’
+oriented bounding boxes over the training views.
+As computing bounding-box footprints under lens dis-
+tortion is non-trivial, we instead use the realized hit count
+ni(v) of Gaussian i in view v to measure cost. This count
+is non-differentiable, so we approximate its relative change
+by that of the orthographic projected area Ai(v) (fig. 4):
+∆ni
+ni
+≈∆Ai
+Ai
+=⇒
+∇ni ≈ni∇log Ai .
+(1)
+This approximation yields the hit-count regularizer
+Lhits = Ev
+"
+1
+Nrays(v)
+X
+i
+ni(v) log Ai(v)
+#
+,
+(2)
+where Nrays(v) is the number of rays sampled in view v
+and ni(v) is held constant during differentiation. We add
+this term to the standard photometric objective:
+L = Lphoto + λLhits ,
+(3)
+where λ balances quality and rendering speed.
+Leave-one-out pruning.
+We improve pruning by com-
+paring what a Gaussian contributes with what it costs to
+render. We first measure contribution by the image change
+that removing a Gaussian causes along a ray:
+∆i =
+wici −
+αi
+1−αi Di
+
+1,
+(4)
+where wi, ci, and αi are its blending weight, color, and
+opacity, and Di is the color composited behind it. Our prun-
+ing score then balances ∆i(v), the mean of ∆i over the rays
+of view v, against hits per ray:
+si = Ev
+
+∆i(v) −wprune
+ni(v)
+Nrays(v)
+
+.
+(5)
+Finally, we define the pruning weight wprune as a function
+of λ so that a single parameter controls the overall trade-off;
+further details are in the supplemental.
+Differentiable hyperparameter tuning.
+Our hit-count
+regularization provides a balancing force that lets us ad-
+just hyperparameters automatically and locally: we replace
+GRay’s fixed global quality hyperparameters with learnable
+per-Gaussian values. GRay controls Gaussian support with
+an exponent nexpo and an alpha threshold αmin, fixed at
+2 and 0.01, respectively. To these we add a per-Gaussian
+squareness parameter p (initially 2) by replacing the Eu-
+clidean norm with ∥x∥p = (P
+i |xi|p)1/p; larger values of
+p expand the support towards the corners of the bounding
+box without increasing traversal cost. We initialize these to
+their global values and optimize them jointly with the re-
+construction.
+Improved implementation.
+We improve GRay with:
+• a faster backward pass that realigns the per-pixel hit lists
+across the threads of a warp, further merging gradients
+with intrinsics to amortize atomic writes;
+• improved dense initialization leveraging RoMa v2 [12]
+with multi-view triangulation and hole filling, which also
+replaces the brittle world-space point cloud fusion step
+with a screen-space approach invariant to scene scale;
+• a low-resolution warm-up stage that benefits from ray
+tracing’s higher speeds at low resolution.
+The supplemental details these improvements alongside
+other minor adjustments.
+4
+
+
+푥
+푦
+푧
+휃
+푂
+푥
+푦
+푂
+휙
+휃푑
+(푥푟, 푦푟) = 휃푑(cos 휙, sin 휙)
+푥
+푦
+푂
+t
+(푥푟, 푦푟) + t
+푥
+푦
+푂
+q
+(푥푟, 푦푟) + t + q
+푦
+푧
+푂
+휃
+푧(휃)
+푧(휃) e푧+ 푡d(휃, 휙)
+(a) pinhole
+(b) + radial
+(c) + tangential
+(d) + thin prism
+(e) + non-central
+Figure 5. Components of our fisheye distortion model, added one at a time. (a) In a pinhole camera, all rays leave the center O, at an
+incident angle θ from the optical axis z. (b) Radial distortion maps θ to the image radius θd and preserves the azimuth ϕ. (c) Tangential
+distortion t varies with both radius and azimuth. (d) Thin-prism distortion q shifts all points at equal radius by the same offset. (e) Non-
+centrality moves each ray’s origin along the optical axis by z(θ).
+3.2. Native fisheye reconstruction
+Ray tracing natively supports expressive camera models and
+allows us to train directly on distorted images and evaluate
+the impact of modeling various distortion effects. Specifi-
+cally, we experiment with the Kannala–Brandt [28] model
+extended with tangential [6] and thin-prism [63] distortion,
+as well as non-centrality [59] (fig. 5). Unlike rasterization,
+our ray-tracing approach handles these models exactly with-
+out any change to the rendering pipeline.
+Radial distortion.
+The radial component (fig. 5b) maps
+the incident ray angle θ to the distorted radius θd as
+θd = θ
+ 
+1 +
+K
+X
+i=0
+ki θ2(i+1)
+!
+.
+(6)
+The radial coordinates become (xr, yr) = θd (cos ϕ, sin ϕ),
+where ϕ is the azimuthal angle of the incident ray.
+Asymmetric distortion.
+Tangential distortion (fig. 5c)
+models lens decentering using coefficients p0 and p1,
+t = 2 (p0x + p1y) (x, y) + θ2 (p0, p1) ,
+(7)
+where (x, y) = θ (cos ϕ, sin ϕ).
+Thin-prism distortion
+(fig. 5d) adds the asymmetric displacement q = θ2 (s0, s1).
+The distorted coordinates are (xd, yd) = (xr, yr) + t + q.
+Non-centrality.
+Non-central models have been shown to
+model fisheye lenses more accurately, especially when
+scene elements are close to the camera [59]. These effects
+are best modeled via ray tracing, by varying the ray origin
+along the optical axis with the incident angle (fig. 5e):
+r(t; θ, ϕ) = z(θ) ez + t d(θ, ϕ) ,
+(8)
+where ez is the optical-axis unit vector and d(θ, ϕ) is the
+unit ray direction in camera coordinates. We define z(θ) =
+Central
+8 cm
+14 cm
+20 cm
+Figure 6. Non-central parallax for exaggerated shifts z(θmax).
+g2θ2 + g4θ4 similar to [59]. As the resulting parallax can
+reveal otherwise occluded objects (fig. 6), it cannot be mod-
+eled with image undistortion.
+3.3. Beyond a single center of projection
+Unlike specialized rasterizers, ray tracing supports arbitrary
+camera models and complex imaging effects that extend be-
+yond a single center of projection. For instance, omnidirec-
+tional reconstruction typically stitches dual-fisheye images
+into a panorama, which ray tracing can avoid.
+Multi-camera imaging: unstitched panoramas.
+Con-
+sumer 360° cameras typically stitch two opposing fisheye
+images into a single panorama [27, 52]. Treating it as a
+central image collapses the two lens centers into one, which
+can bake warping and stitching artifacts into the reconstruc-
+tion [56]. Much like FullCircle [14], we instead reconstruct
+directly from the original distorted fisheye images, preserv-
+ing both lens centers and avoiding stitching. Our method
+reaches rendering speeds competitive with state-of-the-art
+omnidirectional rasterizers without sacrificing quality.
+Depth of field and rolling shutter.
+Ray tracing readily
+supports both depth of field and rolling shutter. The supple-
+mental presents additional experiments demonstrating these
+effects, which our code release will support.
+5
+
+
+WORKSHOP
+LIBRARY
+mean +0.78
++1.58
+EXHIBITION
++1.48
+WORKSHOP
++0.69
+RECEPTION
++0.52
+CLASSROOM
++0.48
+TUNNEL
++0.47
+LIBRARY
++0.23
+ATRIUM
+PSNR gain (dB) from the
+non-central lens model
+Figure 7. Top: samples from our Fish&Chips scenes, which con-
+tain both near and far objects; near-field occluders cause non-
+central parallax. Bottom: PSNR gain from our non-central lens
+model on each Fish&Chips scene.
+4. Fisheye & Challenging Perspectives dataset
+Existing multi-view fisheye datasets avoid close foreground
+objects, limiting non-central parallax by construction. To
+measure the importance of non-central lens models, we
+therefore introduce the Fish&Chips (Fisheye & Challeng-
+ing Perspectives) dataset, a new benchmark of seven indoor
+scenes featuring occasional near-field occluders (fig. 7). We
+captured our scenes around a university campus using a
+Sigma 8 mm f/3.5 EX DG circular fisheye lens, for which
+prior calibration reports an axial entrance-pupil shift of ap-
+proximately 10 mm at 90° off-axis [23].
+5. Experiments
+We first evaluate our Gaussian ray tracer in isolation on pin-
+hole benchmarks (sec. 5.1), followed by native wide-angle
+reconstruction on circular fisheye captures (sec. 5.2) and un-
+stitched dual-fisheye captures (sec. 5.3). All timings were
+measured on an RTX 4090.
+5.1. State-of-the-art Gaussian ray tracing
+We compare our cost-aware Gaussian ray tracer with
+3DGS [29] on its 13-scene benchmark [2, 21, 30]; this
+pinhole comparison isolates the ray-tracing improvements
+of sec. 3.1.
+Tab. 2 shows our ray tracer matches the
+original 3DGS in quality, rendering speed, and optimiza-
+tion time (excluding initialization), while fig. 8 shows the
+quality-speed trade-off of the regularization parameter λ;
+our method can reach nearly 12× the rendering speed of
+3DGRT at equal PSNR. Further combining our method with
+PPISP [10], Spherical Voronoi [11], and a weight EMA
+reaches 28.59 dB PSNR at 345 FPS.
+26.5
+27.0
+27.5
+PSNR (dB)↑
+Ours
+휆=0
+휆=5.5·10−5
+휆=2.2·10−4
+휆=8.8·10−4
+3DGS
+3DGSSparseAdam
+3DGRT
+GRay
+100
+200
+400
+800
+FPS
+0.22
+0.24
+0.26
+0.28
+LPIPS↓
+Ours
+휆=0
+휆=5.5·10−5
+휆=2.2·10−4
+휆=8.8·10−4
+3DGS
+3DGSSparseAdam
+3DGRT
+GRay
+Figure 8.
+Quality-speed Pareto fronts on the 13-scene 3DGS
+benchmark (pinhole projection model) when varying the regular-
+ization parameter λ.
+Method / variant
+PSNR↑SSIM↑LPIPS↓FPS↑#G↓Time↓
+3DGS [29]
+27.28
+0.836
+0.253
+190 2.49M 18:13
+3DGSSparseAdam [41]
+27.10
+0.831
+0.262
+253 2.25M 06:18
+3DGRT [43]
+26.77
+0.828
+0.258
+68
+3.24M 55:01
+GRay [49]
+26.47
+0.819
+0.236
+248 1.52M 05:40
+Ours (λ=5.5·10−5)
+27.37
+0.845
+0.229
+327 0.83M 04:51
+w/o Hit-count reg.
+27.52
+0.848
+0.226
+99
+0.91M 07:05
+w/o Leave-one-out pruning 27.38
+0.845
+0.218
+261 2.39M 06:31
+w/o Differentiable tuning
+26.98
+0.838
+0.244
+350 0.76M 03:57
+Table 2. Pinhole reconstruction performance on 3DGS’s 13-scene
+benchmark and ray-tracer component ablations (sec. 3.1).
+5.2. Distorted fisheye reconstruction
+We evaluate fisheye reconstruction on the FIORD [17],
+Fisheye Zip-NeRF [3], and our new Fish&Chips bench-
+marks. All methods are evaluated on held-out views using
+the same 180° field-of-view mask, and we compute PSNR,
+SSIM [62], and LPIPS [70] directly on masked images.
+Calibration.
+We calibrate cameras with COLMAP [53],
+modified to support non-central distortion. We first recon-
+struct with the radial-only OPENCV_FISHEYE model (as a
+rig when applicable), then repeat global refinement with the
+extra distortion terms enabled (THIN_PRISM_FISHEYE
+and/or our non-central extension). Crucially, we also re-
+fine the principal point at this stage, which significantly
+improves quality and keeps the tangential and thin-prism
+terms from compensating for its offset. On FIORD, our
+calibration alone improves the unmodified 3DGEER and
+DF-GS baselines by 2.1 and 0.6 dB PSNR, respectively,
+mostly from two scenes with inaccurate released intrinsics
+(in building_out, the released principal point differs from
+our estimate by 50 pixels).
+6
+
+
+Method
+Fish&Chips
+FIORD [17]
+Zip-NeRF [3]
+PSNR↑
+SSIM↑
+LPIPS↓
+FPS↑
+#G↓
+Time↓
+PSNR↑
+SSIM↑
+LPIPS↓
+FPS↑
+#G↓
+Time↓
+PSNR↑
+SSIM↑
+LPIPS↓
+FPS↑
+#G↓
+Time↓
+DF-GS [68] (stock)
+24.62
+0.895
+0.176
+688
+393k
+26.44
+0.853
+0.231
+630
+475k
+24.34
+0.827
+0.337
+757
+482k
+3DGUT [64] (stock)
+26.69
+0.935
+0.141
+363
+103k
+26.89
+0.869
+0.220
+303
+216k
+24.08
+0.826
+0.342
+328
+496k
+3DGEER [26] (stock)
+27.31
+0.943
+0.120
+56
+2844k
+26.11
+0.861
+0.209
+60
+4099k
+24.53
+0.837
+0.319
+295
+604k
+DF-GS [68] (improved)
+30.55
+0.954
+0.108
+436
+501k
+14:30
+31.69
+0.935
+0.136
+285
+969k
+17:48
+26.99
+0.858
+0.287
+383
+1030k
+15:06
+3DGUT [64] (improved)
+30.57
+0.954
+0.112
+275
+460k
+08:24
+31.73
+0.939
+0.139
+190
+963k
+13:18
+26.66
+0.858
+0.295
+246
+1002k
+09:54
+3DGEER [26] (improved)
+31.80
+0.960
+0.104
+138
+394k
+47:24
+31.95
+0.937
+0.139
+99
+949k
+30:39
+26.99
+0.863
+0.279
+188
+1022k
+20:12
+Ours
+32.37
+0.966
+0.086
+708
+384k
+03:12
+32.47
+0.940
+0.113
+657
+739k
+07:12
+27.04
+0.872
+0.234
+438
+993k
+08:18
+w/o Tan. and thin prism
+32.37
+0.966
+0.086
+704
+386k
+32.43
+0.940
+0.113
+658
+740k
+26.97
+0.871
+0.235
+436
+995k
+w/o Non-central
+31.59
+0.960
+0.090
+709
+387k
+32.48
+0.941
+0.113
+662
+739k
+26.99
+0.871
+0.235
+439
+980k
+Table 3. Fisheye reconstruction comparisons showing our method reaches state-of-the-art quality and speed, alongside ablations for
+different lens distortion components. Overall, tangential and thin-prism distortion do not affect performance, but accurately modeling lens
+non-centrality is key in scenes with objects close to the camera (see the underlined ablation on our Fish&Chips dataset).
+Test view
+Ground truth
+w/ Non-central w/o Non-central
+EXHIBITION
++10.0 dB
+WORKSHOP
++7.1 dB
+RECEPTION
++7.7 dB
+Figure 9. Our method with and without non-central lens modeling
+on held-out Fish&Chips views: without non-centrality, near-field
+objects degrade significantly. Insets give the PSNR gain on crops.
+Configuration.
+We compare against 3DGUT [64], DF-
+GS [68], and 3DGEER [26] with their default code and cali-
+brations at first, forming the (stock) rows in tab. 3. The (im-
+proved) rows fix implementation issues to ensure consistent
+clipping at ultra-wide angles and use our improved calibra-
+tions. Finally, we adjust 3DGEER’s densification to prevent
+uncontrolled growth, and lower densification thresholds per
+dataset so every baseline exceeds our Gaussian count.
+Our method on Fish&Chips uses the same hyperparam-
+eters as the pinhole comparisons; on the larger FIORD and
+Zip-NeRF scenes, we disable warm-up, increase the batch
+size to 4, and double the number of dense initialization
+views; our method still trains faster than the baselines.
+Following DF-GS [68], all methods include an expo-
+nential moving average of the Gaussian weights with de-
+cay 0.999.
+We also account for vignetting by multiply-
+ing renders of all methods with a learnable radial vignette
+Vc(r) = 1+b1,cr2 +b2,cr4 +b3,cr6, where r is the distance
+to the principal point divided by the image mask radius and
+where the coefficients are shared across all views.
+Method
+PSNR↑SSIM↑LPIPS↓FPS↑#G↓Time↓
+UniTriSplat [72]
+25.45
+0.820
+0.380
+31
+672k ≈1h
+SPaGS [36]
+25.55
+0.824
+0.334
+825
+484k 07:05
+FullCircle [14]
+28.53
+0.892
+0.268
+282
+489k 14:43
+Ours
+28.80
+0.895
+0.262
+1644 308k 02:34
+Table 4. Omnidirectional reconstruction performance on the Full-
+Circle dataset [14].
+Results.
+Tab. 3 and fig. 10 show that our method outper-
+forms all rasterization baselines in PSNR, SSIM, LPIPS,
+rendering speed, and optimization time. While we found
+no significant benefit to using tangential or thin-prism dis-
+tortion models, in scenes with close-up occluders, such as
+those in our Fish&Chips dataset, a non-central lens model
+substantially improves reconstruction quality (31.59 →
+32.37 dB PSNR, underlined in tab. 3). Large improvements
+in specific image regions yield average PSNR gains of up to
++1.58 dB in some scenes (fig. 7), with notably more accu-
+rate reconstructions of objects near the camera (fig. 9).1
+5.3. Stitchless omnidirectional reconstruction
+We evaluate omnidirectional reconstruction on the Full-
+Circle [14] scenes, comparing against the FullCircle ray
+tracer [14] and the omnidirectional rasterizers SPaGS [36]
+and UniTriSplat [72]. FullCircle and our method train on
+raw dual-fisheye images, while SPaGS and UniTriSplat use
+stitched panoramas. We evaluate all methods on the same
+512×512 virtual pinhole views with a 90° field of view, ex-
+tracted at the center of held-out undistorted fisheye views.
+Results.
+As shown in fig. 11, training on the raw dual-
+fisheye images with ray tracing avoids the ghosting arti-
+facts present in the stitched panoramas used by rasteriza-
+tion methods like SPaGS and UniTriSplat. Our method also
+renders nearly 6× faster than FullCircle, while improving
+all metrics (tab. 4).
+1Our calibration also recovers non-centrality in other datasets, but it has
+little effect on reconstructing scenes with only distant objects.
+7
+
+
+WORKSHOP
+CLASSROOM
+ATRIUM
+Ground truth
+Ours
+676 FPS
+642 FPS
+578 FPS
+DF-GS
+488 FPS
+401 FPS
+361 FPS
+3DGUT
+276 FPS
+266 FPS
+254 FPS
+3DGEER
+144 FPS
+127 FPS
+123 FPS
+Figure 10. Circular fisheye reconstruction on Fish&Chips.
+LAB
+FLAT1
+FLAT2
+Ground truth
+Ours
+1378 FPS
+1479 FPS
+1635 FPS
+FullCircle
+293 FPS
+324 FPS
+266 FPS
+SPaGS
+851 FPS
+894 FPS
+801 FPS
+UniTriSplat
+28 FPS
+35 FPS
+32 FPS
+Figure 11. Omnidirectional reconstruction on FullCircle [14].
+Input (f/4)
+Ours
+Ground truth (f/11)
+Figure 12. Depth-of-field deblurring: training on f/4 inputs and
+recovering a sharp scene rendered at f/11 (supplemental).
+6. Discussion
+Our work shows that Gaussian ray tracing can match or ex-
+ceed specialized rasterizers in quality and speed across sev-
+eral wide-angle reconstruction scenarios; it can also model
+lens non-centrality, which is important in scenes with near-
+field occluders. While recent optimizations have substan-
+tially accelerated rasterization [19, 20, 45, 51] for pinhole
+cameras, we expect ray tracing’s flexibility and conceptual
+simplicity to encourage wider adoption for wide-angle im-
+age reconstruction. The same ray-tracing framework nat-
+urally extends to depth of field (fig. 12), rolling shutter,
+motion blur, and complex camera systems, each of which
+would require a specialized rasterizer extension [35, 54, 61,
+71]; please see the supplemental for additional experiments.
+8
+
+
+7. LLM usage statement
+The authors used Claude 4.8–5.5 in the following ways:
+• Writing code and executing experiments.
+• Literature search and mapping of related work.
+• Generating Python plotting scripts used to create figures.
+• Typesetting and LaTeX formatting.
+• Drafting individual sentences on rare occasions.
+• Brainstorming and proposing technical solutions.
+• Cross-checking experiments, text, and references.
+ChatGPT 5.6–6.1 was also used extensively for reformulat-
+ing and improving writing.
+References
+[1] Jiayang Bai, Letian Huang, Jie Guo, Wen Gong, Yuanqi Li,
+and Yanwen Guo. 360-GS: Layout-guided panoramic Gaus-
+sian splatting for indoor roaming. In Int. Conf. 3D Vis., 2025.
+1, 3
+[2] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P.
+Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded
+anti-aliased neural radiance fields. In IEEE/CVF Conf. Com-
+put. Vis. Pattern Recog., 2022. 3, 6
+[3] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P.
+Srinivasan, and Peter Hedman. Zip-NeRF: Anti-aliased grid-
+based neural radiance fields. In IEEE/CVF Int. Conf. Com-
+put. Vis., 2023. 6, 7
+[4] Hugo Blanc, Jean-Emmanuel Deschaud, and Alexis Paljic.
+RayGauss: Volumetric Gaussian-based ray casting for pho-
+torealistic novel view synthesis. In IEEE/CVF Winter Conf.
+App. Comput. Vis., 2025. 2
+[5] Hugo Blanc, Jean-Emmanuel Deschaud, and Alexis Paljic.
+RayGaussX: Accelerating Gaussian-based ray marching
+for real-time and high-quality novel view synthesis.
+In
+IEEE/CVF Int. Conf. Comput. Vis., 2025. 2, 3
+[6] Duane C. Brown. Decentering distortion of lenses. Pho-
+togramm. Eng., 32(3):444–462, 1966. 5
+[7] Krzysztof Byrski, Marcin Mazur, Jacek Tabor, Tadeusz
+Dziarmaga, Marcin K ˛adziołka, Dawid Baran, and Prze-
+mysław Spurek.
+RaySplats: Ray tracing based Gaussian
+splatting. arXiv preprint arXiv:2501.19196, 2025. 2, 3
+[8] Krzysztof Byrski, Grzegorz Wilczy´nski, Weronika Smolak-
+Dy˙zewska, Piotr Borycki, Dawid Baran, Sławomir Tadeja,
+and Przemysław Spurek. REdiSplats: Ray tracing for ed-
+itable Gaussian splatting. arXiv preprint arXiv:2503.12284,
+2025. 2, 3
+[9] Youming Deng, Wenqi Xian, Guandao Yang, Leonidas
+Guibas, Gordon Wetzstein, Steve Marschner, and Paul De-
+bevec. Self-calibrating Gaussian splatting for large field-of-
+view reconstruction. In IEEE/CVF Int. Conf. Comput. Vis.,
+2025. 3
+[10] Isaac Deutsch, Nicolas Moënne-Loccoz, Gavriel State, and
+Zan Gojcic. PPISP: Physically-plausible compensation and
+control of photometric variations in radiance field recon-
+struction. In IEEE/CVF Conf. Comput. Vis. Pattern Recog.,
+2026. 6
+[11] Francesco Di Sario, Daniel Rebain, Dor Verbin, Marco
+Grangetto, and Andrea Tagliasacchi.
+Spherical Voronoi:
+Directional appearance as a differentiable partition of the
+sphere.
+In IEEE/CVF Conf. Comput. Vis. Pattern Recog.,
+2026. 6
+[12] Johan Edstedt, David Nordström, Yushan Zhang, Georg
+Bökman, Jonathan Astermark, Viktor Larsson, Anders Hey-
+den, Fredrik Kahl, Mårten Wadenbäck, and Michael Fels-
+berg. RoMa v2: Harder better faster denser feature matching.
+In Eur. Conf. Comput. Vis., 2026. 4
+[13] Jinlong Fan, Jing Zhang, Stephen J. Maybank, and Dacheng
+Tao. Wide-angle image rectification: A survey. Int. J. Com-
+put. Vis., 130(3):747–776, 2022. 1, 3
+[14] Yalda Foroutan, Ipek Oztas, Daniel Rebain, Aysegul Dundar,
+Kwang Moo Yi, Lily Goli, and Andrea Tagliasacchi. FullCir-
+cle: Effortless 3D reconstruction from casual 360◦captures.
+arXiv preprint arXiv:2603.22572, 2026. 3, 5, 7, 8
+[15] Krzysztof M. Górski, Eric Hivon, Anthony J. Banday, Ben-
+jamin D. Wandelt, Frode K. Hansen, Martin Reinecke, and
+Matthias Bartelmann.
+HEALPix: A framework for high-
+resolution discretization and fast analysis of data distributed
+on the sphere. Astrophys. J., 622(2):759–771, 2005. 3
+[16] Kai Gu, Thomas Maugey, Sebastian Knorr, and Christine
+Guillemot. Omni-NeRF: Neural radiance field from 360◦
+image captures. In Int. Conf. Multimedia and Expo, 2022. 3
+[17] Ulas Gunes, Matias Turkulainen, Xuqian Ren, Arno Solin,
+Juho Kannala, and Esa Rahtu. FIORD: A fisheye indoor-
+outdoor dataset with LIDAR ground truth for 3D scene re-
+construction and benchmarking.
+In Scand. Conf. Image
+Anal., 2025. 6, 7
+[18] Florian Hahlbohm, Fabian Friederichs, Tim Weyrich, Li-
+nus Franke, Moritz Kappel, Susana Castillo, Marc Stam-
+minger, Martin Eisemann, and Marcus Magnor.
+Effi-
+cient perspective-correct 3D Gaussian splatting using hybrid
+transparency. Comput. Graph. Forum, 44(2), 2025. 2, 3
+[19] Florian Hahlbohm, Linus Franke, Martin Eisemann, and
+Marcus Magnor. Faster-GS: Analyzing and improving Gaus-
+sian splatting optimization. In IEEE/CVF Conf. Comput. Vis.
+Pattern Recog., 2026. 8
+[20] Alex Hanson, Allen Tu, Geng Lin, Vasu Singla, Matthias
+Zwicker, and Tom Goldstein. Speedy-Splat: Fast 3D Gaus-
+sian splatting with sparse pixels and sparse primitives. In
+IEEE/CVF Conf. Comput. Vis. Pattern Recog., 2025. 8
+[21] Peter Hedman, Julien Philip, True Price, Jan-Michael Frahm,
+George Drettakis, and Gabriel Brostow. Deep blending for
+free-viewpoint image-based rendering. ACM Trans. Graph.,
+37(6), 2018. 6
+[22] Tuan Ho and Madhukar Budagavi. Dual-fisheye lens stitch-
+ing for 360-degree imaging. In ICASSP, 2017. 3
+[23] Erwin Hopf.
+Position of entrance pupil for Sigma 8mm
+F3.5 EX DG fisheye. https://pt4pano.com/sites/
+default/files/NPP_Sigma_8mm.pdf, 2009. Ac-
+cessed: 2026-11-16. 6
+[24] Huajian Huang, Yingshu Chen, Longwei Li, Hui Cheng,
+Tristan Braud, Yajie Zhao, and Sai-Kit Yeung. SC-OmniGS:
+Self-calibrating omnidirectional Gaussian splatting. In Int.
+Conf. Learn. Represent., 2025. 3
+9
+
+
+[25] Letian Huang, Jiayang Bai, Jie Guo, Yuanqi Li, and Yanwen
+Guo. On the error analysis of 3D Gaussian splatting and an
+optimal projection strategy. In Eur. Conf. Comput. Vis., 2024.
+2
+[26] Zixun Huang, Cho-Ying Wu, Yuliang Guo, Xinyu Huang,
+and Liu Ren. 3DGEER: 3D Gaussian rendering made ex-
+act and efficient for generic cameras. In Int. Conf. Learn.
+Represent., 2026. 1, 3, 7
+[27] Insta360. Stitching (Insta360 X5 online manual). https:
+//onlinemanual.insta360.com/x5/en- us/
+camera/basicuse/stitching. Accessed: 2026-10-
+05. 5
+[28] Juho Kannala and Sami S. Brandt. A generic camera model
+and calibration method for conventional, wide-angle, and
+fish-eye lenses. IEEE Trans. Pattern Anal. Mach. Intell., 28
+(8):1335–1340, 2006. 3, 5
+[29] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkühler,
+and George Drettakis. 3D Gaussian splatting for real-time
+radiance field rendering. ACM Trans. Graph., 42(4), 2023.
+1, 2, 6
+[30] Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen
+Koltun.
+Tanks and Temples:
+Benchmarking large-scale
+scene reconstruction. ACM Trans. Graph., 36(4), 2017. 6
+[31] Dmytro Kotovenko, Olga Grebenkova, and Björn Ommer.
+EDGS: Eliminating densification for efficient convergence
+of 3DGS. In IEEE/CVF Conf. Comput. Vis. Pattern Recog.,
+2026. 2
+[32] Shreyas Kulkarni, Peng Yin, and Sebastian Scherer. 360Fu-
+sionNeRF: Panoramic neural radiance fields with joint guid-
+ance. In Int. Conf. Intell. Robots Systems, 2023. 3
+[33] Junseo Lee, Sangyun Jeon, Jungi Lee, Junyong Park,
+and Jaewoong Sim.
+GRTX: Efficient ray tracing for 3D
+Gaussian-based rendering.
+In IEEE Int. Symp. High-Perf.
+Comput. Arch., 2026. 2
+[34] Suyoung Lee, Jaeyoung Chung, Jaeyoo Huh, and Ky-
+oung Mu Lee. ODGS: 3D scene reconstruction from om-
+nidirectional images with 3D Gaussian splattings. In Adv.
+Neural Inform. Process. Syst., 2024. 1, 3
+[35] Huapeng Li, Wenxuan Song, Tianao Xu, Alexandre Elsig,
+and Jonas Kulhanek. WaterSplatting: Fast underwater 3D
+scene reconstruction using Gaussian splatting. In Int. Conf.
+3D Vis., 2025. 8
+[36] Junbo Li, Florian Hahlbohm, Timon Scholz, Martin Eise-
+mann, Jan-Philipp Tauscher, and Marcus Magnor. SPaGS:
+Fast and accurate 3D Gaussian splatting for spherical panora-
+mas. Comput. Graph. Forum, 44(4), 2025. 1, 3, 7
+[37] Longwei Li, Huajian Huang, Sai-Kit Yeung, and Hui Cheng.
+OmniGS: Fast radiance field reconstruction using omnidirec-
+tional Gaussian splatting. In IEEE/CVF Winter Conf. App.
+Comput. Vis., 2025. 1, 3
+[38] Qiaoge Li, Itsuki Ueda, Chun Xie, Hidehiko Shishido, and
+Itaru Kitahara. OmniVoxel: A fast and precise reconstruction
+method of omnidirectional neural radiance field. In IEEE
+Global Conf. Consum. Electron., 2022. 3
+[39] Zimu Liao, Siyan Chen, Rong Fu, Yi Wang, Zhongling Su,
+Hao Luo, Li Ma, Linning Xu, Bo Dai, Hengjie Li, Zhilin
+Pei, and Xingcheng Zhang. Fisheye-GS: Lightweight and
+extensible Gaussian splatting module for fisheye cameras. In
+Eur. Conf. Comput. Vis. Worksh., 2024. 1, 3
+[40] Alexander Mai, Peter Hedman, George Kopanas, Dor
+Verbin, David Futschik, Qiangeng Xu, Falko Kuester,
+Jonathan T. Barron, and Yinda Zhang. EVER: Exact vol-
+umetric ellipsoid rendering for real-time view synthesis. In
+IEEE/CVF Int. Conf. Comput. Vis., 2025. 2, 3
+[41] Saswat Subhajyoti Mallick, Rahul Goel, Bernhard Kerbl,
+Markus Steinberger, Francisco Vicente Carrasco, and Fer-
+nando De La Torre. Taming 3DGS: High-quality radiance
+fields with limited resources.
+In ACM SIGGRAPH Asia
+Conf., 2024. 6
+[42] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view syn-
+thesis. In Eur. Conf. Comput. Vis., 2020. 3
+[43] Nicolas Moënne-Loccoz, Ashkan Mirzaei, Or Perel, Ric-
+cardo de Lutio, Janick Martinez Esturo, Gavriel State, Sanja
+Fidler, Nicholas Sharp, and Zan Gojcic. 3D Gaussian ray
+tracing: Fast tracing of particle scenes. ACM Trans. Graph.,
+43(6), 2024. 1, 2, 3, 6
+[44] Thomas Müller, Alex Evans, Christoph Schied, and Alexan-
+der Keller. Instant neural graphics primitives with a multires-
+olution hash encoding. ACM Trans. Graph., 41(4):102:1–
+102:15, 2022. 3
+[45] Dawid Paj ˛ak, Martin Bisson, and Rodolfo Lima. HiGS: A
+hierarchical rendering architecture for real-time 3D Gaussian
+splatting. arXiv preprint arXiv:2606.00352, 2026. 8
+[46] Steven G. Parker, James Bigler, Andreas Dietrich, Heiko
+Friedrich, Jared Hoberock, David Luebke, David McAllis-
+ter, Morgan McGuire, Keith Morley, Austin Robison, and
+Martin Stich. OptiX: A general purpose ray tracing engine.
+ACM Trans. Graph., 29(4), 2010. 2
+[47] Matt Pharr, Wenzel Jakob, and Greg Humphreys. Physically
+Based Rendering: From Theory to Implementation. Morgan
+Kaufmann Publishers Inc., 3rd edition, 2016. 4
+[48] Yohan Poirier-Ginter, Jeffrey Hu, Jean-François Lalonde,
+and George Drettakis. Editable physically-based reflections
+in raytraced Gaussian radiance fields. In ACM SIGGRAPH
+Asia Conf., 2025. 2
+[49] Yohan Poirier-Ginter, Jean-François Lalonde, and George
+Drettakis. GRay: Ray tracing 3D Gaussians near the speed
+of splats. Proc. ACM Comput. Graph. Interact. Tech., 9(1),
+2026. 2, 3, 6
+[50] Lukas Radl, Michael Steiner, Mathias Parger, Alexan-
+der Weinrauch, Bernhard Kerbl, and Markus Steinberger.
+StopThePop: Sorted Gaussian splatting for view-consistent
+real-time rendering. ACM Trans. Graph., 43(4), 2024. 2, 3
+[51] Shiwei Ren, Tianci Wen, Yongchun Fang, and Biao Lu.
+FastGS: Training 3D Gaussian splatting in 100 seconds. In
+IEEE/CVF Conf. Comput. Vis. Pattern Recog., 2026. 8
+[52] Ricoh Company, Ltd. RICOH THETA stitcher user guide.
+https://support.theta360.com/intl/app/
+stitcher/pdf/stitcher_manual_w_en.pdf.
+Accessed: 2026-10-05. 5
+[53] Johannes
+Lutz
+Schönberger
+and
+Jan-Michael
+Frahm.
+Structure-from-motion revisited. In IEEE/CVF Conf. Com-
+put. Vis. Pattern Recog., 2016. 6
+10
+
+
+[54] Otto Seiskari, Jerry Ylilammi, Valtteri Kaatrasalo, Pekka
+Rantalankila, Matias Turkulainen, Juho Kannala, Esa Rahtu,
+and Arno Solin. Gaussian splatting on the move: Blur and
+rolling shutter compensation for natural camera motion. In
+Eur. Conf. Comput. Vis., 2024. 8
+[55] Jiaming Shen, Bolin Song, Zirui Wu, and Yi Xu. OmniN-
+eRF: Hybriding omnidirectional distance and radiance fields
+for neural surface reconstruction.
+In Int. Conf. Comput.
+Model., Simul. Data Anal., 2022. 3
+[56] Changha Shin, Woong Oh Cho, and Seon Joo Kim.
+Seam360GS: Seamless 360◦Gaussian splatting from real-
+world omnidirectional images. In IEEE/CVF Int. Conf. Com-
+put. Vis., 2025. 3, 5
+[57] Xin Sun, Iliyan Georgiev, Yun (Raymond) Fei, and Milos
+Hasan. Stochastic ray tracing of transparent 3D Gaussians.
+In Eurographics Symp. Rendering, 2025. 2
+[58] Matthew Tancik, Ethan Weber, Evonne Ng, Ruilong Li,
+Brent Yi, Justin Kerr, Terrance Wang, Alexander Kristof-
+fersen, Jake Austin, Kamyar Salahi, Abhik Ahuja, David
+McAllister, and Angjoo Kanazawa. Nerfstudio: A modular
+framework for neural radiance field development. In ACM
+SIGGRAPH Conf., 2023. 1
+[59] Radka Tezaur, Avinash Kumar, and Oscar Nestares. A new
+non-central model for fisheye calibration.
+In IEEE Conf.
+Comput. Vis. Pattern Recog. Worksh., 2022. 5
+[60] Guangcong Wang, Peng Wang, Zhaoxi Chen, Wenping
+Wang, Chen Change Loy, and Ziwei Liu. PERF: Panoramic
+neural radiance field from a single panorama. IEEE Trans.
+Pattern Anal. Mach. Intell., 46(10):6905–6918, 2024. 3
+[61] Yujie Wang, Praneeth Chakravarthula, and Baoquan Chen.
+DOF-GS: Adjustable depth-of-field 3D Gaussian splatting
+for post-capture refocusing, defocus rendering and blur re-
+moval.
+In IEEE/CVF Conf. Comput. Vis. Pattern Recog.,
+2025. 8
+[62] Zhou Wang, Alan C. Bovik, Hamid R. Sheikh, and Eero P.
+Simoncelli. Image quality assessment: from error visibility
+to structural similarity. IEEE Trans. Image Process., 13(4):
+600–612, 2004. 6
+[63] Juyang Weng, Paul Cohen, and Marc Herniou.
+Camera
+calibration with distortion models and accuracy evaluation.
+IEEE Trans. Pattern Anal. Mach. Intell., 14(10):965–980,
+1992. 5
+[64] Qi Wu, Janick Martinez Esturo, Ashkan Mirzaei, Nicolas
+Moënne-Loccoz, and Zan Gojcic. 3DGUT: Enabling dis-
+torted cameras and secondary rays in Gaussian splatting. In
+IEEE/CVF Conf. Comput. Vis. Pattern Recog., 2025. 1, 3, 7
+[65] Yifan Wu, Tianyi Cheng, Peixu Xin, and Janusz Konrad.
+FBINeRF: Feature-based integrated recurrent network for
+pinhole and fisheye neural radiance fields. arXiv preprint
+arXiv:2408.01878, 2024. 3
+[66] Peiyu Xu, Shuang Zhao, Xin Sun, Krishna Mullia, Raymond
+Fei, and Iliyan Georgiev. Stochastic ray tracing for the re-
+construction of 3D Gaussian splatting. In IEEE/CVF Conf.
+Comput. Vis. Pattern Recog., 2026. 2
+[67] Dongyu Yan, Guanyu Huang, Fengyu Quan, and Haoyao
+Chen. MSI-NeRF: Linking omni-depth with view synthesis
+through multi-sphere image aided generalizable neural radi-
+ance field. In IEEE/CVF Winter Conf. App. Comput. Vis.,
+2025. 3
+[68] Zhengxian Yang, Fei Xie, Xutao Xue, Rui Zhang, Taicheng
+Huang, Yang Liu, Mengqi Ji, and Tao Yu. DirectFisheye-
+GS: Enabling native fisheye input in Gaussian splatting with
+cross-view joint optimization. In IEEE/CVF Conf. Comput.
+Vis. Pattern Recog., 2026. 1, 3, 7
+[69] Vickie Ye, Ruilong Li, Justin Kerr, Matias Turkulainen,
+Brent Yi, Zhuoyang Pan, Otto Seiskari, Jianbo Ye, Jeffrey
+Hu, Matthew Tancik, and Angjoo Kanazawa.
+gsplat: An
+open-source library for Gaussian splatting. J. Mach. Learn.
+Research, 26(34):1–17, 2025. 1
+[70] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In IEEE/CVF Conf.
+Comput. Vis. Pattern Recog., 2018. 6
+[71] Lingzhe Zhao, Peng Wang, and Peidong Liu.
+BAD-
+Gaussians: Bundle adjusted deblur Gaussian splatting. In
+Eur. Conf. Comput. Vis., 2024. 8
+[72] Yipeng Zhu, Huajian Huang, Tristan Braud, and Sai-Kit Ye-
+ung. UniTriSplat: A unified 3D Gaussian splatting frame-
+work with uniform spherical rasterization for universal cam-
+eras. In Eur. Conf. Comput. Vis., 2026. 3, 7
+[73] Chuanqing Zhuang, Xin Lu, Zehui Deng, Zhengda Lu,
+Yiqun Wang, Junqi Diao, and Jun Xiao. Pose-free omnidi-
+rectional Gaussian splatting for 360-degree videos with con-
+sistent depth priors. arXiv preprint arXiv:2603.23324, 2026.
+3
+[74] Matthias Zwicker, Hanspeter Pfister, Jeroen van Baar, and
+Markus Gross. EWA splatting. IEEE Trans. Vis. Comput.
+Graph., 8(3):223–238, 2002. 1
+11

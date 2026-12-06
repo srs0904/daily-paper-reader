@@ -1,0 +1,6206 @@
+Jojo4D: Bundle Adjustment Strikes Back in Dynamic Scenes
+Johannes Weidenfeller
+Frano Rajiˇc
+Dante Boeri
+Sergey Prokudin
+Siyu Tang
+ETH Z¨urich
+10°
+1°
+0.1°
+H
+i
+4
+D
+P
+e
+r
+p
+e
+t
+u
+a
+S
+y
+n
+4
+D
+C
+H
+A
+R
+G
+E
+M
+C
+R
+L
+M
+V
+-
+K
+u
+b
+r
+i
+c
+D
+e
+x
+Y
+C
+B
+RPE-R
+RPE-t
+Camera Estimation
+25
+50
+75
+H
+i
+4
+D
+P
+e
+r
+p
+e
+t
+u
+a
+S
+y
+n
+4
+D
+C
+H
+A
+R
+G
+E
+M
+C
+R
+L
+M
+V
+-
+K
+u
+b
+r
+i
+c
+D
+e
+x
+Y
+C
+B
+F1@2
+F1@5
+Reconstruction
+Ours
+VGGT-Ω
+ARROW
+Pi3X
+Uncalibrated
+Multi-view Video
+Dense 4D Point Cloud
+Camera Trajectories
+Jojo4D
+Figure 1. Jojo4D takes synchronized, uncalibrated videos from static or moving cameras (left) and recovers camera trajectories and dense,
+time-varying geometry (middle), outperforming baselines in camera estimation and reconstruction across seven datasets (right).
+Abstract
+Accurate 4D reconstruction from a few cameras offers a
+flexible way to reconstruct dynamic scenes for spatial mea-
+surement and robotic interaction. Cameras may be station-
+ary, moving, or mixed, with unknown calibration, making
+joint recovery of camera parameters and evolving scene
+geometry in a shared coordinate frame essential.
+Re-
+cent feed-forward models make dense reconstruction from
+dynamic multi-camera video increasingly accessible, but
+plausible predictions alone do not ensure geometric con-
+sistency.
+Optimization-based methods further refine dy-
+namic multi-camera reconstructions, yet substantial errors
+remain in camera estimation and scene geometry. We in-
+troduce Jojo4D, a robust framework for reconstructing dy-
+namic scenes from as few as two synchronized, uncalibrated
+cameras.
+Starting from feed-forward estimates, Jojo4D
+jointly refines camera intrinsics, poses, and sparse geom-
+etry through robust bundle adjustment on tracks built from
+dense matches. These tracks exploit complementary con-
+straints: synchronized views constrain static and moving
+surfaces alike, while stationary points connect observations
+across time. With the refined cameras fixed, we triangu-
+late reliable anchors and align feed-forward point maps
+to them, extending reconstruction into regions without re-
+liable matches. To assess both camera recovery and dense
+reconstruction, we establish a unified benchmark under a
+common protocol across seven real and synthetic datasets
+with varying camera counts and motion. Jojo4D substan-
+tially reduces camera estimation errors and delivers higher
+average dense-reconstruction F1 scores than feed-forward
+and optimization-based baselines. Project page: https:
+//ethz-vlg.github.io/jojo4d/.
+1. Introduction
+Consider a robot manipulation sequence recorded by a
+fixed camera overlooking a tabletop and a moving camera
+mounted on the robot. The external camera provides con-
+text, while the moving camera reveals details and surfaces
+that may otherwise be occluded. A similar need arises when
+two moving cameras record a human performance or in-
+teraction. In both cases, observing the same surfaces from
+different viewpoints at the same instant provides geometric
+1
+arXiv:2611.37946v1  [cs.CV]  27 Nov 2026
+
+
+constraints on their depth, without requiring those surfaces
+to stay still between frames. Reconstructing these scenes
+in 3D gives robots a geometric understanding of their sur-
+roundings [24], supports rendering dynamic scenes from
+new viewpoints [58], and provides training data for video
+generation and world models [18, 39].
+For uncalibrated videos, realizing this potential requires
+estimating the cameras alongside the changing scene geom-
+etry. Classical structure-from-motion recovers cameras and
+geometry from static scene points [37, 42], treating matches
+on moving objects as outliers rather than reconstructing
+their motion. Monocular methods recover cameras and per-
+frame geometry in dynamic scenes [17, 28], but do not
+jointly exploit observations from several cameras.
+Recent feed-forward models [12, 19, 51] reconstruct
+dynamic scenes from multi-camera video.
+In this set-
+ting, Sun et al. [45] refine camera poses and dense depth
+maps by balancing correspondence errors against deviations
+from monocular depth predictions. Despite these advances,
+substantial errors remain in camera calibration and recon-
+structed scene geometry.
+To improve camera and reconstruction accuracy, we in-
+troduce Jojo4D, a method that estimates camera intrinsics,
+camera poses, and dense point clouds from synchronized,
+uncalibrated videos captured by static, moving, or mixed
+camera setups. We initialize the cameras with aligned feed-
+forward predictions [12] and refine them using sparse tracks
+built from RoMa v2’s correspondences across cameras and
+time [11]. These tracks provide two complementary con-
+straints. Matches between cameras at the same instant con-
+strain their relative poses through both static and moving
+scene points, while tracks within each video connect ob-
+servations across time. Joint bundle adjustment refines the
+cameras and one free 3D point per track, rather than dense
+depth maps regularized toward a learned prediction [45].
+Strict reprojection thresholds suppress inconsistent obser-
+vations without requiring a mask of moving objects.
+With the refined cameras held fixed, we reconstruct the
+scene at each instant by triangulating anchor points where
+multiple matches agree on depth.
+We complete regions
+without reliable matches using dense feed-forward predic-
+tions that we align to nearby anchors in 3D. Both the feed-
+forward models and image matchers can be replaced, allow-
+ing Jojo4D to benefit from advances in either component.
+To evaluate camera estimation and dense reconstruction
+together, we assemble a benchmark spanning seven real and
+synthetic datasets with varying camera counts and motion.
+We evaluate feed-forward and optimization-based methods
+under the same protocol on both tasks, across static, mov-
+ing, and mixed camera configurations. Jojo4D substantially
+reduces relative camera rotation and translation-direction
+errors across datasets compared with feed-forward and
+optimization-based baselines. For dense reconstruction, av-
+erage point-cloud F1 improves over the best baseline from
+65.9% to 80.9% at 2 cm and from 84.7% to 91.5% at 5 cm.
+2. Related Work
+Static scene reconstruction.
+Classical structure-from-
+motion (SfM) recovers cameras and sparse geometry by
+matching image features and minimizing reprojection er-
+ror through bundle adjustment [34, 42, 47].
+Learned
+matching [10, 30, 41], monocular depth and normal pri-
+ors [36, 65], and differentiable optimization [46, 49] im-
+prove the robustness of camera estimation. With the cam-
+eras recovered, multi-view stereo [15, 43, 59] or surface re-
+construction through differentiable rendering [16, 52, 57]
+can provide dense geometry. These pipelines constrain each
+reconstructed point to a fixed 3D position. Jojo4D retains
+this constraint for tracks across time but also uses same-
+instant tracks, which constrain the cameras and geometry
+without requiring the observed surface to remain stationary.
+Feed-forward models recover cameras and dense geom-
+etry from images [23, 26, 29, 50, 54]. Hybrid approaches
+combine these learned predictions with geometric refine-
+ment for SfM and SLAM [6, 9, 27, 31, 32, 35, 37]. Both
+groups assume a static scene. Applying them independently
+at each instant does not enforce a shared coordinate frame
+over time. Jojo4D also combines learned predictions with
+geometric refinement, but jointly estimates cameras across
+views and time.
+Dynamic scene reconstruction.
+Monocular methods re-
+cover cameras and scene geometry from dynamic videos.
+Optimization-based approaches mask or down-weight mov-
+ing observations during camera estimation [17, 28, 64], or
+separate object motion from camera-induced motion be-
+fore bundle adjustment [5]. Learned reconstruction models
+predict per-frame geometry and, in some cases, point mo-
+tion [22, 53, 62, 63]. Reconstructing each video indepen-
+dently, however, does not enforce consistency across cam-
+eras. Jojo4D instead uses synchronized views to constrain
+moving surfaces at each instant and connect the cameras in
+a shared reconstruction.
+Recent feed-forward models also support dynamic
+multi-camera input [19, 51, 56]. ARROW [12] unifies re-
+construction and tracking through point queries over obser-
+vations from different viewpoints and times. Such mod-
+els predict geometry even in image regions without reliable
+matches, but their reconstructions can be geometrically in-
+consistent across views. Jojo4D initializes cameras from
+these predictions, refines them using matches, and fills gaps
+in triangulated geometry with depth from the same models.
+Closest to our setting, Sun et al. [45] extend visual
+SLAM to multiple moving cameras using a spatiotemporal
+connection graph and feed-forward initialization. They then
+refine camera poses and depth maps using wide-baseline
+2
+
+
+optical flow and monocular depth priors, with fixed input
+intrinsics. These priors stabilize refinement but can bias it
+when the predicted depths conflict with image correspon-
+dences. Jojo4D instead optimizes intrinsics, poses, and free
+3D track points without a depth-prior term in bundle ad-
+justment. We use feed-forward predictions for initialization
+and dense completion, not as targets for the bundle-adjusted
+points. Jojo4D substantially improves pose accuracy and
+dense reconstruction over Sun et al. (Tabs. 2 and 3).
+Reconstruction
+benchmarks.
+Existing
+multi-camera
+datasets cover diverse scenes and camera configura-
+tions [4, 20, 33, 45, 60]. The TAPVid-MV benchmark [25]
+unifies point tracking, camera estimation, and reconstruc-
+tion evaluation, but dense ground-truth depth is available
+for only three subsets. We assemble seven existing datasets
+with ground-truth cameras and depth,
+combining its
+Hi4D [60] and Perpetua [25] subsets with Syn4D [20],
+CHARGE [33], MultiCamRobolab [45], MV-Kubric [38],
+and DexYCB [4] for joint evaluation of camera estimation
+and dense reconstruction under a unified protocol.
+3. Method
+Given N synchronized, uncalibrated videos of a dynamic
+scene over T time steps, Jojo4D estimates camera param-
+eters and a dense point cloud at each time step in a shared
+coordinate frame. We denote the image from camera i at
+time step t by Ii,t and call the set of images captured at
+the same time an instant. Figure 2 outlines the pipeline. We
+initialize the cameras and construct a correspondence graph,
+then select tracks for joint bundle adjustment. With the re-
+fined cameras, we triangulate anchor points and complete
+the geometry using feed-forward predictions.
+3.1. Camera Initialization
+Bundle adjustment requires a reliable camera initializa-
+tion. We first predict each camera’s trajectory from its own
+video using ARROW [12], processing chunks of at most 30
+frames. Consecutive chunks share at least 15 frames, which
+we use to align their predictions into one trajectory per cam-
+era (see Sec. A.1 for details). We identify static cameras
+from the rotation and translation in their predicted trajec-
+tories and replace each static trajectory by a single pose.
+These trajectories are initially expressed in separate coordi-
+nate frames, so they still need to be aligned across cameras.
+To align these trajectories, we also run ARROW on all
+cameras at each instant. Every image then has two predicted
+poses, one from its video and one from its instant, which
+should agree once both are expressed in a shared frame. We
+therefore estimate one similarity transform per video and
+one per instant. Over all instants, we first robustly aver-
+age rotations and reject inconsistent image pairs, then esti-
+mate scales from depth ratios and translations from camera
+centers using alternating medians. We retain the per-video
+trajectories, each aligned by one transform, and discard the
+auxiliary per-instant predictions (see Sec. A.2 for details).
+We obtain one intrinsic matrix per camera by taking the
+element-wise median of its per-video ARROW estimates.
+Together with the aligned trajectories, these camera param-
+eters initialize the bundle adjustment described in Sec. 3.4.
+3.2. Correspondence Graph
+Camera refinement and dense reconstruction both rely on
+correspondences across views and over time. We represent
+the matched images as an undirected graph G = (V, E),
+whose vertices are the frames (i, t) and whose edges are
+the image pairs that we match. For every edge, we run
+RoMa v2 [11] bidirectionally, which yields a dense warp
+in each direction together with a per-pixel confidence.
+Exhaustive matching includes
+ NT
+2
+
+frame pairs, which
+quickly becomes infeasible. We therefore match only three
+kinds of frame pairs (see Sec. A.3 for an illustration).
+First, we exhaustively match all camera pairs at each in-
+stant. Since these images capture the scene at the same
+time, their matches let us triangulate both static and mov-
+ing points.
+Second, we connect consecutive frames of
+each video.
+Third, to bridge distant time steps without
+long chains of consecutive matches, we mark every fifth
+frame of a video as a keyframe and match it to the next
+five keyframes. Long-range matches connect keyframe in-
+dices (0, 8), (8, 16), . . ., then (0, 16), (16, 32), . . ., doubling
+the spacing at each level, so that any two keyframes are
+linked through O(log T) matches. The resulting graph has
+O(N 2T) edges and thus grows only linearly with the num-
+ber of time steps.
+3.3. Track Selection
+We group the dense pairwise matches into a sparse set of
+tracks for bundle adjustment, each representing observa-
+tions of one scene point. For an edge between two frames
+a, b ∈V, let Wa→b(p) denote the location in frame b
+that RoMa v2 predicts for a pixel p of frame a, and let
+ca→b(p) ∈[0, 1] denote its certainty. We measure the con-
+sistency of a match by its round trip error
+ra→b(p) =
+Wb→a
+ Wa→b(p)
+
+−p
+
+2.
+(1)
+We retain a match only if its certainty exceeds 0.5 and its
+round-trip error is below τr, a threshold of two pixels scaled
+from RoMa v2’s output grid to image coordinates.
+To link the cameras at each instant, we construct single-
+instant tracks. In every image, we randomly sample up to
+1024 pixels that have an accepted match. Each sampled
+pixel forms one track together with its accepted matches in
+the other cameras at the same instant. Since all observations
+of such tracks are captured simultaneously, they constrain
+the cameras through static and moving scene points alike.
+3
+
+
+Synchronized
+multi-view videos
+ARROW
+RoMa v2
+Depth maps
+Camera parameters
+Section 3.1
+Aligned cameras
+Initialize: triangulate X
+Pass 1: refine K, E, X
+Filter error > 0.5 px
+Pass 2: refine K, E, X
+Section 3.4
+Bundle adjustment
+Section 3.2
+Correspondence graph
+Single-instant
+Multi-instant
+Selected tracks (Section 3.3)
+Sparse
+reconstruction
+Section 3.5
+Anchors
+Section 3.6
+4D point cloud
+t1
+t2
+tT
+Figure 2. Method overview. Jojo4D takes synchronized, uncalibrated videos as input. We align per-video ARROW [12] camera pre-
+dictions into a shared coordinate frame (Sec. 3.1) and build a RoMa v2 [11] correspondence graph (Sec. 3.2), from which we select
+tracks (Sec. 3.3). Two bundle adjustment passes refine the cameras with reprojection-error filtering in between (Sec. 3.4). With the cam-
+eras fixed, we triangulate anchors from the dense matches (Sec. 3.5) and align feed-forward geometry to them, completing a point cloud
+at each instant (Sec. 3.6).
+To constrain each moving camera’s trajectory, we fur-
+ther construct multi-instant tracks. We sample 1024 pixels
+per frame and follow them through the video by chaining
+RoMa warps, retaining only observations reached through
+accepted matches. We keep tracks that span at least four
+time steps. To limit the optimization cost, we subsample
+each track to at most 24 observations (see Sec. A.4).
+3.4. Bundle Adjustment
+We jointly refine the cameras and 3D points using both
+single-instant and multi-instant tracks.
+Each camera has
+time-invariant intrinsics Ki
+= (fx,i, fy,i, cx,i, cy,i) and
+poses Ei,t that are shared across time for static cameras and
+estimated per frame for moving cameras. For each track j,
+we optimize one 3D point Xj to explain its observations
+uj,i,t in frames Oj by minimizing
+X
+j
+X
+(i,t)∈Oj
+ρ
+π(Ki, Ei,t, Xj) −uj,i,t
+2
+2
+
++ Eprior, (2)
+where π is the pinhole projection and ρ is a Cauchy loss [1]
+with a strict scale of only 0.05 pixels, reducing the influence
+of observations inconsistent with their track’s 3D point. To
+stabilize intrinsics estimation without forcing all cameras to
+share one calibration, we softly couple the intrinsics Ki to
+a shared, optimized anchor ¯K through
+Eprior = w
+X
+i
+log
+ 1 + ∥D−1(Ki −¯K)∥2
+2
+
+,
+(3)
+where D is a diagonal scaling matrix that normalizes the pa-
+rameter differences and w controls the prior strength. This
+robust penalty encourages similar intrinsics while allowing
+cameras to differ when supported by the observations. We
+z ¤
+¿d
+source pixel
+matches
+density
+viewing ray
+Figure 3. Depth vote illustration. The source pixel p is matched
+to other frames (crosses). Circles mark projections of the same
+3D point and lines show epipolar lines. Matches that agree (solid)
+or disagree (dashed) with the peak above τd are shown as colored
+curves of their weighted contributions, with their sum in gray.
+run two passes of bundle adjustment, each for up to 50 it-
+erations. After the first pass, we remove observations with
+reprojection errors above 0.5 pixels and tracks with fewer
+than two remaining observations. The second pass refines
+the surviving tracks, starting from the cameras and points of
+the first pass (see Sec. A.5 for details and additional solver
+settings).
+3.5. Anchor Triangulation
+With the cameras fixed by bundle adjustment, we triangu-
+late anchor points for as many pixels as possible. We follow
+the dense warps to find matches that agree on depth.
+Let X(z) = ci,t + z d(p) be the viewing ray of a pixel p
+in frame (i, t), on which we seek its depth z. We treat every
+match m of p, with certainty cm and round-trip error rm, as
+4
+
+
+0 cm
+10 cm
+(a) Image
+(b) Anchors
+(c) ARROW
+(d) Global fit
+(e) Local fit
+Figure 4. Point cloud completion on CHARGE. (a) Input, (b) triangulated anchors, (c) ARROW [12] predictions, (d) global alignment,
+and (e) local depth correction. Colors show nearest-ground-truth distances at the same instant (linear scale, capped at 10 cm).
+a noisy observation of this depth. A match constrains the
+depth less the higher its round-trip error, the further it lies
+from the epipolar line of p, and the lower its parallax.
+To model this, we assign each match a noise level that
+grows with its round-trip error, σ2
+m = σ2
+0 + 1
+2r2
+m. We model
+the position of each match as the projection of the true point
+perturbed by isotropic Gaussian noise, with standard devi-
+ation σm. Expressed along the viewing ray, this yields a
+density pm(z) over log depth for every match. Its peak is
+narrower and higher the stronger the parallax of the match,
+and its mass decays with the distance of the match from the
+epipolar line (Fig. 3, see Sec. A.6 for the exact form).
+For a set of matches M, we average these densities
+weighted by the match certainty and approximate the mode,
+pM(z) =
+P
+m∈M cm pm(z)
+P
+m∈M cm
+,
+z∗≈arg max
+z
+pM(z).
+(4)
+We accept z∗if pM(z∗) reaches a threshold τd and retain
+this score as its confidence. Mode selection reduces the in-
+fluence of incorrect matches as long as they do not agree
+with each other. We then refine the point by a weighted
+triangulation, in which each match is weighted by its cer-
+tainty and its agreement with z∗(see Sec. A.6). We find
+same-instant matches more reliable and therefore first es-
+timate the depth from them alone, repeating the procedure
+with the matches across time if this estimate is rejected.
+3.6. Point Cloud Completion
+The triangulated anchors are accurate, but they do not cover
+every pixel. We fill the gaps with ARROW [12] point pre-
+dictions aligned to our reconstruction (Fig. 4). Throughout
+completion, we use our fixed, bundle-adjusted cameras.
+We first pair each anchor with the ARROW point pre-
+dicted at the same pixel, discarding pairs with low AR-
+ROW confidence. A single similarity transform fitted to all
+pairs then places the ARROW predictions in our coordinate
+frame. It cannot, however, correct errors in their relative
+depths, so we refine the alignment locally.
+Let ˆz(p) denote the aligned ARROW depth at pixel p,
+measured in our camera. We scale it by the depth ratios of
+nearby pairs,
+z(p) = ˆz(p) exp
+ P
+q wq(p) log
+ z∗(q)/ˆz(q)
+
+1 + P
+q wq(p)
+!
+,
+(5)
+Table 1. Benchmark datasets. Our benchmark spans diverse dy-
+namic scenes and camera configurations. We list static (S) and
+moving (M) cameras per scene and the evaluated subset sizes.
+Dataset
+Data
+Content
+S
+M Subset sizes Clips
+Hi4D [60]
+rendered two people
+4
+4
+2, 4, 8
+144
+Perpetua [25]
+synthetic people indoors
+0
+4
+2, 4
+42
+Syn4D [20]
+synthetic characters
+4
+4
+2, 4, 8
+125
+CHARGE [33]
+synthetic characters
+4
+4
+2, 4, 8
+24
+MultiCamRobolab [45] real
+robots, people
+0
+2
+2
+18
+MV-Kubric [38]
+synthetic falling objects
+10
+0
+10
+10
+DexYCB [4]
+real
+hand, objects
+8
+0
+8
+10
+where z∗(q) is the anchor depth at pixel q and the sums
+run over nearby anchors of the same image. The Gaussian
+weights wq(p) decrease with the 3D distance between the
+backprojections of ˆz(p) and ˆz(q), limiting the influence of
+nearby pixels on distant surfaces. We place each corrected
+depth on its pixel’s viewing ray and fill only confident AR-
+ROW predictions away from depth discontinuities, keeping
+all anchors unchanged (Sec. A.7).
+4. Experiments
+Datasets.
+We establish a benchmark for camera estima-
+tion and dense reconstruction from seven existing multi-
+view datasets (Tab. 1).
+All seven provide synchronized
+videos of dynamic scenes together with ground-truth cam-
+era parameters and depth maps. We use the first 150 frames
+of each sequence, or the full sequence if shorter. Combining
+these sequences with the listed camera subsets yields 373
+evaluation clips with two to ten cameras (details in Sec. B).
+ARROW, which Jojo4D also uses, was trained on Syn4D, so
+comparisons on this dataset are not training-data matched.
+Baselines.
+We compare Jojo4D with the feed-forward
+models VGGT [50], VGGT-Ω[51], Pi3X [56], π4 [55],
+OmniX [19] and ARROW [12], which jointly process im-
+ages from multiple cameras. We also evaluate the monocu-
+lar methods Any4D [22], V-DPM [44] and MegaSaM [28],
+and the multi-view optimization-based method of Sun et
+al. [45], whose intrinsics are fixed to those of its Pi3X ini-
+tialization. The monocular methods reconstruct each video
+independently, so we align their reconstructions using the
+same procedure as our camera initialization (Sec. 3.1).
+5
+
+
+Table 2. Camera estimation. Jojo4D achieves the lowest average pose and intrinsics errors. Each setting reports the median over its
+scenes. Avg. first averages settings within each dataset, then averages over all seven datasets. Dark and light green mark the best and
+second best results. R, t and FoV are in degrees, ATEn and f in percent, and lower is better (additional results in Sec. E.1).
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric DexYCB
+Avg.
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+8 cam
+2 cam
+10 cam
+8 cam
+Method
+R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓
+R↓
+t↓
+R↓
+t↓
+R↓t↓ATEn ↓f ↓FoV↓
+Feed-forward
+VGGT [50]
+1.3 2.0 2.4 3.3 2.3 2.8 2.2 4.7
+15
+14
+.97 2.7 1.2 2.7 1.8 3.2 .55 7.1 2.2 6.6 2.0 7.0 .86 4.2
+9.7
+7.2
+2.7
+3.3
+3.8 5.2
+2.6
+4.0
+1.7
+VGGT-Ω[51]
+.40 1.0 .64 1.1 .69 1.1 .38 .87 .93 1.5 .53 1.2 .56 1.1 .81 1.4 .22 3.0 .98 4.1 1.1 2.6 .84 2.2
+.81
+.75
+1.5
+1.0
+.83 1.5
+.49
+1.3
+.57
+Pi3X [56]
+.49 1.2 .83 1.2 1.0 1.3 .82 2.0 1.7 2.8 .50 1.8 .62 1.6 .85 1.7 .49 5.6 .93 5.6 1.1 5.6 .90 2.9
+7.8
+8.8
+1.5
+1.5
+2.0 3.4
+1.5
+5.9
+2.1
+π4 [55]
+.53 .88 .69 .92 .68 1.0 .50 .99 .62 1.1 .29 .80 .32 .72 .31 .51 .42 2.8 .84 2.0 .90 2.0 .88 2.4
+.31
+.26
+1.2
+1.1
+.66 1.2
+.37
+1.1
+.44
+OmniX [19]
+1.4 1.3 1.8 1.6 2.4 1.9 1.0 1.4 2.6 3.3 .71 1.1 .62 1.2 1.7 1.6 .30 3.3 1.5 6.0 .97 3.4 .98 2.3
+1.6
+1.4
+2.1
+1.6
+1.5 2.1
+.71
+8.4
+3.3
+ARROW-FF [12]
+.70 1.1 .94 1.0 1.1 1.3 .64 1.3 1.5 1.9 .41 .92 .48 .80 .66 .78 .36 2.3 .73 1.7 .68 1.7 .85 2.5
+1.5
+1.3
+1.9
+1.4
+1.0 1.5
+.51
+.96
+.41
+Monocular, per video
+Any4D [22]
+2.3 4.4 2.3 3.0 2.0 2.7 3.0 7.2 3.1 5.7 .98 4.9 1.0 4.0 .89 2.3 1.9
+26
+1.6 9.6 1.4
+10
+1.4 7.9
+1.1
+.92
+1.5
+1.1
+1.7 5.5
+2.2
+11
+4.6
+V-DPM [44]
+1.1 2.8 1.1 2.2 1.1 1.9 2.0 3.7 2.3 4.3 1.2 6.5 .97 5.2 .91 3.0 2.3
+34
+1.8
+12
+1.7
+11
+1.1 8.0
+1.1
+.90
+1.5
+1.0
+1.4 5.8
+2.1
+7.8
+3.2
+MegaSaM [28]
+.64 1.1 .68 1.1 .76 1.2 .35 .86 .96 1.8 .28 .33 .35 .57 .37 .42 .84 2.6 1.2 2.0 .92 1.8 .87 2.5
+1.1
+.92
+1.5
+1.0
+.87 1.4
+.59
+9.0
+4.5
+Multi-view optimization
+Sun et al. [45]
+1.2 2.2 1.2 1.6 1.3 1.7 2.6 4.3 7.3
+11
+1.1 1.9 1.0 1.5 1.3 1.3 .86 6.1 2.0 3.7 1.2 3.4 .91 2.8
+1.4
+1.7
+1.5
+1.2
+1.8 3.0
+1.7
+5.8
+2.1
+Jojo4D (init only) .70 1.0 .73 .99 .79 1.1 .56 .79 .72 .97 .38 .54 .40 .69 .41 .47 .42 3.1 .70 2.2 .59 1.8 .87 2.4
+1.1
+.92
+1.5
+1.0
+.83 1.3
+.47
+3.0
+1.2
+Jojo4D (ours)
+.02 .02 .01 .01 .01 .01 .09 .21 .10 .17 .04 .06 .03 .03 .02 .02 .02 .13 .02 .06 .01 .04 .84 2.4
+.07
+.06
+1.5
+1.0
+.36 .54
+.13
+.63
+.29
+4.1. Camera Estimation
+We evaluate camera poses with relative rotation and
+translation-direction errors [50] (RPE-R and RPE-t), which
+require no alignment to the ground truth. For each scene, we
+average these errors over all valid image pairs across cam-
+eras and time. We also report the normalized absolute tra-
+jectory error (ATEn), which measures the root mean square
+camera-center error after a single joint similarity alignment
+across cameras and time, normalized by the extent of the
+ground-truth cameras. For intrinsics, we report relative fo-
+cal length and absolute field-of-view errors (see Sec. E.1).
+Table 2 compares camera estimation across all seven
+datasets. Compared with the best baseline for each met-
+ric, Jojo4D reduces the dataset-averaged rotation error from
+0.66◦to 0.36◦and the translation error from 1.2◦to 0.54◦.
+Our initialization alone performs similarly to the feed-
+forward baselines, so this gain stems from the bundle ad-
+justment. The relative focal length error drops from 0.96%
+to 0.63% and the field-of-view error from 0.41◦to 0.29◦.
+On MultiCamRobolab, our rotation error matches the
+best baseline at the reported precision. On DexYCB, our
+translation error matches the best baseline, but π4 has lower
+rotation error (1.2◦vs. 1.5◦). On MultiCamRobolab, the
+methods agree more closely with each other than with the
+ground truth, which suggests that the ground-truth accuracy
+limits the comparison (see Sec. E.1).
+Figure 5 shows that our trajectories are better aligned
+with the ground truth and contain fewer outliers. The base-
+lines often estimate the correct coarse shape of a trajectory,
+whereas ours are more accurate on a fine scale and typi-
+cally better aligned with respect to one another. Additional
+camera-estimation metrics are reported in Sec. E.1.
+4.2. Point Cloud Reconstruction
+We align each reconstructed scene to the ground truth with
+a single similarity transform, initialized from predicted and
+ground-truth 3D points at corresponding pixels and refined
+with trimmed ICP [2, 7]. We then report the F1 score of
+accuracy and completeness at distance thresholds of 2 cm
+and 5 cm. For methods with per-point confidence, we report
+the area under the accuracy–completeness curve (AUC) (see
+Sec. E.2).
+Jojo4D has the highest average F1 and AUC across the
+seven datasets at both distance thresholds (Tab. 3). Com-
+pared with the best baseline, π4, Jojo4D raises F1 from
+65.9% to 80.9% at 2 cm and from 84.7% to 91.5% at 5 cm.
+The gain is largest at the stricter threshold, where the accu-
+racy of the cameras and of the triangulated points matters
+most. Jojo4D also improves AUC over π4 from 59.5% to
+74.2% at 2 cm and from 83.7% to 87.9% at 5 cm.
+Figure 6 shows that our reconstructions reach similar
+coverage to the feed-forward baselines while reducing geo-
+metric errors on both moving objects and the background.
+4.3. Camera Estimation Ablations
+Table 4 shows results for different ablations of our cam-
+era estimation algorithm. We ablate on 48 scenes, six from
+each setting with two and four cameras of Hi4D, Perpetua,
+Syn4D and CHARGE, and average them as in Tab. 2.
+Camera initialization.
+We replace our camera ini-
+tialization, which stitches per-video predictions and aligns
+them globally (Sec. 3.1), by a single ARROW prediction
+for the images of all cameras and time steps at once. On
+its own, this joint prediction is a less robust initialization
+than our stitched per-video trajectories. Over all benchmark
+scenes, its rotation error exceeds 2◦on 23 scenes, compared
+to 11 for our initialization. The bundle adjustment corrects
+most of these errors, so both initializations lead to similar fi-
+nal relative-pose errors, with a slightly higher RPE-R for the
+joint prediction (0.15◦versus 0.12◦). With Pi3X in place
+of ARROW in our initialization, the RPE-R increases from
+0.12◦to 0.24◦, while the intrinsics remain as accurate.
+6
+
+
+CHARGE, 2 cameras
+Perpetua, 4 cameras
+Syn4D, 4 cameras
+Hi4D, 8 cameras
+Jojo4D (ours)
+Best baseline
+Second baseline
+Ground truth
+Jojo4D (ours)
+VGGT-Ω
+OmniX
+ARROW-FF
+MegaSaM
+Figure 5. Qualitative comparison of camera trajectories. Camera trajectories estimated by our method (top row) and by the best and
+second-best baseline by RPE-R on each scene (middle and bottom rows), aligned to the ground truth (black).
+Table 3. Point cloud reconstruction. Jojo4D achieves the highest average F1 and AUC at both thresholds. Each setting reports the median
+over its scenes, and Avg. averages settings within each dataset, then over all seven datasets. Dark and light green mark the best and second
+best results. F2, F5 and A2, A5 are the F1 score and AUC in percent at 2 cm and 5 cm (higher is better). A dash indicates that AUC is
+unavailable for methods without confidence scores needed to trace the accuracy–completeness curve (additional results in Sec. E.2).
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Avg.
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+8 cam
+2 cam
+10 cam
+8 cam
+Method
+F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑
+F2 ↑
+F5 ↑
+F2 ↑F5 ↑F2 ↑F5 ↑A2 ↑A5 ↑
+Feed-forward
+VGGT [50]
+37.9 66.3 31.5 58.9 41.7 66.6 41.3 68.5
+7.5
+22.9 24.9 51.1 25.3 55.4 24.2 52.0 33.6 60.8 25.0 52.1 27.2 56.0 57.6 82.9
+18.2
+43.3
+77.2 90.9 38.3 62.3 27.3 54.5
+VGGT-Ω[51]
+66.6 86.8 63.9 84.7 67.4 84.4 68.6 90.0 53.6 81.3 40.4 68.1 48.4 70.3 46.1 70.6 41.7 66.1 35.6 60.0 41.3 62.9 65.4 88.2
+33.0
+68.0
+90.6 96.0 57.2 79.4 49.6 77.1
+Pi3X [56]
+63.9 88.0 60.0 84.1 62.8 84.1 61.0 81.5 37.3 68.3 42.0 69.0 46.7 72.1 42.8 71.0 43.5 68.7 37.8 62.6 36.8 59.9 61.3 85.9
+18.7
+46.9
+89.0 96.4 51.9 74.8 40.5 68.4
+π4 [55]
+66.6 87.4 65.3 84.1 71.6 88.2 68.3 87.7 64.9 85.2 55.6 74.8 59.7 78.0 61.2 77.5 44.1 70.4 43.8 65.8 51.6 70.5 64.2 87.9
+64.6
+89.5
+92.4 96.9 65.9 84.7 59.5 83.7
+OmniX [19]
+65.4 88.2 63.0 85.8 64.1 86.1 51.8 78.5 25.1 56.8 42.9 68.4 48.1 73.0 46.9 72.2 48.0 70.7 28.3 55.7 36.7 62.6 65.4 88.7
+21.7
+51.7
+89.9 95.9 51.9 75.0 42.8 69.7
+ARROW-FF [12]
+68.8 88.8 68.0 88.2 68.1 86.1 59.9 87.1 47.3 78.5 55.9 77.1 61.3 79.4 60.8 79.4 46.4 67.7 41.7 64.5 44.8 67.9 63.8 88.3
+33.0
+68.4
+90.9 95.4 59.0 81.1 49.5 78.1
+Monocular, per video
+Any4D [22]
+15.6 40.6 17.2 38.9 18.6 40.7 24.2 53.7 20.9 49.0 14.4 42.8 18.2 44.0 20.5 42.8 11.6 29.8 13.0 32.4 16.8 37.5 33.3 65.5
+14.8
+41.3
+74.3 86.4 27.7 51.6 17.5 41.6
+V-DPM [44]
+41.5 68.7 32.1 59.8 37.8 65.3 27.5 59.1 25.6 50.5 17.2 39.7 15.9 37.3 17.0 36.8 18.4 40.1 12.4 30.3 17.3 38.7 49.2 74.3
+16.1
+42.5
+69.2 85.0 33.0 56.5 21.7 48.2
+MegaSaM [28]
+43.2 68.3 14.5 36.5 15.8 40.4 30.6 54.9 27.2 56.5 39.0 63.2
+8.2
+25.6 11.3 35.5 21.9 42.8 14.1 29.9 15.1 31.6 43.4 71.6
+8.0
+20.8
+76.0 87.4 31.1 51.4
+–
+–
+Multi-view optimization
+Sun et al. [45]
+22.5 51.7 37.3 60.7 35.9 58.2
+9.3
+23.6
+5.8
+17.4 10.2 29.0 24.5 50.0 25.9 49.9 31.2 59.0 24.0 47.9 38.8 61.0 63.0 82.7
+12.3
+32.9
+89.9 94.8 36.6 55.2
+–
+–
+Jojo4D (anchors only) 84.3 89.8 84.8 88.8 93.4 96.5 56.7 67.7 54.7 67.5 70.5 84.6 78.2 90.1 82.1 92.4 73.7 83.6 72.4 79.8 79.5 86.3 61.3 80.5
+91.6
+95.3
+91.5 95.8 77.1 86.2 66.6 77.8
+Jojo4D (ours)
+88.6 96.6 87.1 93.5 94.1 98.1 72.9 90.2 70.3 89.3 70.7 86.9 78.3 90.8 82.0 92.8 73.7 84.5 72.9 80.4 79.2 86.9 67.7 87.9
+91.5
+96.7
+93.2 96.3 80.9 91.5 74.2 87.9
+Track selection.
+We run the bundle adjustment with
+only single-instant tracks and with only multi-instant tracks
+(Sec. 3.3). Both variants increase the rotation and transla-
+tion errors by a factor of at least 4.7, so neither type of track
+alone constrains the cameras sufficiently.
+Shared intrinsics prior.
+Without the prior that ties
+the intrinsics of cameras with similar initial intrinsics
+(Sec. A.5), the intrinsics are estimated less accurately. The
+focal length error grows from 0.064% to 0.17% and the
+field-of-view error from 0.023◦to 0.065◦. Since the poses
+are estimated jointly with the intrinsics, the rotations de-
+grade as well, and RPE-R increases from 0.12◦to 0.15◦,
+while RPE-t remains at 0.17◦.
+Matching backbone. Reducing RoMa v2’s resolution
+to 512 px or replacing it with RoMa v1 increases RPE-R
+from 0.12◦to 0.18◦and 0.54◦, respectively. This indicates
+that correspondence accuracy can limit camera accuracy.
+Table 4. Ablation of the camera estimation. Dark and light green
+mark the best and second best results.
+Variant
+R↓
+t↓
+ATEn ↓f ↓FoV↓
+ARROW [12] feed-forward initialization
+.147 .187
+.079
+.047 .018
+Pi3X [56] instead of ARROW
+.244 .333
+.173
+.048 .017
+Single-instant tracks only
+3.13 6.83
+8.00
+.534 .190
+Multi-instant tracks only
+.568 2.53
+1.06
+1.37 .531
+First BA pass only (with weak-frame fallback) .129 .189
+.066
+.071 .025
+Without shared intrinsics prior
+.152 .172
+.062
+.168 .065
+RoMa v2 [11] at 512 px
+.178 .259
+.088
+.269 .091
+RoMa v1 [10]
+.540 .860
+.489
+.109 .039
+Jojo4D (ours)
+.120 .174
+.060
+.064 .023
+7
+
+
+Syn4D, 2 cameras
+CHARGE, 4 cameras
+Hi4D, 8 cameras
+MV-Kubric, 10 cameras
+Ground truth
+Jojo4D (ours)
+Baseline
+F2 = 76.4
+F5 = 91.4
+Pi3X
+F2 = 46.8
+F5 = 74.5
+F2 = 77.7
+F5 = 84.5
+OmniX
+F2 = 30.5
+F5 = 58.8
+F2 = 94.5
+F5 = 97.4
+Sun et al.
+F2 = 26.1
+F5 = 48.9
+F2 = 82.9
+F5 = 87.9
+ARROW
+F2 = 18.3
+F5 = 48.7
+20 cm
+0 cm
+Figure 6. Qualitative comparison of point clouds. Each column shows one instant, with ground truth, Jojo4D and a baseline from top to
+bottom. Above the diagonal we show image colors, below it the nearest ground-truth error (0–20 cm). Tags report F2 and F5 (%).
+Table 5. Ablation of the dense reconstruction. Metrics as in
+Tab. 3, with the Chamfer distance (CD) in centimeters capped at
+5 cm. Dark and light green mark the best and second best results.
+F1↑
+Acc.↑
+Comp.↑
+AUC↑
+CD↓
+Variant
+2 cm 5 cm 2 cm 5 cm 2 cm 5 cm 2 cm 5 cm
+Dense target, ARROW points only
+65.6
+81.0
+75.2
+90.5
+59.8
+74.6
+52.0
+72.2
+1.81
+Sparse target, ARROW points only 63.4
+79.6
+71.8
+89.1
+58.0
+73.6
+49.8
+70.8
+1.91
+Sparse target, anchors + ARROW
+75.6
+88.3
+80.6
+92.3
+71.6
+84.7
+68.1
+83.1
+1.40
+One similarity per video
+74.1
+87.3
+78.8
+91.0
+70.3
+84.0
+67.0
+82.4
+1.47
+Scale and shift per image
+74.5
+88.0
+79.3
+91.8
+70.7
+84.5
+67.2
+82.8
+1.44
+Pi3X [56] instead of ARROW
+72.6
+84.2
+82.2
+92.6
+65.1
+77.1
+62.6
+75.9
+1.50
+π4 [55] instead of ARROW
+75.8
+85.8
+88.5
+96.4
+67.0
+77.7
+65.0
+77.0
+1.37
+Jojo4D (ours)
+76.0
+88.7
+81.0
+92.8
+71.9
+85.1
+68.4
+83.4
+1.38
+4.4. Depth Completion Ablations
+Table 5 ablates the dense reconstruction (Sec. 3.6) on the
+same scenes. Unless stated otherwise, all variants use the
+same cameras and the same ARROW predictions.
+Triangulated points. Replacing our triangulated points
+with aligned ARROW predictions at every pixel lowers F1
+at 2 cm from 76.0% to 65.6%. On all 48 scenes, keeping our
+triangulated points gives higher F1 than using the aligned
+feed-forward points that would replace them. Across the
+full benchmark, completing our points with ARROW raises
+average F1 at 2 cm from 77.1% to 80.9% (Tab. 3).
+Alignment target.
+When our triangulated points are
+kept, aligning ARROW to the sparse points of the bundle
+adjustment instead of our dense anchors yields a similar
+F1 score at 2 cm (75.6% versus 76.0%). When ARROW
+replaces all our points, however, aligning it to the sparse
+points lowers F1 from 65.6% to 63.4% at 2 cm.
+Local fit. Replacing our local fit by a single similarity
+transform per video or by a scale and shift per image low-
+ers the F1 score at 2 cm from 76.0% to 74.1% and 74.5%,
+respectively. The gain is small on average but consistent,
+as the local fit improves 42 of the 48 scenes over a single
+similarity transform per video.
+Backbone. Replacing ARROW with Pi3X for both cam-
+eras and completion yields slightly more accurate but less
+complete point clouds, lowering F1 at 2 cm from 76.0%
+to 72.6%. With π4, F1 nearly matches ARROW at 2 cm
+(75.8%) but drops from 88.7% to 85.8% at 5 cm.
+4.5. Limitations
+Jojo4D assumes synchronized videos and does not estimate
+timing offsets between cameras. Its clip-level matching and
+optimization run offline, not in real time (Sec. D). Our abla-
+tions test individual Jojo4D components, but attributing the
+gains over Sun et al. [45] to specific design choices remains
+difficult because the pipelines differ in matching, scene rep-
+resentation, and optimization. We compute local correc-
+tions per image without an explicit temporal-consistency
+constraint, so filled regions may flicker over time.
+5. Conclusion
+We introduce Jojo4D, a method for reconstructing dy-
+namic scenes from synchronized,
+uncalibrated multi-
+camera video. Jojo4D uses image correspondences to refine
+cameras and triangulate geometry, then aligns feed-forward
+predictions to complete regions without reliable matches.
+This combines the precision of geometric refinement with
+the coverage of learned reconstruction. Our unified evalu-
+ation across seven existing datasets shows gains in camera
+estimation and dense reconstruction across static, moving,
+and mixed camera configurations.
+8
+
+
+Acknowledgments
+This work was supported by the Swiss AI Initiative under
+project ID abs33 with computational resources provided by
+the Swiss National Supercomputing Centre on the Alps in-
+frastructure. This work was also supported by the ETH Fu-
+ture Computing Laboratory. We thank Fabio Di Meo for his
+exploratory work on multi-view 4D reconstruction, Guido
+Caccianiga for sharing MV-dVRK surgical footage for our
+teaser, and Zador Pataki for proofreading the manuscript.
+LLM Usage Statement
+We used OpenAI Codex and Anthropic Claude to assist
+with method development, coding and debugging, ex-
+periment orchestration and analysis, figure preparation,
+literature checks, and manuscript drafting and revision;
+the authors directed this work and take full responsibility
+for the submitted content, results, and scientific claims.
+References
+[1] Jonathan T. Barron. A general and adaptive robust loss func-
+tion. In CVPR, 2019. 4
+[2] Paul J. Besl and Neil D. McKay. A method for registration
+of 3-d shapes. IEEE TPAMI, 1992. 6, 23
+[3] Daniel J. Butler, Jonas Wulff, Garrett B. Stanley, and
+Michael J. Black. A naturalistic open source movie for op-
+tical flow evaluation. In European Conference on Computer
+Vision (ECCV), 2012. 12, 28
+[4] Yu-Wei Chao, Wei Yang, Yu Xiang, Pavlo Molchanov,
+Ankur Handa, Jonathan Tremblay, Yashraj S. Narang, Karl
+Van Wyk, Umar Iqbal, Stan Birchfield, Jan Kautz, and Dieter
+Fox. DexYCB: A benchmark for capturing hand grasping of
+objects. In CVPR, 2021. 3, 5, 19
+[5] Weirong Chen, Ganlin Zhang, Felix Wimbauer, Rui Wang,
+Nikita Araslanov, Andrea Vedaldi, and Daniel Cremers.
+Back on track: Bundle adjustment for dynamic scene recon-
+struction. In ICCV, 2025. 2
+[6] Yutong Chen,
+Yiming Wang,
+Xucong Zhang,
+Sergey
+Prokudin, and Siyu Tang. GGPT: Geometry-grounded point
+transformer. In CVPR, 2026. 2
+[7] Dmitry Chetverikov, Dmitry Svirko, Dmitry Stepanov, and
+Pavel Krsek. The trimmed iterative closest point algorithm.
+In ICPR, 2002. 6, 23
+[8] Daniel DeTone, Tomasz Malisiewicz, and Andrew Rabi-
+novich. SuperPoint: Self-supervised interest point detection
+and description. In CVPRW, 2018. 27
+[9] Bardienus Duisterhof, Lojze Zust, Philippe Weinzaepfel,
+Vincent Leroy,
+Yohann Cabon,
+and J´erˆome Revaud.
+MASt3R-SfM: a fully-integrated solution for unconstrained
+structure-from-motion. In 3DV, 2025. 2
+[10] Johan
+Edstedt,
+Qiyu
+Sun,
+Georg
+B¨okman,
+M˚arten
+Wadenb¨ack, and Michael Felsberg.
+RoMa: Robust dense
+feature matching. In CVPR, 2024. 2, 7
+[11] Johan Edstedt, David Nordstr¨om, Yushan Zhang, Georg
+B¨okman, Jonathan Astermark, Viktor Larsson, Anders Hey-
+den, Fredrik Kahl, M˚arten Wadenb¨ack, and Michael Fels-
+berg. RoMa v2: Harder better faster denser feature matching.
+In ECCV, 2026. 2, 3, 4, 7, 18, 27
+[12] Ilya Fradlin, Christian Schmidt, Jens Piekenbrinck, Karim
+Knaebel, Gonzalo Martin Garcia, and Bastian Leibe. AR-
+ROW: Arbitrary reconstruction and tracking of 4D observa-
+tions in the wild. arXiv preprint arXiv:2610.01314, 2026. 2,
+3, 4, 5, 6, 7, 18, 22, 24, 26
+[13] Jingnan Gao, Jiahui Huang, Sven Elflein, Jianhao Zheng,
+Bingxin Ke, Xiaokang Yang, Yichao Yan, Laura Leal-Taix´e,
+Qunjie Zhou, Jiawei Ren, and Shengyu Huang. MetricTrail:
+Revisiting the power of metric depth and local optimization
+for long-sequence streaming 3D reconstruction. Technical
+report, NVIDIA, 2026. 26
+[14] Klaus Greff, Francois Belletti, Lucas Beyer, et al. Kubric: A
+scalable dataset generator. In CVPR, 2022. 19
+[15] Xiaodong Gu, Zhiwen Fan, Siyu Zhu, Zuozhuo Dai, Feitong
+Tan, and Ping Tan. Cascade cost volume for high-resolution
+multi-view stereo and stereo matching. In CVPR, 2020. 2
+[16] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2D Gaussian splatting for geometrically ac-
+curate radiance fields. In SIGGRAPH Conference Papers,
+2024. 2
+[17] Jiahui Huang, Qunjie Zhou, Hesam Rabeti, Aleksandr Ko-
+rovko, Huan Ling, Xuanchi Ren, Tianchang Shen, Jun Gao,
+Dmitry Slepichev, Chen-Hsuan Lin, Jiawei Ren, Kevin Xie,
+Joydeep Biswas, Laura Leal-Taixe, and Sanja Fidler. ViPE:
+Video pose engine for 3D geometric perception.
+arXiv
+preprint arXiv:2508.10934, 2025. 2, 26
+[18] Wenlong Huang, Yu-Wei Chao, Arsalan Mousavian, Ming-
+Yu Liu, Dieter Fox, Kaichun Mo, and Fei-Fei Li.
+Point-
+World: Scaling 3D world models for in-the-wild robotic ma-
+nipulation. In CVPR, 2026. 2
+[19] Yanqin Jiang, Tengfei Wang, Zhenwei Wang, Chenjie Cao,
+Junta Wu, Wenhan Luo, Weiming Hu, Jin Gao, and Chun-
+chao Guo. OmniX: Any-view and any-time 4D reconstruc-
+tion via feed-forward trajectory fields. In ECCV, 2026. 2, 5,
+6, 7, 22, 24, 26
+[20] Zeren Jiang, Yushi Lan, Yihang Luo, Yufan Deng, Zihang
+Lai, Edgar Sucar, Christian Rupprecht, Iro Laina, Diane Lar-
+lus, Chuanxia Zheng, and Andrea Vedaldi. Syn4D: A multi-
+view synthetic 4D dataset. In ECCV, 2026. 3, 5, 18
+[21] Nikita Karaev, Yuri Makarov, Jianyuan Wang, Natalia
+Neverova, Andrea Vedaldi, and Christian Rupprecht. Co-
+Tracker3:
+Simpler and better point tracking by pseudo-
+labelling real videos. In ICCV, 2025. 25
+[22] Jay Karhade, Nikhil Keetha, Yuchen Zhang, Tanisha Gupta,
+Akash Sharma, Sebastian Scherer, and Deva Ramanan.
+Any4D: Unified feed-forward metric 4D reconstruction. In
+CVPR, 2026. 2, 5, 6, 7, 24, 26, 27
+[23] Nikhil Keetha, Norman M¨uller, Johannes Sch¨onberger, et al.
+MapAnything:
+Universal feed-forward metric 3D recon-
+struction. In 3DV, 2026. 2
+[24] Justin Kerr, Chung Min Kim, Mingxuan Wu, Brent Yi, Qian-
+qian Wang, Ken Goldberg, and Angjoo Kanazawa. Robot
+9
+
+
+see robot do: Imitating articulated object manipulation with
+monocular 4D reconstruction.
+In Conference on Robot
+Learning (CoRL), 2024. 2
+[25] Skanda Koppula, Frano Rajiˇc, Abdullah Faiz Ur Rahman, Yi
+Yang, Ignacio Rocco, Jeet Thakwani, Rishabh Kabra, An-
+drew Zisserman, Joao Carreira, Siyu Tang, Carl Doersch,
+and Gabriel Brostow. TAPVid-MV: A benchmark for track-
+ing any point in 3D across multiple views. arXiv preprint
+arXiv:2609.01899, 2026. 3, 5, 12, 18, 25, 27
+[26] Vincent Leroy, Yohann Cabon, and J´erˆome Revaud. Ground-
+ing image matching in 3D with MASt3R. In ECCV, 2024.
+2
+[27] Vincent Leroy, Philippe Weinzaepfel, Lojze Zust, Yohann
+Cabon, and J´erˆome Revaud. BLASt3R: Bundle adjustment
+of any image set with multi-view matching and monocular
+priors. In ECCV, 2026. 2
+[28] Zhengqi Li, Richard Tucker, Forrester Cole, Qianqian Wang,
+Linyi Jin, Vickie Ye, Angjoo Kanazawa, Aleksander Holyn-
+ski, and Noah Snavely. MegaSaM: Accurate, fast and robust
+structure and motion from casual dynamic videos. In CVPR,
+2025. 2, 5, 6, 7, 18, 24, 26, 27, 29
+[29] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen,
+Zhenyu Li, Yang Zhao, Sida Peng, Hengkai Guo, Xiaowei
+Zhou, Guang Shi, Jiashi Feng, and Bingyi Kang.
+Depth
+Anything 3: Recovering the visual space from any views.
+In ICLR, 2026. 2
+[30] Philipp Lindenberger, Paul-Edouard Sarlin, and Marc Polle-
+feys. LightGlue: Local feature matching at light speed. In
+ICCV, 2023. 2, 27
+[31] Dominic Maggio, Hyungtae Lim, and Luca Carlone. VGGT-
+SLAM: Dense RGB SLAM optimized on the SL(4) mani-
+fold. In NeurIPS, 2025. 2
+[32] Riku Murai, Eric Dexheimer, and Andrew J. Davison.
+MASt3R-SLAM: Real-time dense SLAM with 3D recon-
+struction priors. In CVPR, 2025. 2
+[33] Michal Nazarczuk, Thomas Tanay, Arthur Moreau, Zhen-
+song Zhang, and Eduardo P´erez-Pellitero. Charge: A com-
+prehensive novel view synthesis benchmark and dataset to
+bind them all. In CVPR, 2026. 3, 5, 19
+[34] Linfei Pan, D´aniel Bar´ath, Marc Pollefeys, and Johannes L.
+Sch¨onberger.
+Global structure-from-motion revisited.
+In
+ECCV, 2024. 2, 27
+[35] Linfei Pan, Johannes Sch¨onberger, and Marc Pollefeys.
+Global structure-from-motion meets feedforward recon-
+struction. In CVPR, 2026. 2, 28
+[36] Zador
+Pataki,
+Paul-Edouard
+Sarlin,
+Johannes
+L.
+Sch¨onberger, and Marc Pollefeys.
+MP-SfM: Monocu-
+lar surface priors for robust structure-from-motion.
+In
+CVPR, 2025. 2, 28
+[37] Zador Pataki, Paul-Edouard Sarlin, and Marc Pollefeys.
+VidMap:
+Exploiting temporal structure for video-based
+structure-from-motion. In ECCV, 2026. 2, 28
+[38] Frano Rajiˇc, Haofei Xu, Marko Mihajlovic, Siyuan Li, Irem
+Demir, Emircan G¨undo˘gdu, Lei Ke, Sergey Prokudin, Marc
+Pollefeys, and Siyu Tang. Multi-view 3D point tracking. In
+ICCV, 2025. 3, 5, 19, 25
+[39] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling,
+Yifan Lu, Merlin Nimier-David, Thomas M¨uller, Alexander
+Keller, Sanja Fidler, and Jun Gao. GEN3C: 3D-informed
+world-consistent video generation with precise camera con-
+trol. In CVPR, 2025. 2
+[40] Paul-Edouard Sarlin, Cesar Cadena, Roland Siegwart, and
+Marcin Dymczyk. From coarse to fine: Robust hierarchical
+localization at large scale. In CVPR, 2019. 27
+[41] Paul-Edouard Sarlin, Daniel DeTone, Tomasz Malisiewicz,
+and Andrew Rabinovich.
+SuperGlue:
+Learning feature
+matching with graph neural networks. In CVPR, 2020. 2
+[42] Johannes L. Sch¨onberger and Jan-Michael Frahm. Structure-
+from-motion revisited. In CVPR, 2016. 2, 27
+[43] Johannes L. Sch¨onberger, Enliang Zheng, Marc Pollefeys,
+and Jan-Michael Frahm. Pixelwise view selection for un-
+structured multi-view stereo. In ECCV, 2016. 2
+[44] Edgar Sucar, Eldar Insafutdinov, Zihang Lai, and Andrea
+Vedaldi.
+V-DPM: 4D video reconstruction with dynamic
+point maps. In CVPR, 2026. 5, 6, 7, 24, 26
+[45] Shuo Sun, Unal Artan, Malcolm Mielle, Achim J. Lilienthal,
+and Martin Magnusson. Dense dynamic scene reconstruc-
+tion and camera pose estimation from multi-view videos. In
+ECCV, 2026. 2, 3, 5, 6, 7, 8, 19, 24, 26, 27, 28
+[46] Zachary Teed and Jia Deng. DROID-SLAM: Deep visual
+SLAM for monocular, stereo, and RGB-D cameras.
+In
+NeurIPS, 2021. 2, 26
+[47] Bill Triggs, Philip F. McLauchlan, Richard I. Hartley, and
+Andrew W. Fitzgibbon. Bundle adjustment — a modern syn-
+thesis. In Vision Algorithms: Theory and Practice, 1999. 2
+[48] Shinji Umeyama. Least-squares estimation of transformation
+parameters between two point patterns. IEEE TPAMI, 1991.
+17, 23
+[49] Jianyuan Wang, Nikita Karaev, Christian Rupprecht, and
+David Novotny. VGGSfM: Visual geometry grounded deep
+structure from motion. In CVPR, 2024. 2
+[50] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea
+Vedaldi, Christian Rupprecht, and David Novotny. VGGT:
+Visual geometry grounded transformer. In CVPR, 2025. 2,
+5, 6, 7, 21, 22, 24, 26
+[51] Jianyuan Wang, Minghao Chen, Shangzhan Zhang, Nikita
+Karaev, Johannes Sch¨onberger, Patrick Labatut, Piotr Bo-
+janowski, David Novotny, Andrea Vedaldi, and Christian
+Rupprecht. VGGT-Ω. In CVPR, 2026. 2, 5, 6, 7, 18, 22,
+24, 26
+[52] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. NeuS: Learning neural im-
+plicit surfaces by volume rendering for multi-view recon-
+struction. In NeurIPS, 2021. 2
+[53] Qianqian
+Wang,
+Yifei
+Zhang,
+Aleksander
+Holynski,
+Alexei A. Efros, and Angjoo Kanazawa. Continuous 3D per-
+ception model with persistent state. In CVPR, 2025. 2
+[54] Shuzhe Wang,
+Vincent Leroy,
+Yohann Cabon,
+Boris
+Chidlovskii, and J´erˆome Revaud. DUSt3R: Geometric 3D
+vision made easy. In CVPR, 2024. 2
+[55] Yifan Wang, Weiguang Zhao, Ni Yang, Haoyu Guo, Junting
+Dong, Weinan Zhang, and Chunhua Shen. π4: A foundation
+model for 4D scene geometry and motion. arXiv preprint
+arXiv:2611.23144, 2026. 5, 6, 7, 8, 24, 26
+10
+
+
+[56] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. π3: Permutation-equivariant visual
+geometry learning. In ICLR, 2026. 2, 5, 6, 7, 8, 22, 24, 26,
+27
+[57] Johannes Weidenfeller, Shaofei Wang, Philipp F¨urnstahl,
+and Siyu Tang. ADELE - adaptive Delaunay grids for high-
+fidelity mesh-native reconstruction.
+In SIGGRAPH Asia
+Conference Papers, 2026. 2
+[58] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng
+Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang.
+4D Gaussian splatting for real-time dynamic scene render-
+ing. In CVPR, 2024. 2
+[59] Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long
+Quan.
+MVSNet: Depth inference for unstructured multi-
+view stereo. In ECCV, 2018. 2
+[60] Yifei Yin, Chen Guo, Manuel Kaufmann, Juan Jose Zarate,
+Jie Song, and Otmar Hilliges. Hi4D: 4D instance segmenta-
+tion of close human interaction. In CVPR, 2023. 3, 5, 18
+[61] Bowei Zhang, Lei Ke, Adam W. Harley, and Katerina
+Fragkiadaki. TAPIP3D: Tracking any point in persistent 3D
+geometry. In NeurIPS, 2025. 25
+[62] Chuhan Zhang, Guillaume Le Moing, Skanda Koppula, Ig-
+nacio Rocco, Liliane Momeni, Junyu Xie, Shuyang Sun,
+Rahul Sukthankar, Jo¨elle K. Barral, Raia Hadsell, Zoubin
+Ghahramani, Andrew Zisserman, Junlin Zhang, and Mehdi
+S. M. Sajjadi. Efficiently reconstructing dynamic scenes one
+D4RT at a time. In CVPR, 2026. 2
+[63] Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jam-
+pani, Trevor Darrell, Forrester Cole, Deqing Sun, and Ming-
+Hsuan Yang. MonST3R: A simple approach for estimating
+geometry in the presence of motion. In ICLR, 2025. 2
+[64] Wang Zhao, Shaohui Liu, Hengkai Guo, Wenping Wang, and
+Yong-Jin Liu. ParticleSfM: Exploiting dense point trajecto-
+ries for localizing moving cameras in the wild. In ECCV,
+2022. 2
+[65] Shengjie Zhu, Ahmed Abdelkader, Mark J. Matthews, Xi-
+aoming Liu, and Wen-Sheng Chu. Marginalized bundle ad-
+justment: Multi-view camera pose from monocular depth es-
+timates. In 3DV, 2026. 2
+11
+
+
+Jojo4D: Bundle Adjustment Strikes Back in Dynamic Scenes
+Supplementary Material
+Appendix Contents
+A. Implementation Details . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+B. Benchmark Datasets. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .18
+C. Suppression of Dynamic Tracks . . . . . . . . . . . . . . . . . . . . . . . . . 19
+D. Runtime and Memory . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+E. Detailed Benchmark Results. . . . . . . . . . . . . . . . . . . . . . . . . . . . .21
+F. Point Tracking on TAPVid-MV . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+G. Comparison with Structure from Motion and SLAM. . . . . . .26
+H. Monocular Setting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+I. Failure Cases . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+J. Additional Qualitative Examples . . . . . . . . . . . . . . . . . . . . . . . . . 29
+Highlights
+After
+describing
+the
+implementation
+and
+benchmark
+datasets (Secs. A and B), we show that the filter between
+bundle adjustment passes preferentially removes observa-
+tions of moving objects from tracks that span multiple in-
+stants, without using motion masks (Sec. C).
+Jojo4D is slower than most feed-forward baselines. At
+1024 × 768 on one GH200, it takes 5.3 s per time step for a
+two-camera clip of 30 frames and 30.8 s for an eight-camera
+clip of 150 frames (Sec. D). Its time per step stays nearly
+constant as clips get longer, so its runtime grows roughly
+linearly with clip length, and with eight cameras and 150
+frames it needs less GPU memory than any baseline.
+The detailed benchmark results confirm with additional
+metrics that Jojo4D outperforms all baselines, including the
+recent π4 (Sec. E). With ground-truth intrinsics as input, its
+camera errors decrease further (Sec. E.3). Jojo4D also runs
+on top of other feed-forward models and further improves
+their cameras, as we show for Pi3X and π4 (Sec. E.1). Our
+conclusions do not depend on reporting the median over
+scenes in the main paper, since with the mean Jojo4D still
+has the lowest camera errors and the highest point cloud F1
+of all methods (Secs. E.1 and E.2).
+On TAPVid-MV [25], a benchmark for multi-view 3D
+point tracking, trackers using Jojo4D’s cameras and depth
+achieve state-of-the-art results on four of the six available
+subsets: in both world and camera coordinates on Hi4D,
+Perpetua and the EgoExo4D pre-release, and in camera co-
+ordinates on PACE. With all six subsets weighted equally,
+trackers using Jojo4D also rank first overall in both world
+and camera coordinates (Sec. F). On Hi4D, world-space
+tracking accuracy more than doubles, from 20.8% to 48.7%.
+We further compare Jojo4D with structure from motion
+and SLAM methods (Sec. G). Even when structure from
+motion receives RoMa v2 matches on Jojo4D’s pairs of
+synchronized images, its best rotation error on the 24 two-
+camera clips is 0.66◦, compared with 0.08◦for Jojo4D.
+Jojo4D also works with a single camera (Sec. H). On
+the one-camera videos of our benchmark, it has the lowest
+average pose errors and the highest average point cloud F1,
+and on MPI Sintel [3] it has the lowest camera errors.
+We trace Jojo4D’s largest camera trajectory errors to lim-
+ited overlap between views. When two camera pairs film
+different parts of a Perpetua room, Jojo4D can recover the
+camera motion within each pair but has too few matches
+between the pairs to align their reconstructions (Sec. I).
+We provide further qualitative results on all benchmark
+datasets and on a casual recording outside the benchmark
+(Sec. J). For the latter, we filmed a guitar performance with
+four handheld phones and a drone. Despite camera shake,
+motion blur, color differences between devices, and imper-
+fect manual synchronization, Jojo4D recovers all five cam-
+era paths and the moving 3D scene.
+∗∗∗
+A. Implementation Details
+A.1. Stitching of per-video trajectories
+As described in Sec. 3.1, we run ARROW on overlapping
+chunks of at most 30 frames and stitch their predictions
+into a single trajectory per video. For videos longer than
+30 frames, chunks start every 15 frames, with an additional
+end-aligned chunk if needed to cover the final frame. AR-
+ROW estimates the cameras of a chunk from its predictions
+on a grid of 64×64 query pixels per frame, and the stitching
+below uses only these sparse predictions. For point cloud
+completion (Sec. A.7), we reuse the chunk encodings to de-
+code a dense point map for each frame at a two-pixel stride
+in both dimensions. When chunks overlap, we decode each
+shared frame from the chunk in which it lies closest to the
+middle.
+Here, R and c denote the camera-to-world rotation and
+the center of a camera in the coordinate frame of the respec-
+tive prediction, and z denotes the depths at the query pixels,
+given by the third coordinate of each ARROW point in the
+frame’s own camera coordinates. The first chunk defines the
+coordinate frame of the video, and each subsequent chunk k
+is aligned to the frames stitched so far. Let Rk(t), ck(t) and
+zk(t) be the prediction of chunk k for frame t, and let R(t),
+c(t) and z(t) be the stitched values. Each overlapping frame
+thus has two depth predictions for the same query pixels. To
+estimate the factor that scales one depth map z′ to match the
+other, z, we rank the pixels valid in both maps by the prod-
+uct of their ARROW point confidences. We retain the top
+12
+
+
+half, Ω, and take the median of their depth ratios:
+s(z, z′) = med
+p∈Ω
+z(p)
+z′(p).
+(6)
+The chunk scale αk is the median of these per-frame es-
+timates over the overlapping frames Ok. Together with the
+rotation Gk and offset βk, it maps chunk k into the video
+coordinate frame:
+αk = med
+t∈Ok s
+ z(t), zk(t)
+
+,
+(7)
+Gk = mean
+t∈Ok R(t) Rk(t)⊤,
+(8)
+βk = med
+t∈Ok
+ c(t) −αkGk ck(t)
+
+,
+(9)
+where Gk is the ℓ1 mean on SO(3), which minimizes the
+sum of angular distances to the relative rotations of the over-
+lapping frames, and βk is the component-wise median of the
+offsets over those frames. Frames that are new in chunk k
+are then added as R(t) = GkRk(t), c(t) = αkGkck(t)+βk
+and z(t) = αkzk(t), together with their confidences from
+chunk k, while frames that are already stitched remain un-
+changed. We transform each chunk’s dense points just like
+its camera centers.
+We classify a camera as static if its stitched ARROW tra-
+jectory satisfies two conditions throughout the clip: its rota-
+tion stays within 0.3◦of its ℓ1 mean, and no per-frame cam-
+era center c(t) differs from the coordinate-wise median of
+that camera’s centers over all frames by more than 3% of the
+video’s median predicted scene depth. For these cameras,
+we replace the trajectory with a single pose before global
+alignment, using the mean rotation and median center from
+these tests.
+A.2. Global alignment of camera trajectories
+Bipartite alignment graph.
+After chunk stitching, each
+video trajectory resides in its own coordinate frame Cvid
+i
+.
+To bring them into one global coordinate frame W, we ad-
+ditionally run ARROW jointly on the N images of every
+instant. This gives one prediction of the relative placement
+of all cameras per instant, expressed in a separate coordi-
+nate frame Cinst
+t
+, and we robustly average these predictions
+by message passing on the graph described below. Specif-
+ically, let Rvid
+i,t and cvid
+i,t denote the rotation and center of
+camera i at time step t from the video prediction, and Rinst
+i,t
+and cinst
+i,t
+the corresponding quantities from the per-instant
+prediction. We keep each trajectory fixed up to a global
+similarity and seek the similarity transforms
+T vid
+i
+(x) = aiQix + bi,
+T inst
+t
+(x) = stPtx + dt (10)
+that map Cvid
+i
+and Cinst
+t
+to W while respecting the per-
+instant predictions.
+Consider a bipartite graph in which one set of nodes rep-
+resents the coordinate frames Cinst
+t
+of the instants and the
+other set represents the coordinate frames Cvid
+i
+of the videos
+(see Fig. A.1). Every image (i, t) appears in both the video
+prediction and the per-instant prediction and thus forms an
+edge between the nodes i and t. Let x be a 3D point ex-
+pressed in the video’s coordinate frame. To map it into the
+instant’s frame, we first express it in the camera coordinates
+of their shared image
+xcam =
+ Rvid
+i,t
+⊤ x −cvid
+i,t
+
+.
+(11)
+We then scale these camera coordinates by ρi,t and place
+them with the instant’s camera pose, which gives the point
+in Cinst
+t
+Tt←i(x) = ρi,tRinst
+i,t xcam + cinst
+i,t
+= ρi,tRinst
+i,t
+ Rvid
+i,t
+⊤ x −cvid
+i,t
+
++ cinst
+i,t
+= ρi,tAi,t
+ x −cvid
+i,t
+
++ cinst
+i,t ,
+(12)
+where Ai,t = Rinst
+i,t
+ Rvid
+i,t
+⊤is the relative rotation from
+video to instant coordinates. We use the same median depth
+ratio (Eq. (6)) to scale the video prediction to the per-instant
+prediction of image (i, t): ρi,t = s
+ zinst
+i,t , zvid
+i,t
+
+. During
+alignment, we keep these edge transforms fixed.
+If the predictions were consistent, mapping x to world
+coordinates through the instant would give the same point as
+mapping it there directly from the video: T inst
+t
+ Tt←i(x)
+
+=
+T vid
+i
+(x).
+Substituting the transforms from Eqs. (10)
+and (12) into this identity gives three conditions on the un-
+known node rotations (Qi, Pt), scales (ai, st), and transla-
+tions (bi, dt), respectively:
+Qi = PtAi,t,
+(13)
+ai = st ρi,t,
+(14)
+aiQicvid
+i,t + bi = stPtcinst
+i,t + dt.
+(15)
+Message passing.
+To robustly average the individual sim-
+ilarity transforms, we employ a message passing algorithm
+on this graph. A message is a neighbor’s estimate of how to
+map the receiving node into world coordinates. Each node
+updates its transform by robustly averaging these estimates.
+Rotation is independent of scale and position, and therefore
+also provides the criterion for identifying outliers. We thus
+first estimate all rotations, then select the inlier edges, and
+finally estimate scales and positions on these edges alone.
+We choose a starting instant h and initialize the rotations
+by setting Ph = I and Qi = Ai,h for each video. We then
+alternate between updating all instant nodes and all video
+nodes for five iterations. Following Eq. (13), an instant node
+t receives rotation estimates QiA⊤
+i,t from its video nodes,
+13
+
+
+t = 1
+t = 2
+t = 3
+t = t⋆
+t = T
+i = 1
+i = 2
+i = 3
+i = 4
+Cinst
+t
+Tt←i
+Cvid
+i
+Instants
+Videos
+(a)
+i = 1
+i = 2
+i = 3
+i = 4
+(b)
+Figure A.1. Video-to-instant alignment. We align the videos by
+message passing on a bipartite graph of instants and videos. (a)
+Each image links its instant (left) to its video (right) through the
+feed-forward predictions. (b) Each per-instant prediction places
+the trajectories relative to one another at that time. Message pass-
+ing robustly averages these relative poses over the graph.
+and a video node i receives estimates PtAi,t from its instant
+nodes.
+We define the agreement between two rotations R and S
+in terms of their angular distance θ(R, S):
+κ(R, S) = max
+ 
+0, 1 −
+θ(R, S)
+τ
+2!
+,
+τ = 3◦.
+(16)
+Two rotations agree if this score is positive, that is, if they
+differ by less than τ. At a given node, let Sk be the rotation
+proposed by its k-th neighbor. We apply this score to pairs
+of proposals and sum the agreement for each one: gk =
+P
+l κ(Sk, Sl). We take the highest-scoring rotation as the
+reference and keep all rotations that agree with it (i.e., differ
+from it by less than 3◦). To update the node, we sum the
+retained rotation matrices with equal weight and project the
+sum onto SO(3) by singular value decomposition.
+Since the starting instant may be an outlier, we run the
+procedure with each instant in turn as the starting instant
+h and keep the solution with the highest total agreement
+P
+i,t κ(Qi, PtAi,t). We mark each edge (i, t) as an inlier if
+Qi and PtAi,t agree. If an instant has fewer than two inlier
+edges, we exclude that instant from the scale and translation
+estimates.
+On the inlier edges, we first estimate scales and then
+translations by alternating updates between instant and
+video nodes. For scale, each video predicts the scale of its
+neighboring instants and vice versa by Eq. (14). Each node
+takes the median of the predictions it receives:
+st ←med
+i
+ ai/ρi,t
+
+,
+(17)
+ai ←med
+t
+ st ρi,t
+
+,
+(18)
+starting from ai = 1. Multiplying all ai and st by a com-
+mon factor leaves Eq. (14) unchanged, so the edges deter-
+mine the scales only up to the scale of W. After every iter-
+ation, we therefore divide all scales by the geometric mean
+of the ai. This sets the scale of W to that of a typical video
+and does not otherwise change the result.
+With rotations and scales fixed, only the translations re-
+main. The video translation bi and the instant translation dt
+must bring the two predictions of the same camera center
+to the same world position. We define yi,t = stPtcinst
+i,t
+−
+aiQicvid
+i,t , so that Eq. (15) becomes bi −dt = yi,t. Each
+node then takes the per-coordinate median of the transla-
+tions predicted by its neighbors
+dt ←med
+i
+ bi −yi,t
+
+,
+(19)
+bi ←med
+t
+ dt + yi,t
+
+,
+(20)
+starting from zero. We run 20 iterations for both the scale
+and the position.
+The instant nodes are discarded after-
+wards, and the initial pose of camera i at time step t is given
+by the rotation QiRvid
+i,t and the center aiQicvid
+i,t + bi.
+A.3. Matching graph
+Figure A.2 shows the frame pairs that we match, as de-
+scribed in Sec. 3.2. We use the precise preset of RoMa v2,
+which outputs dense warps on a 1280 × 1280 grid.
+A.4. Track selection
+Figure A.3 illustrates the two track types introduced in
+Sec. 3.3. Both use the same match filter, which accepts a
+match if its certainty exceeds 0.5 and its round-trip error is
+below τr. For an image of size H × W and a RoMa v2
+output grid of size h × w, we set the round-trip threshold in
+image pixels to τr = 2 max(W/w, H/h).
+We form a multi-instant track by chaining warps. Since a
+chained position generally falls between pixels, we sample
+the next warp bilinearly at that position. We reach frames
+up to two time steps before or after the source by following
+consecutive-frame warps. To reach more distant frames, we
+always choose the shortest connecting path. We first fol-
+low these warps to the nearest keyframe, then use the fewest
+possible keyframe hops before following consecutive-frame
+warps to nearby frames. If a keyframe hop fails the match
+filter, we try other paths of the same length, but never a
+longer one. A consecutive-frame chain stops at its first re-
+jected match.
+Of the multi-instant tracks that reach at least four time
+steps, we randomly retain at most 133 per source frame,
+14
+
+
+0
+2
+4
+6
+8
+10
+time step t
+0
+1
+2
+3
+4
+camera i
+0
+20
+40
+60
+80
+100
+120
+time step t
+(a) Same time, all camera pairs
+(b) Within one camera’s video
+Figure A.2. Matching graph. Dots denote frames. (a) We match
+all camera pairs at the same time step (blue). (b) Within a video,
+we match consecutive frames (teal), keyframes that are at most five
+keyframes apart (orange) and keyframes at power-of-two offsets
+(brown).
+0
+1
+2
+time step t
+0
+1
+2
+camera i
+0
+2
+4
+6
+8
+time step t
+(a) Single-instant
+(b) Multi-instant
+Figure A.3. Track types. The black dot marks a source pixel, and
+orange dots mark keyframes. (a) A single-instant track combines
+the matches of the source pixel to all other cameras at the same
+time step (vertical blue arrows). (b) A multi-instant track reaches
+a target frame in the same video by chaining consecutive-frame
+warps (horizontal teal arrows) and direct keyframe warps (curved
+orange arrows).
+which gives about 4000 tracks for a video of 30 frames. We
+subsample a track with more than 24 observations by split-
+ting its time-sorted observations into 24 equal groups and
+drawing one at random from each. We build multi-instant
+tracks only for moving cameras, since all frames of a static
+camera share one pose.
+A.5. Bundle adjustment
+Initialization.
+We use a pinhole camera model with in-
+trinsics Ki = (fx,i, fy,i, cx,i, cy,i) and do not model lens
+distortion. Each camera has one set of intrinsics for the
+whole clip. A static camera has a single pose Ei, and a
+moving camera has one pose Ei,t per time step. The poses
+start from the aligned trajectories of Sec. A.2. The intrinsics
+of camera i start from the element-wise median of the AR-
+ROW intrinsics predicted for its video. We initialize the 3D
+point of each track by linear triangulation of its observations
+under these initial cameras and discard tracks for which the
+triangulation fails. The second pass starts from the cameras
+and points of the first pass.
+Intrinsics priors.
+At the start of each pass, we initialize
+the free anchor ¯K as the element-wise median of the cur-
+rent camera parameters. The normalization in the shared-
+intrinsics prior is D = diag(0.002 ¯fx, 0.002 ¯fy, 1, 1), where
+¯fx and ¯fy are the anchor’s focal lengths at the start of that
+pass and the principal point entries are in pixels. We keep
+D fixed during the pass and set w = 3 · 10−5nobs/N, where
+nobs counts the observations included in that pass.
+For
+single-camera clips, we instead use a Gaussian prior on the
+principal point, centered at its value at the start of each pass,
+with standard deviation 2.5 max(1, L/640) pixels where L
+is the long side in pixels at the bundle-adjustment resolu-
+tion.
+Solver and filtering.
+We use the Cauchy loss ρ(x) =
+σ2
+ρ log(1 + x/σ2
+ρ) with scale σρ = 0.05 pixels and run each
+of the two passes for up to 50 iterations. Between passes,
+we remove observations with reprojection errors above 0.5
+pixels and discard tracks with fewer than two remaining ob-
+servations.
+Weakly constrained frames.
+After the second pass, we
+mark a moving camera’s frames as weak if fewer than 100
+observations from multi-instant tracks survived the first-
+pass filter. For such frames, the pose is interpolated be-
+tween the nearest supported frames before and after it, using
+spherical linear interpolation for the camera-to-world rota-
+tion and linear interpolation for the camera center, with in-
+terpolation weights determined by frame indices. At either
+end of a video, we extrapolate the rotation and center with
+constant velocity from the two nearest supported frames.
+A.6. Anchor triangulation
+Match collection.
+For a pixel p of frame (i, t), we collect
+its matches in the other cameras at time step t, a five-frame
+window around t in video i, its nearest keyframe, and all
+keyframes that lie within two keyframe edges of the nearest
+keyframe. At each of these other time steps, we additionally
+follow the warps from video i into the other cameras. As in
+Sec. 3.5, every match m ∈M carries a position um in a
+frame with projection πm, its certainty cm ∈[0, 1], and its
+round-trip error rm (Sec. 3.3). For a chained match, cm and
+rm are the smallest certainty and the largest round-trip error
+along its chain.
+Depth voting.
+The source pixel p in frame (i, t) tells us
+which ray the 3D point lies on, but not how far along it the
+15
+
+
+point lies. Figure A.4 shows how a match in another image
+votes for depth along this ray. At a candidate depth z > 0,
+its world position is
+X(z) = ci,t + z d(p),
+(21)
+where ci,t is the source camera center and d(p) points along
+the ray, scaled so that z is depth along the source camera’s
+optical axis. To test this depth, we project X(z) into the
+image containing the matched pixel um and compare the
+two pixel positions. The match may be in another camera
+or in another frame of the source camera. Applying that
+frame’s projection matrix Pm = Km[Rm | tm] to the ray
+gives a fixed term from the source camera center and a term
+proportional to depth,
+hm(z) = Pm
+ci,t
+1
+
++ z Pm
+d(p)
+0
+
+= h0
+m + z hd
+m,
+(22)
+and dividing by the third coordinate gives the predicted
+pixel in that image,
+πm(X(z)) =
+1
+hm,3(z)
+hm,1(z)
+hm,2(z)
+
+.
+(23)
+As z varies, πm(X(z)) moves along a straight line in the
+match image, the epipolar line of p. We assume that a cor-
+rect match deviates from the projection of the true point
+by isotropic Gaussian noise whose variance grows with the
+round-trip error rm,
+σ2
+m = σ2
+0 + 1
+2 r2
+m,
+(24)
+where σ0 = 0.4 px. Let ¯um be the point of the epipolar line
+closest to the match um and vm the unit direction of the line
+(see Fig. A.4). Then
+πm(X(z)) = ¯um + sm(z) vm,
+(25)
+where sm(z) is its signed position along the line. Denote
+by em = ∥um −¯um∥2 the distance of the match from the
+line. The likelihood of a position s on the line under match
+m is
+p(um | s) = N
+ um; ¯um + s vm, σ2
+mI2
+
+= N(em; 0, σ2
+m) N(s; 0, σ2
+m).
+(26)
+Here em measures the error perpendicular to the epipolar
+line and s the displacement along it, so the squared pixel
+error is e2
+m + s2. The second factor is a density over the po-
+sition along the line. Changing variables from this position
+to the log depth multiplies it by gm(z) = |dsm/d log z|,
+and we scale the first factor so that its maximum is one.
+This gives
+pm(z) =
+√
+2π σm gm(z) N(em; 0, σ2
+m) N
+ sm(z); 0, σ2
+m
+
+,
+(27)
+match frame
+z¡2
+z¡1
+z0
+z+1
+z+2
+pm over log depth
+logz
+Figure A.4. Density of one match along the viewing ray. On
+the left, the match um lies at distance em from the epipolar line
+πm(X(z)). Its closest point ¯um gives the candidate depth of this
+match z0 with sm(z0) = 0. On the right, the density pm(z) of
+Eq. (27) drawn over log depth.
+where
+the
+Jacobian
+factor
+gm(z)
+=
+∥∂πm(X(z))/∂log z∥2 measures how far the projec-
+tion moves per relative change of depth. From Eq. (23) it
+follows in closed form as
+gm(z) =
+z
+hm,3(z)2
+hm,3(z)
+hd
+m,1
+hd
+m,2
+
+−hd
+m,3
+hm,1(z)
+hm,2(z)
+ 
+2.
+(28)
+Each factor of Eq. (27) has its own role. The first depends
+only on the distance em of the match from the epipolar line
+and scales the whole density, so that a match far from the
+line contributes little. Integrated over all depths in front of
+both cameras, pm has mass at most exp(−e2
+m/2σ2
+m). The
+second places the peak at the depth whose projection is clos-
+est to the match, sm(z) = 0. The Jacobian gm(z) sets the
+width and height of this peak. With strong parallax, the pro-
+jection moves quickly along the line as the depth changes,
+and the density forms a narrow, high peak. With weak par-
+allax, the same mass spreads over a wide range of depths.
+For a set of matches M, we average these densities with
+the match certainties as weights (Eq. (4)). Unlike a product,
+which assumes that every match is an inlier, this certainty-
+weighted mixture is robust to outliers, since its mode lies
+where most matches agree. We average over log depth be-
+cause the height of each density is then the relative depth
+precision of its match, which makes the heights comparable
+between near and far points and independent of the scale of
+the reconstruction.
+We take the maximum of the averaged density as the
+depth z∗and accept it if pM(z∗) ≥τd = 15. The value
+pM(z∗) becomes the confidence of the anchor. We first
+use only the matches at the same time step and turn to the
+matches across time if this estimate is rejected.
+Point refinement.
+The vote places the point on the view-
+ing ray of p. We refine it by triangulating it from all matches
+16
+
+
+and the source pixel p, which we treat as a match with cer-
+tainty 1 and round-trip error 0,
+X∗(p) = arg min
+X
+X
+m
+ωm ∥πm(X) −um∥2
+2,
+(29)
+where
+ωm = cm
+σ2m
+exp
+
+−∥πm(X(z∗)) −um∥2
+2
+2σ2m
+
+(30)
+weights each match by its certainty, its noise level and its
+agreement with z∗. Matches that support another depth thus
+have almost no influence. If the refinement fails, we keep
+the point on the ray.
+A.7. Point cloud completion
+We refer to the points triangulated in Sec. A.6 as anchors.
+The anchors are accurate, but they do not cover every pixel.
+Regions without reliable matches, regions with little paral-
+lax, and moving regions that are visible in a single camera
+can remain without anchors. Completion aligns ARROW
+point predictions to the triangulated anchors while keeping
+our bundle-adjusted cameras fixed. We use the dense AR-
+ROW points of the camera initialization (Sec. A.1), which
+supply a point ˆX(p) and confidence ˆc(p) for each pixel of
+the ARROW prediction grid. The points of each video are
+expressed in the coordinate frame of its stitched trajectory.
+We first align each of these frames to our reconstruction,
+then correct the depths locally and fill pixels without an-
+chors.
+Valid cells.
+We compute the completion on a coarse grid
+whose cells cover two by two pixels of the ARROW predic-
+tion. Since ARROW predicts at a lower resolution than the
+input images, each cell covers a larger block of image pix-
+els. We call a cell valid if at least half of these image pixels
+carry an anchor, that is, a triangulated point, if the 20th and
+80th percentiles of the anchor depths differ by at most 3%
+of their median, and if the ARROW confidence of the cell
+is at least 2. A video with fewer than 50 valid cells is not
+aligned and receives no filled points. We mark a cell as a
+depth discontinuity if its predicted depth differs from that
+of one of its four neighbors by more than 4%. Such cells
+are excluded from the alignment, the local correction and
+the filling.
+Global alignment.
+For each video i, we estimate a sin-
+gle similarity transform for the whole video that maps the
+ARROW points of all its frames to the coordinate frame of
+our cameras. Its scale a > 0, rotation Q ∈SO(3) and
+translation b ∈R3 minimize
+X
+t
+X
+q∈Bi,t
+1
+z∗(q)2
+a Q ˆX(q) + b −X∗(q)
+2
+2.
+(31)
+where Bi,t is the set of valid cells of image (i, t), z∗(q)
+is the median depth of the anchors in cell q, and X∗(q) is
+the point at this depth on the viewing ray of the cell cen-
+ter. The inverse-depth-squared weights account for errors
+growing with depth. We solve this weighted fit with iter-
+ative Umeyama alignment [48] of up to six rounds where
+pairs whose residual, divided by their depth, exceeds 2.5
+times the median over the remaining pairs, are discarded
+each round.
+Local depth correction.
+Let ˆz(p) denote the depth of
+the globally aligned ARROW point associated with pixel p
+in our bundle-adjusted camera (i, t). This point need not
+project to p, so we define ˆX′(p) = ci,t + ˆz(p) d(p) as
+the point at this depth on p’s viewing ray. At a valid cell
+q, the ratio z∗(q)/ˆz(q) measures the required depth cor-
+rection. We exclude from the local fit cells whose glob-
+ally aligned depth deviates strongly from the anchor depth,
+|ˆz(q)−z∗(q)| > 0.10 z∗(q). The local scale is a regularized
+weighted geometric mean of the ratios in the same image,
+log α(p) =
+P
+q∈Bi,t wq(p) log
+ z∗(q)/ˆz(q)
+
+1 + P
+q∈Bi,t wq(p)
+.
+(32)
+Excluded cells have zero weight. For the others,
+wq(p) = exp
+
+−∥ˆX′(q) −ˆX′(p)∥2
+2
+2 (h ˆz(p))2
+
+,
+(33)
+with h = 0.08. The weight of a cell thus decays with its
+distance to the point in 3D, so that cells that are close in the
+image but lie on another surface have little influence. The
+bandwidth h ˆz(p) is proportional to the depth of the point,
+because both the 3D spacing between neighboring pixels
+and the errors of the predicted depths grow with depth. The
+constant 1 in the denominator pulls α toward one, so that the
+global alignment is kept where few valid cells lie nearby.
+For efficiency, the sums in Eq. (32) run only over the 512
+valid cells nearest to the point in 3D. A pixel whose correc-
+tion exceeds | log α(p)| > 0.10 keeps its globally aligned
+depth, and an image with fewer than eight valid cells keeps
+the global alignment as a whole.
+Filling.
+We fill only pixels without an anchor and leave
+the anchors unchanged. A cell takes part in the filling if its
+ARROW confidence is at least 5. Since a cell covers several
+image pixels, we interpolate the corrected cell depths to the
+pixels. A pixel is filled only if its nearest cell takes part, and
+its depth is the bilinear interpolation of the surrounding cells
+whose depth lies within 4% of that of the nearest cell. A
+filled point receives the confidence τd min(ˆc/40, 1), where
+ˆc is the ARROW confidence of its nearest cell. It never
+exceeds τd, the lowest confidence an anchor can have, so
+that any confidence threshold removes filled points before
+anchors.
+17
+
+
+Table A.1. Image and point-grid resolutions. Dimensions are height × width in pixels. The raw MultiCamRobolab (MCRL) images
+are cropped from 384 × 512 to 364 × 512 for every method to remove black borders at the top and bottom. VGGT-Ω[51] center-crops
+CHARGE to an aspect ratio of 1 : 2 before resizing, and MegaSaM [28] crops the bottom and right edges of its resized images to multiples
+of eight. Jojo4D uses the listed ARROW [12] inputs for initialization and completion. RoMa v2 [11] resizes images to the listed square
+grids, while camera-graph and bundle-adjustment observations use the listed working coordinates. To reduce computation, we evaluate
+the local completion fit on a coarse grid and interpolate the corrected depths to image pixels. The final rows give evaluation grids after
+resampling, while other baselines retain their reconstructed sampling.
+Method or stage
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Raw source images
+1024 × 768
+512 × 512
+720 × 1280
+858 × 2048
+384 × 512
+512 × 512
+480 × 640
+Feed-forward baselines
+VGGT / Pi3X
+686 × 518
+518 × 518
+294 × 518
+224 × 518
+364 × 518
+518 × 518
+392 × 518
+VGGT-Ω
+480 × 368
+416 × 416
+320 × 560
+288 × 592
+352 × 496
+416 × 416
+368 × 480
+OmniX
+672 × 504
+504 × 504
+280 × 504
+210 × 504
+364 × 504
+504 × 504
+378 × 504
+π4
+512 × 384
+512 × 512
+288 × 512
+208 × 512
+368 × 512
+512 × 512
+384 × 512
+ARROW-FF input
+504 × 378
+504 × 504
+280 × 504
+210 × 504
+364 × 504
+504 × 504
+378 × 504
+ARROW-FF point grid
+252 × 189
+252 × 252
+140 × 252
+105 × 252
+182 × 252
+252 × 252
+189 × 252
+Monocular baselines
+Any4D / V-DPM
+686 × 518
+518 × 518
+294 × 518
+224 × 518
+364 × 518
+518 × 518
+392 × 518
+MegaSaM
+512 × 384
+440 × 440
+328 × 584
+280 × 680
+368 × 520
+440 × 440
+384 × 512
+Multi-view optimization baseline
+Sun et al. (SLAM / CVD)
+512 × 384
+440 × 440
+336 × 592
+288 × 688
+376 × 528
+440 × 440
+384 × 512
+Jojo4D components
+ARROW inputs
+504 × 378
+504 × 504
+280 × 504
+210 × 504
+364 × 504
+504 × 504
+378 × 504
+RoMa coarse matching
+800 × 800
+800 × 800
+800 × 800
+800 × 800
+800 × 800
+800 × 800
+800 × 800
+RoMa refinement
+1280 × 1280 1280 × 1280 1280 × 1280 1280 × 1280 1280 × 1280 1280 × 1280 1280 × 1280
+Camera graph / BA coordinates
+1024 × 768
+512 × 512
+720 × 1280
+856 × 2048
+368 × 512
+512 × 512
+480 × 640
+Dense anchors
+1024 × 768
+512 × 512
+720 × 1280
+858 × 2048
+364 × 512
+512 × 512
+480 × 640
+Local completion fit
+252 × 189
+252 × 252
+140 × 252
+105 × 252
+182 × 252
+252 × 252
+189 × 252
+Completed point grid
+1024 × 768
+512 × 512
+720 × 1280
+858 × 2048
+364 × 512
+512 × 512
+480 × 640
+Evaluation grids after resampling
+Jojo4D / anchors only
+686 × 518
+512 × 512
+294 × 518
+224 × 518
+364 × 512
+512 × 512
+392 × 518
+ARROW-FF
+686 × 518
+518 × 518
+294 × 518
+224 × 518
+364 × 518
+518 × 518
+392 × 518
+A.8. Input and output resolutions
+Table A.1 distinguishes the image resolutions used by each
+method from its reconstructed and evaluated point grids.
+ARROW decodes points every second pixel in each dimen-
+sion, whereas Jojo4D reconstructs points on the benchmark
+image grid using matches and ARROW predictions com-
+puted at their respective resolutions.
+B. Benchmark Datasets
+This section describes the seven datasets of our benchmark
+and the camera settings that we form from them. From ev-
+ery sequence we use the first 150 frames, or all frames if the
+sequence is shorter. The numbers of sequences and cam-
+eras are summarized in Tab. 1, and Fig. B.1 shows example
+frames.
+Hi4D.
+Hi4D [60] contains textured 4D scans of two peo-
+ple in close interaction. We use the version of TAPVid-
+MV [25], which renders the scans inside a virtual environ-
+ment from four of the original static cameras and from four
+additional moving cameras. Our benchmark includes all 48
+sequences, which are 70 to 150 frames long. The setting
+with two cameras uses the same two of the four moving
+cameras in every sequence. The setting with four cameras
+combines two static with two moving cameras, and the set-
+ting with eight cameras uses the full rig.
+Perpetua.
+Perpetua [25] is a procedurally generated syn-
+thetic dataset of indoor rooms with animated human actors.
+Every scene is observed by four moving cameras. We use
+all 21 scenes from five different room types. Besides the
+setting with all four cameras, we form a setting with the
+two cameras whose views overlap the most.
+Syn4D.
+Syn4D [20] uses Unreal Engine to render an-
+imated people, animals, and other characters from eight
+viewpoints. Our two-camera setting uses two moving cam-
+eras, while the four- and eight-camera settings use equal
+numbers of static and moving cameras. We evaluate each
+of the 20 warehouse sequences and each of the 20 winter
+sequences with two, four, and eight cameras. All eight cam-
+eras move in the five office sequences, so we evaluate them
+only in the two-camera setting.
+18
+
+
+Hi4D
+Perpetua
+Syn4D
+MultiCam-
+Robolab
+MV-Kubric
+DexYCB
+CHARGE
+Figure B.1. Benchmark datasets. Each strip shows frames from one camera in temporal order.
+CHARGE.
+CHARGE
+[33]
+renders
+shots
+from
+the
+Blender animated short film Charge from multiple view-
+points for novel view synthesis. We use all eight shots, with
+evaluated clips ranging from 93 to 150 frames. We use the
+same camera subsets for every shot. The two-camera set-
+ting uses the fast spline and fast random-walk cameras. The
+four-camera setting adds the first two cameras of the static
+rig. The eight-camera setting uses the first four static cam-
+eras and all four moving cameras: two follow spline paths
+and two follow random walks, with one fast and one slow
+camera in each pair.
+MultiCamRobolab.
+MultiCamRobolab
+[45]
+contains
+real-world RGB-D recordings of robots and people in a
+laboratory.
+Every sequence is captured by two moving
+cameras, whose poses are measured by a motion capture
+system. We use 18 of its 19 sequences and exclude one
+in which a camera provides almost no valid depth. The
+undistorted images contain black borders at the top and
+bottom, which we crop for all methods.
+MV-Kubric.
+MV-Kubric [38] consists of synthetic scenes
+generated with Kubric [14], in which rigid objects fall onto
+the ground and collide. All cameras of this dataset are static.
+We use 10 scenes with all ten cameras.
+DexYCB.
+DexYCB
+[4]
+contains
+real-world
+RGB-D
+recordings of people grasping objects on a table. Every se-
+quence is captured by eight calibrated cameras, all of which
+are static. We use 10 sequences with all eight cameras.
+C. Suppression of Dynamic Tracks
+Our bundle adjustment does not use a mask of moving ob-
+jects. Multi-instant tracks on moving content are instead
+suppressed by the tight Cauchy loss and by the reprojection
+filter between the two passes (Sec. 3.4). This section ana-
+lyzes how well this suppression works.
+We select ten sequences each from Hi4D, Perpetua, and
+Syn4D and all eight shots of CHARGE, the four datasets
+with moving cameras that provide ground-truth masks of
+dynamic content. We run every sequence with two and with
+four cameras. A track is labeled as dynamic if its source
+pixel lies on moving content and as static otherwise. Note
+that since the masks are defined per object, a point on a
+labeled object counts as dynamic even if it stays at rest for
+the whole track, such as the foot of a standing person.
+Between the two passes, the filter preferentially removes
+observations on moving objects from multi-instant tracks
+(Figs. C.1 and C.2).
+For single-instant tracks, it retains
+dynamic and static observations at similar rates on most
+datasets. Dynamic multi-instant observations already have
+little influence on the cameras after the first pass and even
+less after the second. We measure the influence of an obser-
+vation by the gradient of its contribution to the bundle ad-
+justment error with respect to the camera parameters, each
+scaled such that a unit change moves the observations of its
+camera by one pixel on average.
+The object masks do not tell us if and how far a point
+actually moves. On Syn4D, mesh-face trajectories let us
+measure this displacement from the source frame to each
+observation. When the point moves more than a few cen-
+timeters, the filter removes most of its multi-instant obser-
+vations. Remaining points have little influence on the cam-
+eras (Fig. C.3).
+To test whether the remaining dynamic observations
+harm the cameras, we rerun our bundle adjustment with
+ground-truth masks (Tab. C.1).
+Removing all dynamic
+multi-instant tracks before the first pass lowers the mean
+rotation error over the clips from 0.052◦to 0.048◦, and re-
+19
+
+
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+5
+10
+15
+20
+25
+Multi-instant tracks
+16.7
+2.8
+10.4
+0.9
+6.4
+1.0
+23.8
+6.3
+(a) Dynamic observations (%)
+pass 1
+pass 2
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+20
+40
+60
+80
+10.7
+84.8
+6.7
+81.4
+12.5
+85.6
+10.9
+65.3
+(b) Observations kept by the filter (%)
+dynamic
+static
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+2
+4
+6
+8
+2.8
+2.0
+1.3
+0.9
+1.0
+0.7
+8.4
+6.5
+(c) Influence of dynamic observations (%)
+pass 1
+pass 2
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+10
+20
+30
+40
+Single-instant tracks
+18.3 18.6
+17.2 16.8
+6.8
+9.1
+36.0 36.9
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+20
+40
+60
+80
+100
+85.8
+90.5
+71.5
+79.7
+68.7
+86.5
+84.4 80.3
+Hi4D
+(20)
+Perpetua
+(20)
+Syn4D
+(20)
+CHARGE
+(16)
+0
+10
+20
+30
+40
+17.2 17.1
+16.6 16.7
+8.5
+8.6
+38.1 38.5
+Figure C.1. Suppression of dynamic tracks. On all four datasets, the filter removes most observations on moving objects from multi-
+instant tracks but retains most of them in single-instant tracks. Multi-instant tracks (top) and single-instant tracks (bottom). Per dataset, (a)
+the share of observations on dynamic content that enter the first and the second pass of bundle adjustment, (b) the share of dynamic and
+static observations that the reprojection filter between the passes retains, and (c) the share of total influence due to dynamic observations
+within each track type at the end of each pass (where an observation’s influence is the norm of its loss gradient with respect to the scaled
+camera parameters). We average the percentages over clips within each dataset, counting each two-camera or four-camera clip once.
+Table C.1. Removing dynamic observations with ground-truth
+masks. Mean RPE-R/RPE-t in degrees of our cameras and of two
+reruns that remove the dynamic multi-instant observations with the
+ground-truth masks, either all of them before the first pass or the
+retained ones before the second pass. Either removal changes the
+mean rotation error of each dataset by at most 0.012◦. Four Per-
+petua four-camera clips on which our cameras have errors above
+1◦are excluded as outliers.
+RPE-R ↓/RPE-t ↓
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+Jojo4D (ours)
+.022/.020 .088/.145 .048/.058
+.057/.225
+GT removal before pass 1 .021/.019 .082/.137 .049/.060
+.045/.169
+GT removal before pass 2 .021/.019 .085/.140 .048/.059
+.050/.174
+moving only the retained dynamic observations before the
+second pass lowers it to 0.050◦.
+D. Runtime and Memory
+We compare runtime and peak memory on four Hi4D se-
+quences drawn at random without replacement from the
+eight with at least 150 frames in all three camera config-
+urations. Each run uses one NVIDIA GH200 Grace Hopper
+superchip with a 96 GB H100 GPU and a 72-core Grace
+CPU. We measure whole-process wall-clock time, includ-
+ing data and model loading but excluding evaluation.
+Figure D.1 breaks down Jojo4D’s runtime by stage for
+a 150-frame sequence.
+Matching across cameras grows
+fastest with the number of cameras, since every pair of cam-
+eras is matched at every time step. With 150 frames per
+camera, it takes 1.5 minutes with two cameras and 21.2
+minutes with eight cameras, the largest share of the total
+of 77.1 minutes. We believe that a sparser correspondence
+graph, which matches only a subset of the camera pairs,
+could reach similar accuracy at a lower cost.
+Table D.1 compares how runtime and GPU memory
+scale across methods. Jojo4D takes more time per step than
+most baselines. With eight cameras, however, its time per
+step stays nearly constant as the clips get longer: 27.1 s at
+30 frames and 30.8 s at 150. For ARROW-FF, the time per
+step grows almost linearly with clip length, from 25.3 s to
+104.0 s, so five times as many frames take about twenty
+times as long and its total runtime grows roughly quadrat-
+ically over this range. The GPU memory of Jojo4D also
+20
+
+
+Hi4D
+CHARGE
+Syn4D
+Perpetua
+Figure C.2. The reprojection filter removes observations on moving objects while retaining much of the background. Each dot
+is an observation from a multi-instant track in the first pass. Green dots enter the second pass. Red dots are removed. Blue marks the
+ground-truth mask of moving objects.
+0.5-1
+1-2
+2-5
+5-10
+10-20
+20-50
+>50
+0
+100
+200
+300
+observations (thousands)
+static (pass 1/2): 17.6/15.0 M
+0.5-1
+1-2
+2-5
+5-10
+10-20
+20-50
+>50
+0.00
+0.05
+0.10
+0.15
+0.20
+share of influence (%)
+static (pass 1/2): 99.3/99.5%
+pass 1
+pass 2
+ground-truth point motion since source frame (cm)
+Figure C.3.
+Ground-truth motion of multi-instant observa-
+tions. For each pass, we group observations from all 20 Syn4D
+clips by how far the point moved since its source frame. Bars show
+the total count in each bin (left) and its share of the total influence
+on the cameras (right). The static labels give the values for pass 1
+and pass 2, in that order, for motion below 0.5 cm (M = million).
+scales favorably. With eight cameras and 150 frames, its
+peak is 36.7 GiB, compared to 48.3 GiB for VGGT-Ω, the
+baseline with the lowest peak.
+E. Detailed Benchmark Results
+E.1. Camera estimation
+Metrics.
+RPE-R and RPE-t. The relative pose errors [50]
+are the camera metrics of the main paper (Tab. 2). They
+compare the relative pose of two images with the ground
+0
+20
+40
+60
+80
+Runtime (min)
+2 cameras
+4 cameras
+8 cameras
+12.7
+28.5
+77.1
+Loading and ARROW initialization
+RoMa across cameras
+RoMa across time
+BA pass 1
+BA pass 2
+Anchor triangulation
+Depth completion
+Figure D.1. Runtime breakdown of Jojo4D. Bars show mean
+stage times across four Hi4D sequences with 150 frames per
+camera. Matching across cameras and anchor triangulation grow
+fastest with the number of cameras and take about half of the run-
+time with eight cameras.
+truth and require no alignment. For two images a and b
+with camera-to-world rotations Ra, Rb and camera centers
+ca, cb, let Rab = R⊤
+a Rb and dab = R⊤
+a (cb −ca) denote
+the ground-truth relative rotation and translation vector, and
+ˆRab, ˆdab their estimates. The errors of the pair are
+eR(a, b) = arccos
+
+1
+2
+ tr
+  ˆR⊤
+abRab
+
+−1
+
+,
+(34)
+et(a, b) = arccos
+
+ ˆd⊤
+abdab
+
+∥ˆdab∥2 ∥dab∥2
+
+.
+(35)
+21
+
+
+Table D.1. Runtime and memory on Hi4D. Runtimes are seconds per synchronized time step, given as means ± one sample standard
+deviation across the four sequences. GPU memory values are the largest peaks across the four sequences.
+Runtime (s per time step)↓
+2 cameras
+4 cameras
+8 cameras
+Frames per camera
+30
+90
+150
+30
+90
+150
+30
+90
+150
+VGGT [50]
+0.95 ± 0.10 0.88 ± 0.21 0.74 ± 0.08
+2.19 ± 0.16 1.36 ± 0.04 1.44 ± 0.09
+3.43 ± 0.35 3.52 ± 0.16
+3.50 ± 0.14
+Pi3X [56]
+0.95 ± 0.10 0.64 ± 0.02 0.54 ± 0.03
+1.48 ± 0.51 1.42 ± 0.21 1.24 ± 0.05
+2.71 ± 0.11 3.00 ± 0.22
+2.92 ± 0.13
+OmniX [19]
+0.77 ± 0.11 0.58 ± 0.02 0.53 ± 0.01
+1.15 ± 0.05 1.15 ± 0.01 1.12 ± 0.01
+2.55 ± 0.00 2.82 ± 0.02
+2.88 ± 0.09
+VGGT-Ω[51]
+0.76 ± 0.04 0.30 ± 0.02 0.24 ± 0.01
+0.78 ± 0.08 0.47 ± 0.01 0.43 ± 0.01
+1.05 ± 0.05 0.88 ± 0.02
+0.88 ± 0.03
+ARROW-FF [12]
+2.29 ± 0.00 4.89 ± 0.06 7.77 ± 0.11
+6.97 ± 0.13 18.5 ± 0.07 30.8 ± 0.27
+25.3 ± 0.45 73.9 ± 0.14 104.0 ± 1.02
+Jojo4D (ours), total
+5.33 ± 0.06 4.92 ± 0.34 5.09 ± 0.15
+10.4 ± 0.17 11.2 ± 0.29 11.4 ± 0.13
+27.1 ± 0.15 32.3 ± 0.39
+30.8 ± 0.36
+Camera initialization
+1.58 ± 0.05 1.36 ± 0.01 1.37 ± 0.01
+2.58 ± 0.03 2.57 ± 0.02 2.65 ± 0.02
+4.77 ± 0.04 5.04 ± 0.02
+5.17 ± 0.02
+Matching and bundle adjustment 3.06 ± 0.04 2.80 ± 0.33 2.87 ± 0.15
+6.19 ± 0.19 6.37 ± 0.23 6.29 ± 0.12
+17.4 ± 0.22 18.9 ± 0.24
+16.7 ± 0.35
+Dense reconstruction
+0.69 ± 0.07 0.76 ± 0.02 0.85 ± 0.02
+1.64 ± 0.05 2.26 ± 0.06 2.48 ± 0.03
+4.96 ± 0.05 8.33 ± 0.24
+8.94 ± 0.14
+Peak GPU memory (GiB)↓
+2 cameras
+4 cameras
+8 cameras
+Frames per camera
+30
+90
+150
+30
+90
+150
+30
+90
+150
+VGGT [50]
+36.8
+86.1
+87.3
+59.7
+86.5
+86.5
+86.5
+86.5
+86.5
+Pi3X [56]
+67.7
+73.5
+74.1
+72.7
+73.9
+73.9
+73.9
+73.9
+73.9
+OmniX [19]
+28.6
+63.9
+68.4
+42.3
+68.4
+68.4
+68.1
+68.1
+68.1
+VGGT-Ω[51]
+10.4
+20.7
+31.2
+15.5
+36.5
+48.7
+26.0
+48.3
+48.3
+ARROW-FF [12]
+14.0
+25.0
+35.0
+19.2
+41.7
+65.5
+30.2
+77.3
+78.4
+Jojo4D (ours), total
+25.2
+33.4
+33.4
+27.5
+33.4
+33.4
+29.1
+29.7
+36.7
+Camera initialization
+25.2
+33.4
+33.4
+27.5
+33.4
+33.4
+29.1
+29.1
+29.1
+Matching and bundle adjustment
+20.4
+20.5
+20.4
+19.2
+19.6
+19.3
+23.3
+24.0
+23.4
+Dense reconstruction
+7.6
+8.7
+10.9
+10.3
+13.4
+16.6
+20.4
+29.7
+36.7
+We evaluate all pairs of images of a scene, across cameras
+and time steps, and report the mean errors in degrees as
+RPE-R and RPE-t. Every image contributes one pose, so
+a static camera is counted once per time step. We exclude
+pairs from the same static camera at different times from
+both metrics because their translation direction is undefined.
+ATEn. The normalized absolute trajectory error mea-
+sures the positions of all cameras of a scene jointly. We
+align the camera centers of all cameras and time steps to the
+ground truth with a single similarity transform and compute
+the root mean square distance of the aligned centers. Divid-
+ing it by the extent of the ground-truth cameras, which we
+define as the diagonal of the bounding box of their centers,
+yields ATEn in percent. The main paper reports its average
+over all datasets, and Tab. E.1 lists it per dataset.
+RRA1, RTA1 and AUC5. These metrics measure how
+many image pairs are estimated accurately.
+RRA1 and
+RTA1 are the shares of image pairs whose relative rota-
+tion and translation errors (Eqs. (34) and (35)) lie below 1◦.
+AUC5 combines both errors over a range of thresholds [50].
+A pair counts as accurate at a threshold τ if both of its errors
+lie below τ, and AUC5 averages the share of accurate pairs
+over the thresholds from 1◦to 5◦,
+AUC5 = 1
+5
+5◦
+X
+τ=1◦
+r(τ),
+(36)
+r(τ) =
+{(a, b) ∈Q | max(eR, et) < τ}
+
+|Q|
+,
+where r(τ) is the share of the evaluated image pairs Q that
+are accurate at τ. It reaches 100% only if both errors of
+every pair lie below 1◦.
+Intrinsics. We report the relative error of the focal length
+(f) and the absolute error of the field of view (FoV), both
+averaged over the two image axes and all cameras of a
+scene, as well as the distance between the estimated and
+true principal point (pp) in percent of the image diagonal,
+averaged over all cameras of a scene. All three compare
+the estimated intrinsics after scaling them to the resolution
+of the ground-truth images. We compute FoV from focal
+length and image size alone, so it does not measure errors
+in the principal point. The main paper reports the averages
+of the first two metrics over all datasets.
+Results.
+Complementing the camera results of the main
+paper (Tab. 2), Tab. E.1 reports additional pose metrics per
+dataset, Tab. E.2 the errors of the intrinsics, and Tab. E.3
+the main camera table with means instead of medians over
+the scenes.
+Jojo4D quickly saturates the pair metrics in
+22
+
+
+Tab. E.1. Its RRA1 reaches 99.7% to 100% on every dataset
+except MultiCamRobolab and DexYCB.
+On the synthetic datasets, some baselines have a lower
+principal-point error (Tab. E.2), because they assume the
+principal point at the image center, which is exact for these
+renders. On the real datasets, our field of view is less accu-
+rate than that of the best feed-forward methods.
+The means in Tab. E.3 are dominated by a few four-
+camera Perpetua clips where the camera groups have little
+overlap and are hard to place relative to one another. To
+evaluate the motion within each video independently of that
+placement, we align each trajectory separately to the ground
+truth. With this alignment, Jojo4D has the lowest mean per-
+video ATEn on Perpetua (0.21% versus 0.49% for π4, the
+best baseline). Section I discusses these failures and how
+often the baselines fail on the same clips.
+Accuracy of the ground-truth cameras.
+On MultiCam-
+Robolab, even the lowest rotation error in Tab. 2 is 0.84◦,
+higher than on every other dataset (except DexYCB, 1.2◦).
+To check whether the ground truth could explain part of
+this gap, we use the same relative pose errors (Eqs. (34)
+and (35)) to compare the methods’ camera estimates with
+each other. Our cameras and those of VGGT-Ωand Pi3X
+differ from each other by only 0.19◦to 0.28◦, but from the
+ground truth by 0.84◦to 0.90◦.
+The discrepancy is consistent with an error in the cali-
+bration between a camera and its motion capture markers,
+since such an error would introduce the same rotation offset
+for that camera at every time step. To test this explanation,
+we fit one such rotation per camera in each clip using only
+the Pi3X estimates. Applying these rotations to the ground
+truth roughly halves the rotation error of our method, from
+0.84◦to 0.48◦, and of VGGT-Ω, from 0.84◦to 0.41◦. On
+MV-Kubric, whose ground truth is exact, fitting the same
+correction to Pi3X increases the median rotation error of
+every other method tested.
+The MultiCamRobolab ground-truth point clouds also
+show a mismatch between views. Both cameras observe
+the same surfaces at the same instant, but the ground-truth
+poses place them as two shifted copies (Fig. E.1).
+Together, these checks suggest that part of the mea-
+sured rotation error on MultiCamRobolab comes from the
+ground-truth camera poses. The dataset still distinguishes
+methods with large camera errors, but a difference below
+about one degree is weak evidence that one method esti-
+mates rotations more accurately than another.
+E.2. Point cloud reconstruction
+Point cloud alignment.
+To align a prediction with the
+ground-truth point clouds, we estimate a single similarity
+transform for the entire sequence. We initialize this trans-
+form with a robust least-squares fit [48] between sampled
+Figure E.1. Duplicate surfaces in the ground truth of Multi-
+CamRobolab. The face of the person appears twice, shifted side-
+ways, indicating a slight mismatch in the ground truth poses or
+point data.
+predicted and ground-truth points at corresponding image
+pixels. We then refine the transform with several iterations
+of trimmed ICP [2, 7] to obtain the best fit between the
+point clouds. Each of the five iterations matches sampled
+predicted points from every fifth time step to their nearest
+ground-truth points of the same time step, keeps the clos-
+est 70% of these pairs and estimates the transform again.
+We only accept the refined transform if it reduces the mean
+distance of the closest 70% of pairs compared to the ini-
+tialization and keeps the scale within a factor of two of the
+initial scale.
+The methods predict their points on grids of different
+resolutions (Tab. A.1), which changes the density of the
+evaluated point clouds. Before scoring, we therefore down-
+sample Jojo4D’s point maps and upsample ARROW’s point
+maps toward the 518-pixel-wide grid of VGGT and Pi3X.
+For Jojo4D, including the anchors-only variant, we select
+the nearest source pixel at each target pixel center without
+interpolating the 3D points, retaining its original grid when
+already close to the target resolution. For ARROW, we use
+depth-aware bilinear interpolation that excludes neighbors
+whose depths differ from the nearest source point by more
+than 4%. Other methods retain their stored grids.
+Metrics.
+We report the following metrics for the recon-
+structed point clouds. For every setting, each metric is the
+median over its scenes.
+Accuracy, completeness and F1. Let Pt be the ground-
+truth point cloud of time step t and ˆPt the aligned pre-
+dicted point cloud. Predicted points at pixels without a valid
+ground-truth depth cannot be evaluated and are excluded.
+With d(x, S) denoting the distance of a point x to its near-
+est neighbor in a point set S, the accuracy and completeness
+23
+
+
+Table E.1. Additional camera benchmark metrics. Averaged over all datasets, Jojo4D outperforms every baseline on every metric, and
+it reaches near-perfect RRA1 and RTA1 on all datasets except MultiCamRobolab and DexYCB. ATEn is in percent of the extent of the
+GT cameras (lower is better). RRA1 and RTA1 are the rotation and translation accuracy at 1◦and AUC5 is the pose AUC up to 5◦, all in
+percent (higher is better). Each value averages the setting medians of a dataset. Dark and light green mark the best and second best results.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Avg.
+Method
+ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5 ATEn RRA1 RTA1 AUC5
+Feed-forward
+VGGT [50]
+1.4
+22.5
+19.2
+54.7
+4.6
+20.9
+12.9
+26.5
+1.0
+38.0
+28.9
+62.4
+2.4
+47.1
+1.8
+25.1
+.63
+52.5
+16.2
+55.3
+6.3
+5.0
+11.8
+28.2
+1.9
+5.6
+16.0
+39.5
+2.6
+27.4
+15.3
+41.7
+VGGT-Ω[51]
+.28
+91.6
+56.8
+88.8
+.45
+85.9
+74.5
+86.8
+.38
+84.6
+75.5
+87.1
+.96
+67.4
+17.0
+52.6
+.34
+55.7
+27.4
+73.6
+.54
+71.5
+77.1
+90.7
+.47
+22.4
+56.5
+77.3
+.49
+68.4
+55.0
+79.6
+Pi3X [56]
+.43
+72.5
+51.9
+83.8
+1.1
+56.6
+42.6
+69.3
+.49
+83.6
+60.6
+80.7
+1.6
+66.5
+7.6
+37.6
+.52
+53.1
+15.9
+63.9
+5.9
+0.3
+2.0
+4.7
+.73
+24.3
+31.7
+72.2
+1.5
+51.0
+30.3
+58.9
+π4 [55]
+.22
+88.0
+69.3
+91.0
+.41
+89.4
+71.9
+88.9
+.15
+100
+87.3
+94.9
+.73
+70.5
+30.1
+67.4
+.40
+52.2
+22.6
+70.5
+.17
+100
+99.9
+100
+.49
+34.5
+49.3
+81.4
+.37
+76.4
+61.5
+84.9
+OmniX [19]
+.41
+27.3
+34.7
+65.4
+1.1
+48.4
+41.2
+64.3
+.39
+73.2
+70.4
+82.3
+1.1
+64.8
+12.1
+47.4
+.45
+50.4
+20.9
+68.3
+.78
+24.7
+43.6
+72.0
+.72
+12.3
+26.8
+62.0
+.71
+43.0
+35.7
+66.0
+ARROW-FF [12]
+.28
+59.8
+52.2
+84.7
+.59
+68.2
+60.0
+80.3
+.24
+94.8
+84.8
+92.4
+.66
+84.2
+41.2
+74.1
+.40
+54.0
+21.1
+68.0
+.70
+25.9
+45.9
+74.5
+.67
+10.4
+36.2
+67.4
+.51
+56.8
+48.8
+77.3
+Monocular, per video
+Any4D [22]
+1.4
+23.4
+22.1
+49.1
+3.1
+16.8
+10.9
+33.1
+1.1
+60.7
+46.6
+63.7
+6.0
+42.2
+16.3
+29.8
+2.5
+34.3
+3.0
+27.3
+.59
+48.9
+62.2
+84.0
+.43
+19.6
+51.8
+77.9
+2.2
+35.1
+30.4
+52.1
+V-DPM [44]
+.98
+51.2
+29.6
+68.3
+1.8
+20.6
+16.3
+44.2
+1.4
+54.7
+38.0
+59.1
+7.5
+28.6
+12.7
+30.4
+2.1
+48.5
+6.5
+30.2
+.58
+48.9
+62.2
+84.0
+.43
+19.6
+53.6
+77.9
+2.1
+38.9
+31.3
+56.3
+MegaSaM [28]
+.33
+82.8
+55.2
+87.3
+.96
+86.5
+69.4
+85.7
+.13
+100
+95.6
+98.2
+1.1
+65.3
+38.4
+70.0
+.55
+53.0
+20.0
+70.9
+.60
+48.9
+61.1
+84.0
+.44
+19.6
+50.0
+77.1
+.59
+65.2
+55.7
+81.9
+Multi-view optimization
+Sun et al. [45]
+1.1
+41.2
+33.7
+69.8
+6.3
+23.4
+11.1
+28.9
+.69
+43.7
+43.0
+71.6
+1.5
+48.1
+9.6
+47.4
+.55
+51.1
+16.0
+64.1
+1.0
+21.0
+27.2
+70.1
+.60
+19.2
+40.8
+77.0
+1.7
+35.4
+25.9
+61.3
+Jojo4D (init only)
+.26
+78.7
+61.0
+87.7
+.44
+84.4
+75.8
+91.4
+.15
+100
+91.0
+96.7
+.92
+84.2
+38.5
+66.6
+.51
+55.4
+18.2
+69.0
+.59
+48.9
+61.1
+84.0
+.43
+19.6
+51.8
+77.9
+.47
+67.3
+56.8
+81.9
+Jojo4D (Pi3X)
+.003
+100
+100
+100
+.11
+99.3
+97.4
+98.8
+.01
+100
+99.9
+100
+.02
+100
+99.4
+99.8
+.37
+53.8
+21.8
+70.2
+.03
+100
+100
+100
+.45
+26.8
+48.2
+76.8
+.14
+82.8
+81.0
+92.2
+Jojo4D (π4)
+.003
+100
+100
+100
+.13
+99.8
+96.6
+98.7
+.01
+100
+99.9
+100
+.02
+100
+99.5
+99.8
+.37
+53.4
+21.7
+70.1
+.03
+100
+100
+100
+.42
+17.9
+48.2
+74.3
+.14
+81.6
+80.8
+91.8
+Jojo4D (ours)
+.003
+100
+100
+100
+.08
+99.7
+98.3
+99.2
+.01
+100
+99.9
+100
+.02
+100
+99.5
+99.8
+.37
+53.2
+21.6
+70.1
+.03
+100
+100
+100
+.44
+23.2
+51.8
+78.6
+.13
+82.3
+81.6
+92.5
+Table E.2. Camera intrinsics per dataset. Jojo4D has the lowest average error in focal length, field of view and principal point, and
+recovers the intrinsics almost exactly on all datasets except MultiCamRobolab and DexYCB. On DexYCB, the static cameras mostly
+observe a small tabletop scene, which likely constrains the intrinsics only weakly. With ground-truth intrinsics, our rotation error on
+DexYCB halves (Sec. E.3). f is the relative focal length error in percent, FoV the field-of-view error in degrees and pp the principal-point
+distance in percent of the image diagonal (lower is better). For each dataset, we take the median over the clips of each camera setting and
+average these medians. Avg. equals the f and FoV columns of Tab. 2. Sun et al. use the intrinsics of their Pi3X initialization.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Avg.
+Method
+f ↓FoV↓pp↓f ↓FoV↓pp↓f ↓FoV↓pp↓f ↓FoV↓pp↓f ↓FoV↓pp↓
+f ↓
+FoV↓
+pp↓
+f ↓FoV↓pp↓f ↓FoV↓pp↓
+Feed-forward
+VGGT [50]
+10
+4.3
+1.2
+1.9
+.68
+.10
+3.0
+1.3
+.12
+5.0
+1.6
+.12
+1.8
+.88
+.40
+3.7
+1.7
+.10
+2.9
+1.2
+.97
+4.0
+1.7
+.43
+VGGT-Ω[51]
+2.5
+1.1
+1.2
+.36
+.13
+.12
+1.1
+.53
+.11
+1.3
+.47
+.09
+1.2
+.61
+.40
+1.2
+.52
+.12
+1.4
+.56
+.97
+1.3
+.57
+.43
+Pi3X [56]
+.68
+.31
+1.1
+1.1
+.40
+0
+1.1
+.52
+0
+3.5
+1.1
+0
+2.2
+1.1
+.51
+30
+11
+0
+1.8
+.78
+.96
+5.9
+2.1
+.37
+π4 [55]
+1.4
+.62
+1.1
+1.1
+.40
+0
+.68
+.31
+0
+1.8
+.61
+0
+.71
+.38
+.51
+.43
+.19
+0
+1.3
+.56
+.96
+1.1
+.44
+.37
+OmniX [19]
+15
+6.5
+1.1
+11
+3.7
+0
+1.3
+.57
+0
+12
+4.0
+0
+4.1
+1.9
+.51
+10
+4.3
+0
+5.5
+2.2
+.96
+8.4
+3.3
+.37
+ARROW-FF [12]
+.70
+.32
+1.1
+.75
+.28
+.02
+.64
+.26
+.02
+1.1
+.38
+.02
+1.1
+.62
+.51
+1.3
+.55
+.03
+1.1
+.48
+.98
+.96
+.41
+.38
+Monocular, per video
+Any4D [22]
+20
+7.6
+1.2
+2.4
+.88
+.11
+9.4
+4.4
+.14
+16
+5.7
+.57
+22
+9.8
+.89
+5.4
+2.3
+.15
+2.7
+1.2
+.97
+11
+4.6
+.57
+V-DPM [44]
+17
+6.6
+1.2
+5.4
+2.1
+.10
+5.9
+2.6
+.12
+13
+4.5
+.12
+4.7
+2.3
+.40
+5.8
+2.5
+.10
+3.5
+1.5
+.97
+7.8
+3.2
+.43
+MegaSaM [28]
+6.7
+3.6
+1.2
+.21
+.08
+.11
+7.9
+4.3
+.10
+11
+4.4
+.10
+1.7
+.88
+.40
+24
+13
+.11
+12
+5.3
+.97
+9.0
+4.5
+.43
+Multi-view optimization
+Sun et al. [45]
+.77
+.35
+1.1
+.78
+.29
+0
+1.5
+.72
+0
+3.2
+1.0
+0
+2.2
+1.1
+.51
+30
+11
+0
+1.8
+.78
+.96
+5.8
+2.1
+.37
+Jojo4D (init only) 2.7
+1.2
+1.1
+.77
+.28
+.005 1.0
+.45
+.07
+4.1
+1.4
+.09
+1.7
+.89
+.51
+5.5
+2.5
+.01
+4.9
+2.0
+.97
+3.0
+1.2
+.39
+Jojo4D (Pi3X)
+.01
+.01
+.02
+.05
+.02
+.07
+.05
+.02
+.05
+.06
+.02
+.03
+1.4
+.75
+.25
+.09
+.04
+.10
+2.7
+1.2
+1.4
+.63
+.29
+.27
+Jojo4D (π4)
+.02
+.01
+.01
+.05
+.02
+.07
+.05
+.02
+.05
+.05
+.02
+.04
+1.4
+.74
+.25
+.09
+.04
+.10
+2.5
+1.1
+1.3
+.60
+.28
+.26
+Jojo4D (ours)
+.01
+.01
+.01
+.06
+.02
+.06
+.05
+.02
+.05
+.05
+.02
+.03
+1.4
+.75
+.24
+.09
+.04
+.09
+2.7
+1.2
+1.4
+.63
+.29
+.27
+Table E.3. Camera estimation, mean over scenes. With the mean instead of the median, Jojo4D still has the lowest average errors of all
+methods. Its high mean errors on Perpetua are dominated by a few clips with limited view overlap between cameras (Sec. I). We also show
+Jojo4D initialized from Pi3X and π4. Avg. first averages settings within each dataset, then averages over all seven datasets. Dark and light
+green mark the best and second best results.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric DexYCB
+Avg.
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+8 cam
+2 cam
+10 cam
+8 cam
+Method
+R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓t↓
+R↓
+t↓
+R↓
+t↓
+R↓t↓ATEn ↓f ↓FoV↓
+Feed-forward
+VGGT [50]
+3.6 3.6 7.4 7.5 5.2 5.4 5.3 6.3
+21
+17
+3.1 6.3 3.6 6.0 5.5 7.7 .48 9.7 4.5
+15
+2.5 8.6 1.1 5.7
+15
+11
+2.6
+3.1
+6.3 7.8
+4.3
+5.2
+2.2
+VGGT-Ω[51]
+.60 1.2 .76 1.2 .76 1.1 .68 1.3 5.1 4.1 .68 1.5 1.1 1.8 1.0 1.6 .25 3.8 8.8
+11
+4.1 6.3 .85 2.4
+1.0
+.88
+1.5
+1.0
+1.8 2.4
+.95
+1.7
+.73
+Pi3X [56]
+.61 1.4 1.2 1.5 1.7 2.2 1.1 2.5 5.7 6.6 .65 2.5 .79 1.8 1.0 1.9 .54 7.0 8.8
+11
+7.9
+10
+.89 3.5
+8.8
+8.8
+1.5
+1.5
+3.2 4.5
+2.1
+6.2
+2.3
+π4 [55]
+.54 .89 .69 .94 .71 1.1 .71 1.3 2.8 2.5 2.3 1.2 .36 .75 .33 .53 .43 3.0 .89 2.3 .95 2.5 .85 2.9
+.32
+.26
+1.3
+1.1
+.94 1.5
+.51
+1.2
+.50
+OmniX [19]
+1.5 1.8 1.9 1.8 2.9 2.4 1.5 2.0
+10
+7.1 .76 1.4 .71 1.4 2.3 1.9 .42 3.6 1.4
+18
+1.3 3.9 .99 2.9
+1.7
+1.6
+2.1
+1.6
+2.1 3.3
+1.0
+8.6
+3.4
+ARROW-FF [12]
+.90 1.2 .98 1.1 1.3 1.4 .98 1.6 5.0 3.8 .49 .96 .53 .87 .69 .85 .39 2.6 .99 1.9 .81 1.9 .87 3.0
+1.6
+1.4
+1.9
+1.4
+1.4 1.8
+.69
+1.3
+.52
+Monocular, per video
+Any4D [22]
+2.8 4.6 2.7 3.3 2.4 2.9 5.1 7.8 9.9
+10
+1.3 5.2 1.1 4.1 1.1 2.4 2.1
+29
+1.8
+12
+1.5
+12
+1.4
+11
+1.2
+.99
+1.5
+1.0
+2.5 6.8
+2.9
+12
+4.8
+V-DPM [44]
+1.2 3.6 1.3 2.8 1.2 2.3 3.1 5.0 8.9 8.6 1.4 7.2 1.2 5.4 1.1 3.2 2.0
+33
+1.7
+13
+1.5
+13
+1.2 9.6
+1.2
+.98
+1.5
+1.0
+2.0 6.6
+2.6
+7.9
+3.3
+MegaSaM [28]
+.71 1.3 1.3 1.7 1.1 1.5 4.7 4.3 8.2 5.8 .37 .38 .46 .65 .48 .49 1.5 5.8 1.6 3.3 1.1 3.3 .86 2.6
+1.2
+.99
+1.5
+1.0
+1.8 2.3
+1.3
+9.2
+4.6
+Multi-view optimization
+Sun et al. [45]
+3.3 4.2 1.4 2.0 3.1 2.7
+20
+11
+22
+16
+3.8 3.7 2.0 2.1 4.4 3.0
+15
+13
+18
+11
+11
+8.9 1.0 3.4
+2.7
+2.0
+1.5
+1.3
+6.7 5.3
+3.5
+6.3
+2.3
+Jojo4D (init only) .77 1.1 .78 1.0 .85 1.1 .99 1.2 5.3 4.3 .42 .61 .50 .80 .51 .56 .60 4.5 .91 2.1 .73 2.1 .86 3.1
+1.2
+.99
+1.5
+1.0
+1.3 1.8
+.72
+3.1
+1.3
+Jojo4D (Pi3X)
+.03 .03 .04 .04 .05 .03 1.1 .95 6.7 2.8 .07 .08 .04 .04 .06 .04 .11 .74
+10
+5.5 5.3 4.0 .83 2.5
+.09
+.07
+1.7
+1.1
+1.7 1.3
+.75
+.69
+.31
+Jojo4D (π4)
+.03 .03 .09 .06 .02 .02 .90 .72 4.1 1.7 .07 .07 .04 .05 .04 .03 .08 .42 .08 .12 .02 .07 .83 2.5
+.09
+.07
+1.6
+1.1
+.75 .74
+.30
+.64
+.29
+Jojo4D (ours)
+.03 .02 .03 .03 .02 .01 .75 .56 5.4 3.5 .07 .07 .04 .04 .03 .03 .03 .29 .08 .16 .03 .07 .83 2.5
+.08
+.06
+1.5
+1.0
+.80 .84
+.36
+.64
+.29
+24
+
+
+at a distance threshold τ are
+Accτ =
+P
+t
+{x ∈ˆPt | d(x, Pt) < τ}
+
+P
+t | ˆPt|
+,
+(37)
+Compτ =
+P
+t
+{y ∈Pt | d(y, ˆPt) < τ}
+
+P
+t |Pt|
+.
+(38)
+Nearest neighbors are computed within each time step, and
+the point counts are summed over all time steps of the clip
+before dividing. The F1 score is their harmonic mean,
+F1τ = 2 Accτ Compτ
+Accτ + Compτ
+.
+(39)
+In our tables, F2 and F5 denote the F1 scores at distance
+thresholds of 2 and 5 cm, respectively (Tab. 3).
+AUCτ. For a method that predicts a confidence, remov-
+ing the least confident points trades completeness for accu-
+racy. Adding the points in the order of decreasing confi-
+dence traces a curve of accuracy over completeness, and we
+report the area under this curve,
+AUCτ =
+Z Compmax
+τ
+0
+Accτ(κ) dκ,
+(40)
+where Accτ(κ) is the accuracy at completeness κ, and
+Compmax
+τ
+is the completeness with all predicted points.
+We evaluate cuts at 0, 10, . . . , 90% of the confidence ranks.
+Tied scores stay together, so on some VGGT clips even the
+strictest cut retains nearly all points. To integrate from zero
+completeness for every method, we connect the point at the
+strictest evaluated confidence cut to 100% accuracy at zero
+completeness by a straight line. The main paper reports the
+averages of AUC2 and AUC5 over all datasets as A2 and
+A5, and Tab. E.4 lists them per dataset.
+Chamfer distance. For the completion ablations, we also
+report the clipped Chamfer distance with δ = 5 cm,
+CD = 1
+2
+ Dδ( ˆP, P) + Dδ(P, ˆP)
+
+,
+(41)
+Dδ(A, B) =
+P
+t
+P
+x∈At min
+ d(x, Bt), δ
+
+P
+t |At|
+.
+Results.
+Complementing the point cloud results of the
+main paper (Tab. 3), Tab. E.4 reports the accuracy and com-
+pleteness at 2 cm and the accuracy–completeness AUC at
+2 and 5 cm per dataset. Jojo4D has the highest average F1
+(Tab. 3) and AUC (Tab. E.4) at both thresholds. Most impor-
+tantly, its accuracy is much higher than that of every base-
+line on every dataset (86.0% versus 64.0% for π4 at 2 cm
+on average).
+Table E.5 repeats Tab. 3 using means instead of medians
+over scenes. Jojo4D still has the highest average F1 at both
+thresholds, although the clips discussed in Sec. I lower its
+mean scores on Perpetua.
+E.3. Calibrated cameras
+Table E.6 repeats the camera evaluation of Tab. 2 with the
+ground-truth intrinsics as input. Pi3X receives them as an
+intrinsics prior and Any4D as camera rays. MegaSaM and
+Jojo4D hold them fixed in bundle adjustment, and Sun et al.
+use them in place of the Pi3X intrinsics of the main compar-
+ison. Scenes, metrics and averaging follow Tab. 2, without
+the intrinsics errors. Jojo4D has the lowest pose errors in
+every setting except on MultiCamRobolab, where the rota-
+tion errors of all methods except Any4D lie between 0.85◦
+and 0.95◦. Errors in the ground-truth camera poses may ex-
+plain part of this discrepancy (Sec. E.1). Compared with the
+estimated intrinsics in Tab. 2, the known intrinsics reduce
+the average rotation error of Jojo4D from 0.36◦to 0.27◦,
+mostly on DexYCB, where it drops from 1.5◦to 0.79◦.
+F. Point Tracking on TAPVid-MV
+On TAPVid-MV [25], a tracker must recover the 3D trajec-
+tory of a point marked in one view of a synchronized record-
+ing. We run each tracker on the same videos and change
+only which method supplies its cameras and depth maps:
+the benchmark’s VGGT-Ω, π4, ARROW-FF, or Jojo4D with
+ARROW. We use the standard camera estimation settings.
+To provide denser depth maps for tracking, we also fill pix-
+els at depth boundaries or with low ARROW confidence.
+We use TAPVid-MV’s standard input resolution (512
+pixels on the longer side) and provide no ground-truth ge-
+ometry. We evaluate every benchmark sequence in DROID,
+Waymo, PACE, Hi4D, and Perpetua. For EgoExo4D, the
+TAPVid-MV authors shared a pre-release with annotations
+for 9 of the 18 sequences. At the time of evaluation, an-
+notations for the remaining EgoExo4D sequences and for
+Harmony4D were not yet available to us.
+Table F.1 compares CoTracker3 [21], MVTracker [38],
+and TAPIP3D [61]. We lift CoTracker3’s 2D tracks to 3D
+with each reconstruction.
+We also run MVTracker fine-
+tuned on Perpetua (FT). Jojo4D fails on one of the 200 se-
+quences, on Waymo. We keep the failed sequence in the av-
+erage and assign zero to all three tracking metrics for each
+tracker. VGGT-Ω, π4, and ARROW-FF have no failures.
+With Jojo4D instead of VGGT-Ω, all three original track-
+ers improve on all three metrics on Hi4D, Perpetua, and
+EgoExo4D, but score lower on DROID and Waymo.
+Trackers using Jojo4D achieve state-of-the-art 3D track-
+ing accuracy on Hi4D, Perpetua and the EgoExo4D pre-
+release in both world and camera coordinates. TAPIP3D
+with Jojo4D also ranks first on average across the six
+datasets. On PACE, it leads in both camera-space metrics
+and comes within 0.3 percentage points of the world-space
+record (44.7% versus 45.0%). On Hi4D, TAPIP3D’s world-
+space accuracy with Jojo4D is more than twice the previous
+best (48.7% versus 20.8%).
+25
+
+
+Table E.4. Point cloud accuracy, completeness and AUC per dataset. At 2 cm, Jojo4D and its anchors-only variant are the two most
+accurate methods on every dataset. Completing the anchors raises the average completeness from 68.2% to 77.5%, the highest of all
+methods, while the accuracy drops from 90.8% to 86.0%, well above the 64.0% of π4, the most accurate baseline. Jojo4D has the highest
+average AUC at both thresholds. Acc and Comp are the accuracy and completeness at 2 cm, and AUC2 and AUC5 are the areas under the
+accuracy–completeness curve at 2 and 5 cm, all in percent (higher is better). Each entry averages the setting medians of one dataset, and
+Avg. averages over the seven datasets, as in Tab. 3. MegaSaM and Sun et al. predict no confidence and therefore have no AUC. Dark and
+light green mark the best and second best results.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Avg.
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+2 cm
+AUC
+Method
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Acc
+Comp AUC2 AUC5
+Feed-forward
+VGGT [50]
+32.1
+45.2
+24.2
+54.2
+23.2
+26.5
+14.0
+36.0
+22.3
+31.3
+12.0
+43.3
+24.2
+35.4
+14.0
+47.2
+58.0
+56.7
+45.1
+72.8
+13.2
+28.8
+8.4
+37.6
+68.9
+87.3
+73.1
+90.6
+34.6
+44.5
+27.3
+54.5
+VGGT-Ω[51]
+63.4
+69.3
+62.3
+84.0
+59.2
+63.2
+53.4
+84.6
+42.7
+48.3
+37.6
+67.7
+37.5
+41.4
+26.7
+55.5
+63.5
+66.9
+56.3
+87.3
+26.0
+44.3
+17.7
+62.4
+86.9
+94.2
+93.3
+98.1
+54.2
+61.1
+49.6
+77.1
+Pi3X [56]
+58.4
+66.9
+47.6
+79.9
+46.6
+51.5
+31.7
+63.3
+41.6
+46.0
+32.2
+66.2
+36.4
+42.5
+24.2
+55.5
+61.4
+60.3
+50.4
+81.3
+13.5
+29.9
+8.0
+35.2
+87.6
+90.7
+89.8
+97.2
+49.4
+55.4
+40.5
+68.4
+π4 [55]
+66.0
+69.8
+63.3
+85.3
+65.0
+68.2
+58.9
+84.6
+59.9
+57.6
+54.5
+74.8
+44.7
+47.5
+32.7
+65.4
+64.5
+63.7
+57.2
+86.6
+56.9
+76.7
+56.6
+91.3
+91.4
+93.4
+93.1
+97.6
+64.0
+68.1
+59.5
+83.7
+OmniX [19]
+61.2
+69.1
+55.1
+84.2
+36.6
+40.2
+27.6
+59.7
+45.7
+46.9
+35.3
+67.3
+36.8
+44.0
+24.0
+54.2
+65.6
+66.0
+57.6
+85.4
+16.2
+33.6
+8.8
+39.5
+87.3
+92.6
+91.1
+97.6
+49.9
+56.1
+42.8
+69.7
+ARROW-FF [12]
+65.6
+71.3
+61.6
+86.5
+50.6
+56.2
+38.1
+76.9
+60.1
+59.5
+53.8
+77.0
+41.8
+48.3
+30.5
+63.1
+63.5
+64.2
+53.1
+86.6
+24.9
+50.0
+17.4
+59.5
+89.3
+92.7
+92.0
+97.1
+56.5
+63.2
+49.5
+78.1
+Monocular, per video
+Any4D [22]
+13.5
+24.8
+6.0
+23.6
+20.1
+26.4
+8.3
+34.1
+14.2
+24.3
+8.0
+34.0
+10.9
+20.2
+5.1
+21.3
+31.5
+33.8
+16.8
+57.1
+10.7
+27.6
+5.8
+30.5
+65.0
+88.2
+72.5
+90.6
+23.7
+35.0
+17.5
+41.6
+V-DPM [44]
+31.0
+47.5
+23.8
+56.9
+23.5
+29.9
+10.7
+40.2
+13.2
+24.3
+6.6
+29.6
+12.8
+24.3
+6.3
+24.3
+47.1
+51.5
+31.9
+68.1
+11.3
+25.4
+6.8
+32.7
+59.4
+82.9
+65.7
+85.3
+28.3
+40.8
+21.7
+48.2
+MegaSaM [28]
+20.6
+33.3
+–
+–
+25.4
+33.9
+–
+–
+17.2
+24.0
+–
+–
+13.1
+25.7
+–
+–
+42.3
+44.7
+–
+–
+5.8
+11.8
+–
+–
+67.3
+87.5
+–
+–
+27.4
+37.3
+–
+–
+Multi-view optimization
+Sun et al. [45]
+25.5
+42.3
+–
+–
+7.2
+9.2
+–
+–
+17.0
+27.3
+–
+–
+27.8
+37.0
+–
+–
+62.1
+63.7
+–
+–
+8.5
+24.4
+–
+–
+85.8
+94.7
+–
+–
+33.4
+42.7
+–
+–
+Jojo4D (anchors only) 96.8
+80.2
+79.8
+85.4
+85.6
+41.1
+38.5
+51.3
+88.5
+67.9
+67.4
+82.4
+87.6
+66.3
+64.8
+73.5
+82.2
+49.8
+44.6
+68.8
+96.6
+86.9
+86.7
+91.4
+98.1
+85.4
+84.5
+92.1
+90.8
+68.2
+66.6
+77.8
+Jojo4D (ours)
+92.6
+88.1
+87.2
+94.8
+71.4
+71.5
+63.3
+86.0
+85.4
+69.9
+68.9
+85.5
+84.7
+67.9
+66.0
+75.4
+80.0
+62.6
+53.9
+82.3
+90.4
+92.7
+92.1
+97.6
+97.4
+89.7
+88.4
+93.5
+86.0
+77.5
+74.2
+87.9
+Table E.5. Point cloud reconstruction, mean over scenes. Jojo4D still has the highest average F1 at both 2 and 5 cm when each setting
+reports the mean instead of the median used in Tab. 3. On Perpetua, the same clips with limited view overlap that raise Jojo4D’s mean
+camera errors also lower its mean point cloud F1 (Tab. E.3 and Sec. I). Avg. averages settings within each dataset, then over all seven
+datasets. Dark and light green mark the best and second best results.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric
+DexYCB
+Avg.
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+8 cam
+2 cam
+10 cam
+8 cam
+Method
+F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑F2 ↑F5 ↑
+F2 ↑
+F5 ↑
+F2 ↑F5 ↑F2 ↑F5 ↑A2 ↑A5 ↑
+Feed-forward
+VGGT [50]
+38.1 63.3 30.1 52.0 37.3 60.2 42.1 68.9 14.3 30.5 28.7 50.1 30.4 51.1 27.0 46.9 34.6 58.1 21.2 44.2 23.7 47.1 59.0 82.2
+18.8
+43.3
+76.2 89.8 38.9 60.4 28.5 53.3
+VGGT-Ω[51]
+66.1 85.4 64.7 83.7 67.9 84.7 67.1 88.9 48.0 73.8 43.6 69.1 47.3 70.3 49.0 71.8 39.5 65.6 31.9 53.8 38.5 59.7 65.4 86.4
+33.4
+67.4
+90.5 95.9 56.6 78.0 49.4 75.3
+Pi3X [56]
+63.6 86.7 58.8 81.6 57.3 79.5 59.7 80.6 34.8 59.6 40.6 66.5 46.5 69.8 40.5 67.1 40.9 63.8 32.2 53.2 33.5 56.1 64.4 85.6
+19.3
+48.6
+88.9 95.6 51.1 72.6 40.6 66.0
+π4 [55]
+66.7 85.5 67.1 84.8 71.5 87.7 67.1 87.1 60.3 81.4 51.6 70.9 59.0 76.6 60.8 77.2 42.0 66.2 36.9 59.2 45.3 67.1 66.6 86.8
+65.1
+89.2
+92.4 96.9 65.0 83.2 58.8 81.5
+OmniX [19]
+60.1 84.1 60.8 83.8 60.5 83.3 49.1 76.0 25.2 48.8 42.8 68.9 50.1 73.8 46.6 72.1 39.6 62.6 29.8 51.8 37.2 59.5 66.4 87.5
+21.5
+50.4
+89.8 95.5 51.0 72.7 42.0 67.8
+ARROW-FF [12]
+69.3 88.1 69.3 87.3 68.3 86.4 57.6 85.2 42.4 70.7 53.2 72.8 57.7 75.6 57.0 75.3 39.1 62.1 38.2 59.9 46.2 66.2 66.4 86.9
+32.5
+66.1
+91.1 95.3 58.0 78.7 49.3 75.2
+Monocular, per video
+Any4D [22]
+16.1 40.4 17.4 39.7 18.6 41.5 24.4 51.9 19.8 43.9 19.0 41.6 20.2 44.3 21.4 43.6 12.6 29.8 12.8 29.9 16.0 33.9 32.4 59.1
+16.1
+40.8
+74.3 85.7 28.0 49.8 18.9 40.2
+V-DPM [44]
+41.3 68.9 31.9 58.9 37.9 65.1 28.9 55.5 21.3 45.2 17.5 38.9 17.8 39.2 17.0 36.9 19.5 40.0 11.3 27.8 17.7 37.0 54.1 76.5
+16.8
+40.8
+68.4 85.4 33.6 55.8 24.1 48.5
+MegaSaM [28]
+44.8 68.5 15.7 38.1 17.0 40.9 29.0 50.4 25.8 47.1 36.2 58.6
+9.6
+27.7 13.2 34.9 20.3 40.2 11.8 25.5 13.8 29.0 48.9 72.9
+7.7
+20.4
+76.2 88.0 31.6 50.2
+–
+–
+Multi-view optimization
+Sun et al. [45]
+23.3 47.8 33.8 54.2 34.8 53.1
+9.8
+25.0
+7.7
+20.2 13.9 31.6 25.8 45.8 27.7 49.5 26.5 46.7 23.2 42.3 30.4 48.3 59.5 82.2
+12.1
+31.1
+89.8 94.6 35.7 52.9
+–
+–
+Jojo4D (anchors only) 80.6 87.2 82.7 87.6 90.4 93.7 59.9 69.7 53.4 65.2 66.6 81.1 75.6 88.2 79.9 91.1 71.8 81.5 70.0 78.2 77.2 84.3 59.8 77.7
+91.2
+95.1
+90.9 95.6 75.7 84.8 65.4 76.6
+Jojo4D (ours)
+86.2 95.3 84.9 92.0 90.7 95.7 73.3 89.4 63.9 81.4 67.3 84.4 76.0 89.5 80.0 91.6 71.6 81.7 70.1 78.6 77.0 84.4 68.9 87.5
+90.4
+96.0
+92.7 96.0 79.3 89.9 72.6 86.0
+To distinguish camera errors from depth errors, Tab. F.2
+evaluates the reconstructions supplied to the trackers.
+TAPVid-MV measures intrinsics error K as the mean angle
+between predicted and ground-truth viewing rays. Its pose
+scores are AUC at 30◦for frame pairs from the same cam-
+era (EC) or from different cameras (EW ), excluding pairs
+with negligible ground-truth translation. Its depth scores av-
+erage the fraction of valid ground-truth pixels reconstructed
+within thresholds from 1 to 10 cm, counting missing predic-
+tions as misses. DC aligns each video separately, whereas
+DW fits one similarity across all cameras.
+G. Comparison with Structure from Motion
+and SLAM
+Table G.1 compares the cameras of Jojo4D with those
+of established structure-from-motion and SLAM pipelines,
+which are designed for static scenes or single videos. Un-
+like the main tables, it uses only the 48 clips of the camera
+ablations, six each with two and four cameras on Hi4D, Per-
+petua, Syn4D and CHARGE. A clip counts as a failure if the
+method crashes, returns no reconstruction, or leaves at least
+one camera without any registered frame, and failed clips
+enter their setting median with infinite error. If only some
+frames of a camera are missing, each receives the pose of
+the nearest registered frame of the same video.
+SLAM.
+DROID-SLAM [46] tracks a single moving cam-
+era with learned optical flow and dense bundle adjustment.
+ViPE [17] builds on the same kind of optimization and adds
+metric depth priors and masks for moving objects. Met-
+ricTrail [13] tracks a monocular stream using metric depth
+and local bundle adjustment. All three expect one continu-
+ous video, so we concatenate the videos of all cameras into
+one stream. Each switch to the next video breaks the con-
+tinuous camera motion that these methods assume, which
+largely explains their high rotation errors.
+26
+
+
+Table E.6. Camera estimation with known intrinsics. With ground-truth intrinsics, the pose errors of Jojo4D decrease further, most
+strongly on DexYCB, and Jojo4D has the lowest errors on every dataset except MultiCamRobolab, where the ground-truth camera poses
+may explain part of the measured rotation error (Sec. E.1). All methods receive the ground-truth intrinsics as input. Shaded gray rows
+above each method repeat its errors with estimated intrinsics from Tab. 2 for comparison and are not ranked. Each setting reports the
+median over its scenes. Avg. first averages settings within each dataset, then averages over all seven datasets. Dark and light green mark
+the best and second best results. R and t are in degrees, ATEn in percent, and lower is better.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+MV-Kubric DexYCB
+Avg.
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+2 cam
+4 cam
+8 cam
+2 cam
+4 cam
+8 cam
+2 cam
+10 cam
+8 cam
+Method
+R↓t↓R↓
+t↓
+R↓
+t↓
+R↓t↓R↓t↓R↓t↓R↓t↓
+R↓
+t↓R↓t↓R↓t↓R↓t↓R↓t↓R↓
+t↓
+R↓
+t↓
+R↓t↓ATEn ↓
+Feed-forward
+Pi3X, estimated K
+.49 1.2 .83
+1.2
+1.0
+1.3
+.82 2.0 1.7 2.8 .50 1.8 .62 1.6
+.85
+1.7 .49 5.6 .93 5.6 1.1 5.6 .90 2.9 7.8
+8.8
+1.5
+1.5
+2.0 3.4
+1.5
+Pi3X [56]
+.49 1.3 .77
+1.3
+.84
+1.2
+.70 1.5 1.4 2.5 .37 1.3 .32 1.2
+.67
+1.2 .31 3.8 .84 3.7 1.0 4.2 .85 2.5 4.5
+6.1
+1.6
+1.2
+1.4 2.6
+1.1
+Monocular, per video
+Any4D, estimated K
+2.3 4.4 2.3
+3.0
+2.0
+2.7
+3.0 7.2 3.1 5.7 .98 4.9 1.0 4.0
+.89
+2.3 1.9
+26
+1.6 9.6 1.4
+10
+1.4 7.9 1.1
+.92
+1.5
+1.1
+1.7 5.5
+2.2
+Any4D [22]
+1.5 3.4 1.7
+2.5
+1.5
+2.2
+4.4 7.3 4.6 6.3 1.2 4.2 1.0 3.4
+.94
+1.9 1.3
+23
+1.4 8.7 1.1 9.6 1.6 7.4 1.1
+.92
+1.5
+1.1
+1.8 5.1
+2.1
+MegaSaM, estimated K
+.64 1.1 .68
+1.1
+.76
+1.2
+.35 .86 .96 1.8 .28 .33 .35 .57
+.37
+.42 .84 2.6 1.2 2.0 .92 1.8 .87 2.5 1.1
+.92
+1.5
+1.0
+.87 1.4
+.59
+MegaSaM [28]
+.33 .46 .50
+.80
+.61
+.97
+.54 .84 .95 1.8 .25 .32 .33 .56
+.36
+.40 .23 1.9 .65 1.3 .57 1.1 .88 2.8 1.1
+.92
+1.5
+1.0
+.78 1.2
+.48
+Multi-view optimization
+Sun et al., estimated K
+1.2 2.2 1.2
+1.6
+1.3
+1.7
+2.6 4.3 7.3
+11
+1.1 1.9 1.0 1.5
+1.3
+1.3 .86 6.1 2.0 3.7 1.2 3.4 .91 2.8 1.4
+1.7
+1.5
+1.2
+1.8 3.0
+1.7
+Sun et al. [45]
+.92 2.0 1.2
+1.3
+1.3
+1.4
+2.5 4.3 9.5
+11
+1.0 1.8 .99 1.4
+1.2
+1.3 .80 5.6 2.0 3.3 1.2 3.2 .87 3.1 .82
+.61
+1.6
+1.0
+1.8 2.8
+1.7
+Jojo4D (ours), estimated K .02 .02 .01
+.01
+.01
+.01
+.09 .21 .10 .17 .04 .06 .03 .03
+.02
+.02 .02 .13 .02 .06 .01 .04 .84 2.4 .07
+.06
+1.5
+1.0
+.36 .54
+.13
+Jojo4D (ours)
+.01 .01 .01 .005 .004 .003 .09 .20 .09 .17 .01 .03 .01 .01 .004 .01 .01 .12 .02 .04 .01 .03 .95 2.7 .01
+.01
+.79
+.49
+.27 .49
+.13
+Table F.1. 3D point tracking accuracy on TAPVid-MV. With Jojo4D, TAPIP3D ranks first on average in both world and camera coordi-
+nates. Its average world-space accuracy rises from 23.9% with VGGT-Ωto 33.4% with Jojo4D. W measures 3D tracking accuracy in world
+coordinates, N in the non-query cameras, and Q in the query camera (percent, higher is better). We average over sequences within each
+dataset and give each dataset equal weight in the average. The benchmark row averages the best scores from each subset. Dark and light
+green mark the best and second best. For EgoExo4D (∗), we rerun TAPIP3D with VGGT-Ω, the benchmark’s top tracker on the original
+annotations, on the nine reviewed sequences. Fine-tuned MVTracker is unranked on its training dataset, Perpetua, and in the averages that
+include it.
+Avg.
+DROID
+EgoExo4D
+PACE
+Hi4D
+Waymo
+Perpetua
+Tracker
+Reconstruction W ↑N ↑
+Q ↑W ↑N ↑
+Q ↑
+W ↑
+N ↑
+Q ↑
+W ↑N ↑
+Q ↑W ↑N ↑
+Q ↑W ↑N ↑
+Q ↑W ↑N ↑
+Q ↑
+Best in TAPVid-MV [25]
+24.3 22.9 27.4 6.0 12.4 13.1 54.1∗47.0∗56.1∗45.0 35.7 36.5 20.8 16.4 19.6 3.7 12.1 16.5 16.1 13.4 22.5
+CoTracker3
+VGGT-Ω
+21.2 18.3 25.8 5.7 10.7 12.7 49.6
+43.0
+54.3 42.8 34.7 35.3 16.3 12.2 18.7 2.4
+4.2 14.8 10.6 5.1 18.9
+π4
+22.4 20.4 28.1 1.9 11.3 13.0 52.3
+48.0
+57.2 41.5 33.4 34.3 20.4 17.6 24.4 4.3
+4.5 16.4 14.3 7.6 23.5
+ARROW-FF
+22.2 19.0 27.2 0.4
+2.5
+6.8
+55.7
+47.7
+58.9 41.3 34.2 35.8 22.0 20.2 27.5 2.0
+3.0
+8.8 11.8 6.6 25.3
+Jojo4D (ours) 28.1 24.5 31.6 3.6
+5.3
+6.4
+66.6
+59.1
+61.7 42.8 37.5 38.2 37.0 34.9 51.5 0.4
+0.7
+3.5 18.1 9.7 28.2
+MVTracker
+VGGT-Ω
+23.2 22.0 24.7 5.2 11.0 11.0 51.8
+46.0
+50.7 43.7 35.2 35.4 19.1 15.1 17.8 3.4 11.2 15.1 16.1 13.4 18.4
+π4
+24.9 25.0 27.6 1.7 13.4 12.3 54.7
+51.0
+54.7 40.2 31.8 32.6 24.6 22.1 24.0 6.0 12.2 16.8 22.2 19.8 25.2
+ARROW-FF
+24.1 22.2 25.4 0.4
+2.8
+6.0
+58.4
+51.3
+55.2 40.8 34.5 35.1 24.0 22.0 24.6 2.8
+6.1
+8.5 18.0 16.6 23.1
+Jojo4D (ours) 30.1 27.5 29.6 3.5
+5.5
+5.2
+67.2
+60.5
+59.8 42.0 36.7 37.1 39.0 35.9 41.7 0.5
+1.9
+3.7 28.1 24.2 30.3
+MVTracker (FT)
+VGGT-Ω
+24.6 23.3 25.8 6.0 12.4 11.8 51.8
+46.4
+51.0 45.0 35.3 35.8 20.8 16.4 18.8 3.7 12.1 15.9 20.2 17.3 21.5
+π4
+26.8 27.2 29.2 1.8 14.7 12.8 55.9
+52.0
+55.9 42.2 32.9 33.6 26.4 24.1 25.4 6.3 13.4 17.9 28.3 25.9 29.8
+ARROW-FF
+25.6 23.6 26.7 0.5
+2.8
+6.2
+58.9
+51.9
+56.1 43.0 35.1 35.8 26.1 24.2 26.1 2.9
+6.4
+8.8 22.1 21.3 27.1
+Jojo4D (ours) 33.1 30.0 32.0 3.8
+6.4
+5.8
+69.2
+61.3
+61.0 43.5 37.9 38.2 45.0 41.0 46.5 0.5
+2.1
+3.9 36.4 31.5 36.5
+TAPIP3D
+VGGT-Ω
+23.9 21.7 27.2 5.8 11.6 12.7 54.1
+47.0
+56.1 44.1 35.5 35.8 20.5 15.8 19.6 3.5 10.1 16.5 15.5 10.0 22.2
+π4
+26.0 25.0 30.4 2.1 13.3 13.2 57.3
+52.5
+59.9 43.2 34.5 35.3 26.0 23.8 26.3 5.9 10.5 18.4 21.4 15.5 29.3
+ARROW-FF
+25.0 22.1 28.8 0.4
+2.7
+6.8
+60.2
+51.6
+61.3 43.4 35.4 36.9 27.3 26.2 29.3 2.7
+5.4
+9.2 16.0 11.5 29.1
+Jojo4D (ours) 33.4 29.9 34.7 3.9
+6.1
+6.2
+74.7
+65.6
+65.4 44.7 38.9 39.5 48.7 47.7 57.1 0.5
+1.7
+4.0 27.8 19.6 35.9
+Classical structure from motion.
+COLMAP [42] and
+GLOMAP [34] treat all frames as one image collection,
+with one simple radial camera model per video, initialized
+with the focal length 1.2 max(W, H) for images of width
+W and height H. We run both methods on the same ver-
+ified correspondences in two variants. The first matches
+SuperPoint features [8] with LightGlue [30] (SP+LG) us-
+ing the standard hloc [40] setting, at most 1,600 pixels on
+the long side and 4,096 features per image.
+It matches
+each frame with the frames up to ten time steps away in
+the same video and with those 16, 32, 64 and 128 frames
+away. Across cameras, it matches the synchronized views
+and the ten most similar images under MegaLoc retrieval.
+The second variant uses RoMa v2 [11] matches at Jojo4D’s
+matching resolution on the image pairs of Jojo4D’s match-
+ing graph (Sec. A.3). COLMAP and GLOMAP build tracks
+from sparse keypoints, so we keep the dense matches only
+at about 2,500 fixed grid points per image. Each grid point
+27
+
+
+Table F.2. Camera and depth quality on TAPVid-MV. Jojo4D gives the most accurate relative poses within a video on average (EC),
+while π4 leads across cameras (EW ). Lower is better for intrinsics error K (degrees), higher for the pose and depth scores (percent). Each
+dataset has equal weight in the average. As in TAPVid-MV, we report depth on PACE, Hi4D, and Perpetua. Dark and light green mark the
+best and second-best scores.
+Avg.
+DROID
+EgoExo4D
+PACE
+Hi4D
+Waymo
+Perpetua
+Reconstruction K ↓EC ↑EW ↑DC ↑DW ↑K ↓EC ↑EW ↑K ↓EC ↑EW ↑K ↓EC ↑EW ↑DC ↑DW ↑K ↓EC ↑EW ↑DC ↑DW ↑K ↓EC ↑EW ↑K ↓EC ↑EW ↑DC ↑DW ↑
+VGGT-Ω
+0.79 81.0
+90.4
+47.0
+43.6
+1.39 56.0
+85.9
+0.29 88.1
+98.9
+0.78 72.5
+89.4
+74.3
+70.5
+0.95 92.6
+95.6
+45.0
+40.7
+0.92 93.1
+86.6
+0.41 83.7
+86.1
+21.8
+19.7
+π4
+0.94 86.9
+92.5
+53.4
+50.5
+2.77 69.8
+84.4
+0.17 94.0
+99.9
+0.89 71.8
+89.5
+74.7
+71.3
+0.90 97.0
+98.0
+54.5
+53.0
+0.73 94.2
+89.5
+0.16 94.9
+94.0
+31.0
+27.2
+ARROW-FF
+0.80 78.3
+87.0
+42.7
+39.5
+2.03 37.4
+61.3
+0.31 85.5
+98.5
+0.71 72.6
+90.5
+75.3
+71.6
+0.91 93.7
+96.2
+37.3
+32.4
+0.70 92.3
+86.5
+0.11 87.9
+88.8
+15.5
+14.5
+Jojo4D (ours) 0.99 89.4
+90.8
+48.9
+43.3
+2.74 73.5
+82.3
+0.34 98.6
+99.5
+0.66 76.0
+92.0
+74.9
+71.4
+0.02 100.0 100.0
+52.0
+47.3
+2.14 90.9
+80.1
+0.04 97.5
+91.0
+19.9
+11.1
+then serves as one keypoint across all image pairs. Both
+use COLMAP’s two-view verification with up to 20,000
+RANSAC trials and a minimum inlier ratio of 0.1.
+Fi-
+nally, we run the triangulation and global refinement of
+COLMAP from our initialization and matches, in place of
+the track building and bundle adjustment of Jojo4D. This
+variant achieves the lowest rotation error among the base-
+lines, yet all baselines remain substantially less accurate
+than Jojo4D.
+Learned structure from motion.
+MP-SfM [36] extends
+incremental structure from motion with monocular depth
+and normal priors. For a fair comparison, it receives the
+same RoMa v2 matches on the image pairs of Jojo4D’s
+matching graph and is initialized with the per-video in-
+trinsics of our camera initialization. GlueMap [35] com-
+bines a learned two-view model with global mapping and
+supports several video sequences of one scene, pairing
+frames sequentially within each sequence. We run it in this
+multi-sequence mode with one sequence per camera. Since
+Jojo4D exploits synchronization, we also evaluate GlueMap
+with all synchronized image pairs added, kept through its
+pair filtering and given the same priority that it assigns to
+consecutive frames.
+While this lowers its rotation error
+from 1.52◦to 1.06◦, it remains more than ten times higher
+than that of Jojo4D. Because of their long runtime, we eval-
+uate both methods only on the two-camera clips.
+We run VidMap [37] on the concatenated camera videos,
+reversing every other video and keeping every frame as
+a keyframe.
+At camera switches, we remove sequential
+matches and disable the sequential link that VidMap would
+otherwise add during rotation averaging. Only matches be-
+tween retrieved image pairs connect different videos.
+H. Monocular Setting
+For Tab. H.1, we process the two videos of each two-camera
+clip separately. Camera and point metrics, alignment and
+resampling follow the main paper. Sun et al. [45] do not
+support single-camera input. We also evaluate monocular
+camera estimation on 18 clips from MPI Sintel [3] with the
+evaluation protocol of MegaSaM and report the median over
+the clips (Tab. H.1). Jojo4D has the lowest camera errors,
+followed by MegaSaM, and the highest F1%. At the looser
+2% threshold, π4 has a slightly higher F1.
+I. Failure Cases
+Limited view overlap.
+Jojo4D places the camera trajec-
+tories relative to each other through matches between differ-
+ent cameras at the same instant. Dense matching is robust
+to large baselines, but it fails when cameras see the same
+surfaces only from very different viewpoints or share no
+view at all. Some rooms of the four-camera Perpetua set-
+ting contain such camera groups. Jojo4D then reconstructs
+each group accurately but places the groups incorrectly rel-
+ative to each other (Fig. I.1). This causes all three camera
+failures of Jojo4D on the benchmark (ATEn above 10%)
+and dominates the means in Tab. E.3.
+These errors already originate in the initialization, and
+without matches between the groups, the bundle adjustment
+cannot correct them. Initialized from π4 instead, Jojo4D
+places the groups correctly on two of the three clips. On the
+third, the two groups never share a view, and every method
+fails. A future remedy is to detect such groups from the
+number of reliable matches between cameras at the same
+instant and to report them as separate reconstructions.
+Changing intrinsics.
+Jojo4D assumes one pinhole cam-
+era with fixed intrinsics per video. Zoom, digital stabiliza-
+tion that crops and rescales each frame, and strong lens dis-
+tortion violate this model, and the camera poses absorb the
+remaining error. On MPI Sintel, the zooming clip cave 2
+causes our largest rotation error, which rises exactly while
+the focal length changes (Fig. I.2a). Per-frame focal lengths
+or a distortion model in the bundle adjustment would ad-
+dress this, but the additional freedom can destabilize the
+optimization when the intrinsics are in fact constant. If the
+input is known to contain videos with time-variant intrin-
+sics, this option can be enabled per camera. Enabling per-
+frame focal lengths on cave 2 lowers its RPE-R from 2.28◦
+to 0.05◦.
+Strong motion.
+The tracks that constrain the cameras of a
+video over time must lie on static parts of the scene. When
+moving objects dominate the images and the static back-
+ground is distant or hard to match, most of the retained
+matches lie on the moving objects (Fig. I.2b) causing the
+28
+
+
+Table G.1. Camera registration on dynamic scenes. Jojo4D successfully registers every clip and has the lowest pose errors. Success
+counts clips with a pose for every camera. Because of their long runtime, we evaluate GlueMap and MP-SfM on the two-camera clips only.
+R, t and FoV are in degrees, ATEn and f in percent. Dark and light green mark the best and second best results.
+Two cameras (24 clips)
+Four cameras (24 clips)
+Method
+Success↑
+R ↓
+t ↓ATEn ↓
+f ↓FoV↓
+Success↑
+R ↓
+t ↓ATEn ↓
+f ↓FoV↓
+SLAM
+DROID-SLAM (concat)
+24/24 29.36 18.44
+13.08
+1.92
+0.66
+24/24 66.17 37.09
+26.83
+2.11
+0.73
+ViPE (concat)
+24/24 24.99 15.67
+12.99
+2.14
+0.68
+24/24 64.95 32.59
+25.54
+2.07
+0.66
+MetricTrail (concat)
+24/24 29.66 25.71
+16.71 13.11
+6.28
+24/24 72.84 37.86
+24.65 17.50
+8.86
+Classical SfM
+COLMAP (SP+LG)
+24/24 17.65
+9.18
+9.32
+4.23
+1.18
+23/24 20.51 10.95
+7.31
+4.31
+1.93
+GLOMAP (SP+LG)
+22/24 12.22 10.00
+9.88
+1.54
+0.55
+22/24 33.59 16.38
+14.26
+2.79
+1.15
+COLMAP (RoMa v2, Jojo4D pairs)
+24/24
+0.93
+1.62
+0.57
+0.69
+0.25
+24/24
+0.64
+0.93
+0.43
+0.23
+0.10
+GLOMAP (RoMa v2, Jojo4D pairs)
+24/24
+0.66
+1.29
+3.06
+0.26
+0.10
+24/24
+1.14
+1.10
+1.63
+0.22
+0.09
+Learned SfM
+VidMap
+24/24
+0.99
+2.00
+0.56
+3.08
+1.03
+24/24
+8.79
+7.10
+3.33
+2.99
+1.02
+GlueMap
+23/24
+1.52
+2.50
+1.24
+2.20
+0.78
+GlueMap + synchronized pairs
+24/24
+1.06
+2.48
+1.19
+1.44
+0.52
+MP-SfM
+24/24
+0.84
+3.76
+1.28
+1.42
+0.52
+From our initialization
+COLMAP (from our init.)
+23/24
+0.40
+1.36
+0.54
+0.37
+0.14
+23/24
+0.59
+0.77
+0.35
+0.31
+0.12
+Jojo4D (ours)
+24/24
+0.08
+0.12
+0.03
+0.06
+0.02
+24/24
+0.16
+0.23
+0.09
+0.07
+0.02
+Table H.1. Single-camera input. Jojo4D has the lowest average pose errors and the highest average F1, and on MPI Sintel it has the
+lowest camera errors and the highest F1%. Each setting reports the median over its one-camera videos, and Avg. averages over the five
+datasets of our benchmark. R and t are in degrees, F2 and F5 in percent. The Sintel columns are medians over 18 clips under the protocol
+of MegaSaM [28] and are not part of Avg. There, R and t are errors between consecutive frames, t and ATE are in percent of the distance
+between the first and last ground-truth cameras, and the F1 thresholds are 1 and 2 % of each frame’s median depth. Dark and light green
+mark the best and second best results.
+Hi4D
+Perpetua
+Syn4D
+CHARGE
+MCRL
+Avg.
+Sintel
+Method
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+F2 ↑F5 ↑
+R↓
+t↓
+ATE↓F1% ↑F2% ↑
+Feed-forward
+VGGT
+.76
+1.85 39.0 65.6
+.99
+4.43 48.4 77.2
+.36
+2.31 33.4 59.1
+.35
+9.31 29.8 56.8
+.45
+3.87 54.2 80.1
+.58
+4.35 41.0 67.7 .177 2.70
+3.77
+13.2
+28.8
+VGGT-Ω
+.29
+1.07 66.5 87.5
+.37
+1.17 68.3 89.3
+.15
+1.09 44.9 69.6
+.21
+3.74 34.5 56.0
+.42
+3.02 63.8 87.1
+.29
+2.02 55.6 77.9 .090 1.00
+1.42
+16.0
+31.6
+Pi3X
+.37
+1.18 67.9 89.1
+.38
+1.86 66.2 89.9
+.23
+1.94 45.9 68.7
+.41
+6.03 37.4 62.8
+.43
+3.35 61.1 86.3
+.36
+2.87 55.7 79.4 .106 1.58
+1.82
+16.8
+37.4
+π4
+.42
+.96
+63.6 85.3
+.39
+1.27 67.4 86.9
+.15
+1.00 50.9 71.1
+.30
+3.68 37.2 62.9
+.40
+3.14 61.2 84.3
+.33
+2.01 56.1 78.1 .087
+.87
+1.01
+20.6
+42.2
+OmniX
+.91
+1.29 69.8 90.2
+.56
+1.43 56.7 85.9
+.31
+1.17 45.7 69.6
+.31
+3.71 36.7 59.9
+.45
+3.14 65.0 86.6
+.51
+2.15 54.8 78.4 .096
+.68
+1.45
+17.3
+33.2
+ARROW-FF
+.52
+1.10 69.7 90.0
+.52
+1.44 58.3 87.3
+.16
+.82
+56.3 77.0
+.26
+2.48 37.2 60.6
+.45
+3.28 66.6 87.9
+.38
+1.83 57.6 80.6 .140
+.99
+1.89
+12.1
+30.9
+Monocular, per video
+Any4D
+2.21 4.64 15.8 39.7 2.50 7.65 26.2 53.1
+.89
+8.06 25.7 53.5 1.54 30.3 10.6 26.6 1.11 12.6 34.9 69.0 1.65 12.6 22.6 48.4 .540 6.64
+8.83
+11.1
+25.5
+V-DPM
+.95
+3.26 43.6 72.3 1.61 4.84 33.7 60.6 1.09 11.0 28.5 52.5 1.79 38.2 12.5 31.8
+.75
+10.6 49.4 75.5 1.24 13.6 33.5 58.5 .590 4.58
+8.68
+11.2
+23.0
+MegaSaM
+.45
+.99
+45.2 68.6
+.26
+.60
+25.5 57.8
+.06
+.28
+39.5 63.0
+.42
+1.48 18.3 40.2
+.45
+3.06 41.3 69.3
+.33
+1.28 34.0 59.8 .022
+.20
+.28
+16.2
+30.0
+Jojo4D (ours)
+.07
+.09
+80.0 92.5
+.09
+.28
+69.5 89.5
+.02
+.06
+66.1 84.9
+.04
+.29
+61.7 77.6
+.42
+2.90 65.8 83.6
+.13
+.73
+68.6 85.6 .021
+.11
+.14
+35.6
+39.3
+camera estimates to degrade. In addition, strong motion
+blur and very fast camera rotation reduce the number of
+correct matches between frames, so tracks break and the
+cameras of a video lose their connection over time.
+Static single cameras.
+A camera that does not move sees
+the scene from one viewpoint, so its images provide no par-
+allax. With a single static camera, neither the depth of the
+scene nor the motion of dynamic objects can be triangu-
+lated, and the reconstruction falls back on the depth pre-
+dicted by the feed-forward model.
+J. Additional Qualitative Examples
+Figures J.1 and J.2 show additional qualitative examples
+of camera estimation and point cloud reconstruction on the
+benchmark datasets.
+Beyond the benchmark, we tested Jojo4D on an outdoor
+guitar performance filmed without a calibrated rig. Four
+handheld phones followed the guitarist while a drone filmed
+from above (Fig. J.3). The compressed phone footage in-
+cludes camera shake and motion blur, and the views differ
+in exposure and color. We aligned the five videos by hand
+to a clap at the start of the recording, so small timing offsets
+may remain.
+From 598 frames per camera at 30 fps, Jojo4D estimates
+29
+
+
+cam 0
+cam 2
+cam 1
+cam 3
+0
+2
+1
+3
+2 m
+ATEn 21.0%
+ground truth
+Jojo4D
+0
+2
+1
+3
+2 m
+ATEn 0.04%
+ATEn 0.06%
+(a) input images
+(b) one alignment for the whole clip
+(c) one alignment per camera group
+Figure I.1. Limited view overlap. On the four-camera Perpetua clip diningroom03, cameras 0 and 2 (blue) never observe a common part
+of the scene with cameras 1 and 3 (orange). (a) Input images at the first frame. (b) Top view of the camera trajectories of Jojo4D (dashed)
+and the ground truth (solid) after one similarity alignment for the whole clip, as for ATEn. (c) The same trajectories with one alignment
+per camera group. Each group is reconstructed accurately, but the two groups are placed incorrectly relative to each other.
+1000
+1500
+GT focal
+(px)
+0
+10
+20
+30
+40
+50
+frame
+0
+2
+4
+rotation error
+(°)
+MegaSaM
+Jojo4D
+(a)
+(b)
+Figure I.2. Failure cases on MPI Sintel. (a) On the zooming clip cave 2, the ground-truth focal length (top) halves during the first 26
+frames. The rotation error of Jojo4D between consecutive frames (bottom) is high during the zoom and drops to the level of MegaSaM
+once the focal length stays fixed. (b) Matches between consecutive frames of temple 3 that pass our certainty and round-trip checks, with
+100 drawn. RoMa assigns low certainty to the distant sky, so most retained matches lie on the moving character and dragon.
+all five camera trajectories and reconstructs one point cloud
+per time step. The supplementary webpage shows the re-
+construction in motion alongside the five recordings.
+30
+
+
+Jojo4D  0.026°
+VGGT-Ω  0.75°
+Pi3X  0.79°
+MegaSaM  1.18°
+Sun et al.  1.87°
+Jojo4D  0.087°
+VGGT-Ω  0.94°
+Pi3X  1.80°
+MegaSaM  1.99°
+OmniX  2.04°
+Jojo4D  0.022°
+MegaSaM  0.31°
+ARROW-FF  0.51°
+VGGT-Ω  0.78°
+Pi3X  0.99°
+Jojo4D  0.008°
+ARROW-FF  0.75°
+VGGT-Ω  1.26°
+MegaSaM  1.43°
+OmniX  1.52°
+Jojo4D  0.86°
+MegaSaM  0.97°
+VGGT-Ω  0.99°
+VGGT  1.00°
+Pi3X  1.00°
+Jojo4D (ours)
+Best baseline
+Second baseline
+Third baseline
+Fourth baseline
+Hi4D
+2 cameras
+Perpetua
+4 cameras
+Syn4D
+2 cameras
+CHARGE
+4 cameras
+MultiCamRobolab
+2 cameras
+Ground truth
+Jojo4D (ours)
+VGGT-Ω
+VGGT
+Pi3X
+OmniX
+ARROW-FF
+MegaSaM
+Sun et al.
+Figure J.1. Additional camera trajectories. Camera trajectories estimated by Jojo4D (left column) and by the four baselines with the
+lowest RPE-R on each scene (remaining columns, best first), aligned to the ground truth (black). The number in each panel is the RPE-R
+in degrees.
+31
+
+
+Ground truth
+Jojo4D (ours)
+Strongest baseline
+Second-strongest baseline
+Hi4D
+F2 = 97.1
+F5 = 98.9
+π4
+F2 = 71.9
+F5 = 93.6
+OmniX
+F2 = 66.3
+F5 = 88.8
+Perpetua
+F2 = 88.0
+F5 = 96.0
+VGGT-Ω
+F2 = 76.8
+F5 = 94.0
+VGGT
+F2 = 74.4
+F5 = 94.1
+Syn4D
+F2 = 92.4
+F5 = 98.3
+π4
+F2 = 81.8
+F5 = 93.5
+VGGT-Ω
+F2 = 80.1
+F5 = 94.4
+CHARGE
+F2 = 83.8
+F5 = 89.1
+ARROW-FF
+F2 = 67.3
+F5 = 80.6
+π4
+F2 = 56.5
+F5 = 72.4
+MultiCamRobolab
+F2 = 67.1
+F5 = 86.0
+OmniX
+F2 = 61.6
+F5 = 81.3
+ARROW-FF
+F2 = 61.5
+F5 = 80.4
+MV-Kubric
+F2 = 92.8
+F5 = 96.8
+π4
+F2 = 67.1
+F5 = 92.5
+VGGT-Ω
+F2 = 53.7
+F5 = 83.1
+DexYCB
+F2 = 94.3
+F5 = 97.1
+π4
+F2 = 91.6
+F5 = 96.4
+ARROW-FF
+F2 = 90.7
+F5 = 94.9
+Figure J.2. Additional point clouds. Each row shows one instant of a clip from a single view, with the ground truth, Jojo4D and the two
+baselines with the highest F2 score on that clip. Tags report F2 and F5 (%) over the whole clip.
+32
+
+
+(a) Input views
+1 iPhone 17 Pro
+2 iPhone 17 Pro Max
+3 iPhone 15
+4 Galaxy S23+
+5 DJI Mini 4K
+(b) Reconstructed trajectories
+(c) Reconstructed guitarist
+Figure J.3. Reconstructing a guitarist from handheld and aerial footage. (a) One frame of each device. (b) The reconstructed camera
+trajectories from above and from the side. The phones move around the guitarist while the drone stays above them. Each path traces one
+device over the full recording, with its pose marked at the instant shown in (a). (c) The reconstructed guitarist at three instants along the
+camera orbit.
+33

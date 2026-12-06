@@ -1,0 +1,1506 @@
+EGSplat: Multiview Evidence-Guided Optimization for
+Sparse-View 3D Gaussian Splatting
+Tanveer Younis
+Zhanglin Cheng
+B
+Shenzhen VisuCA Key Lab, Shenzhen Institutes of Advanced Technology,
+Chinese Academy of Sciences, Shenzhen 518055, China
+University of Chinese Academy of Sciences, Beijing 100049, China
+https://tanveeryounis.github.io/EGSplat/
+Figure 1: Near-trajectory versus off-trajectory novel views under sparse inputs. Near the training cameras (top), FSGS [39],
+SparseGS [31], NexusGS [38], and EGSplat produce plausible renderings. Under larger viewpoint changes (bottom), the
+baselines exhibit floaters and billboard-like distortions, while EGSplat shows fewer visible artifacts.
+Abstract
+Sparse-view 3D Gaussian Splatting can fit input images
+with primitives that appear plausible near the training
+trajectory but produce floaters, billboard-like structures,
+and geometric drift under larger viewpoint changes. We
+view this instability as an evidence-allocation problem:
+standard 3DGS applies uniform geometric update and
+densification rules despite differences in multiview sup-
+port, particularly when limited parallax leaves primi-
+tives underconstrained. We propose EGSplat, which
+adapts sparse-view 3DGS optimization to the multiview
+evidence available to each primitive. Starting from a
+sparse-view geometric scaffold, we compute an Angular
+Support Score using scaffold-consistent visibility, pair-
+wise parallax, and baseline-to-depth normalization. The
+resulting coefficient balances post-Adam photometric
+geometry updates with scaffold-based positional stabi-
+lization, allowing well-supported primitives to adapt
+while constraining weakly supported ones. This support
+also gates scale and rotation updates and guides split-
+ting, cloning, and pruning. A final fixed-topology stage
+attenuates the opacity of weakly supported primitives
+using temporally smoothed support, while appearance
+parameters remain adaptive. Experiments on Tanks and
+Temples, DL3DV-10K, and Mip-NeRF 360 demonstrate
+improved PSNR, SSIM, and LPIPS over sparse-view
+3DGS baselines, with fewer off-trajectory floaters and
+billboard-like artifacts.
+Keywords: 3D Gaussian Splatting, Sparse-View Recon-
+struction, Novel View Synthesis, Multiview Geometry,
+Evidence-Guided Optimization.
+1
+Introduction
+3D Gaussian Splatting (3DGS) represents scenes with
+explicit 3D Gaussian primitives and renders novel views
+efficiently through differentiable rasterization [10]. How-
+ever, under sparse input views, these primitives can
+overfit the training images while remaining poorly con-
+strained in 3D. Such errors may remain hidden near
+the training cameras but become apparent under larger
+viewpoint changes as floaters, billboard-like artifacts,
+background collapse, or geometric drift (Fig. 1). Exist-
+ing sparse-view methods address this ambiguity through
+depth priors [15, 31, 39] and cross-view geometric con-
+straints [8, 36, 38].
+Others improve density control
+and pruning [6, 12], introduce reliability-weighted su-
+pervision and guided densification [16, 18, 24], or learn
+per-Gaussian parameter updates [13]. Despite these ad-
+vances, existing methods do not explicitly use primitive-
+level multiview support as a common signal to regulate
+both geometric refinement and topology adaptation.
+We view this instability as an evidence-allocation prob-
+lem. Sparse observations constrain primitives unequally:
+some have sufficient angular diversity for reliable geo-
+metric refinement, while others remain ambiguous along
+viewing rays. However, standard 3DGS does not ac-
+count for this variation in geometric support, applying
+the same update and densification rules to all primitives.
+As a result, ambiguous photometric gradients may dis-
+place weakly supported primitives, which can then be
+cloned or split, turning local geometric errors into per-
+sistent artifacts. This motivates using each primitive’s
+multiview evidence to regulate its geometric freedom.
+1
+arXiv:2612.05541v1  [cs.CV]  3 Dec 2026
+
+
+We propose EGSplat, which uses primitive-level mul-
+tiview support to regulate geometric refinement and
+topology adaptation during sparse-view 3DGS optimiza-
+tion. MASt3R [14] provides a geometric scaffold and
+camera estimates, which we align in a common coor-
+dinate frame before Gaussian initialization. We retain
+the initial Gaussian centers as positional references. We
+then compute an Angular Support Score to estimate
+the relative geometric support available to each prim-
+itive. The score combines scaffold-consistent visibility,
+pairwise parallax, and baseline-to-depth normalization.
+EGSplat uses this score through two complemen-
+tary components. Evidence-Conditioned Prior–Data Re-
+finement balances photometric geometry updates with
+scaffold-based positional stabilization. Well-supported
+primitives can adapt more freely, while weakly supported
+centers remain closer to their scaffold references. Scale
+and rotation updates are also gated, while appearance
+remains freely optimized. Evidence-Guided Topology
+Adaptation uses support to regulate splitting and cloning
+and combines support with opacity for pruning. Finally,
+a fixed-topology stage attenuates the opacity of per-
+sistently weakly supported primitives using temporally
+smoothed support. Together, these mechanisms limit
+unsupported geometric changes while preserving flexi-
+bility where multiview evidence is sufficient. Our main
+contributions are as follows:
+• We formulate sparse-view 3DGS instability as an
+evidence-allocation problem, showing how uniform
+update and densification rules can amplify errors
+in weakly supported primitives.
+• We introduce a primitive-level Angular Support
+Score that estimates multiview geometric support
+from scaffold-consistent visibility, pairwise angular
+parallax, and baseline-to-depth normalization.
+• We propose an evidence-gated optimization frame-
+work that regulates geometric refinement, topology
+adaptation, and fixed-topology opacity refinement
+while keeping appearance parameters adaptive.
+2
+Related Work
+Geometric initialization. Classical SfM and MVS
+methods recover camera poses and scene geometry from
+multiview observations but become less reliable under
+sparse overlap [25, 26]. Learned reconstruction models,
+including DuSt3R [29], MASt3R [14], and VGGT [28],
+estimate geometric information directly from images, fa-
+cilitating sparse-view initialization in approaches such as
+InstantSplat [5] and COLMAP-free 3DGS [2]. EGSplat
+similarly uses MASt3R but retains the aligned scaffold
+throughout optimization as both a positional reference
+and a basis for estimating primitive-level multiview sup-
+port.
+Sparse-view neural rendering and 3DGS. Sparse
+observations admit multiple plausible scene explana-
+tions, allowing neural representations to overfit training
+views. NeRF-based approaches address this ambiguity
+through regularization and depth priors [20, 21, 27]. In
+3DGS [10], FSGS [39] and DNGaussian [15] incorpo-
+rate depth constraints, while SparseGS [31] combines
+depth priors with generative and geometric regulariza-
+tion. CoR-GS [36] improves consistency through co-
+regularization, whereas NexusGS [38] introduces epipo-
+lar depth priors to strengthen sparse-view reconstruc-
+tion. Other approaches use geometric consistency con-
+straints [3, 8, 23, 33] or predict Gaussian representations
+directly from sparse images [4]. Despite these advances,
+geometric supervision alone does not determine how
+much freedom each primitive should receive during op-
+timization.
+Optimization and reliability under sparse views.
+Recent methods address sparse-view instability through
+adaptive optimization and reliability-aware supervision.
+LeOp-GS [13] learns per-Gaussian updates through a
+position-aware network, while BA-GS [18] combines
+Bayesian initialization, Kalman-based refinement, and
+prior-guided density control. HeroGS [16] introduces
+hierarchical guidance and co-pruning, ICO-GS [32]
+incorporates geometry-appearance consistency, and
+DropoutGS [34] reduces overfitting through stochas-
+tic regularization. EGSplat instead estimates an ex-
+plicit Angular Support Score from scaffold-consistent
+visibility, pairwise parallax, and baseline-to-depth nor-
+malization. This signal scales post-Adam photometric
+geometry updates and balances them against scaffold-
+based positional stabilization, while leaving appearance
+optimization unaffected.
+Density control and geometric evidence. Stan-
+dard 3DGS relies on image-space positional gradients
+for densification [10]. Subsequent methods revisit den-
+sification criteria [1, 35], introduce stochastic density
+control [11], or improve Gaussian allocation and pruning
+through pixel-aware criteria, compactness constraints,
+and budget-aware refinement [6, 12, 19, 37]. GeoTex-
+Densifier [9] incorporates geometric and texture cues
+into density allocation, while FastGS [24] uses multiview
+consistency to improve density control and training effi-
+ciency. CoRoGS [17] models inter-Gaussian context for
+large-viewpoint-deviation synthesis. Under sparse super-
+vision, however, large image-space gradients may indi-
+cate either missing detail or geometric ambiguity. Draw-
+ing on classical multiview triangulation [7], EGSplat
+uses a common angular-support signal to regulate split-
+ting, cloning, pruning, and fixed-topology opacity refine-
+ment.
+3
+Method
+3.1
+Overview
+EGSplat regulates sparse-view 3DGS optimization
+using primitive-level multiview evidence (Fig. 2).
+MASt3R [14] provides camera estimates and a geomet-
+ric scaffold, which are globally aligned to initialize the
+Gaussian set G0. We retain scaffold-initialized centers as
+positional references and use scaffold depths to estimate
+multiview support. EGSplat comprises four stages: (1)
+estimating an Angular Support Score sk from scaffold-
+consistent visibility, angular parallax, and baseline-to-
+depth normalization; (2) balancing post-Adam photo-
+2
+
+
+Geometric Scaffolding
+Gaussian Seeding + Evidence
+Gt+1
+Fixed-Topology Refinement + Output
+ sk
+Evidence-Conditioned Refinement
+Aligned scaffold
+θuv
+Cv
+Cu
+compute sk from geometry
+G0
+3DGS Initialization
+seed Gaussians G0
+1. Angular Support  
+Stabilized Field G*
+G*
+Global Alignment
+MASt3R Priors
+coarse geometry + poses
+Sparse Input Views
+α anneal
+support-aware opacity refinement
+4. Fixed-Topology Refinement
+topology fixed
+2. Evidence-Conditioned Geometry Refinement
+η(sk )
+∇L
+high evidence
+low evidence
+photo refinement   
+scaffold prior
+growth / pruning by evidence
+ 3. Guided Topology Adaptation
+high support: split/clone
+low support & opacity: prune
+G0 , uk
+0
+Figure 2: Overview of EGSplat. MASt3R provides an aligned geometric scaffold to initialize Gaussians G0. Primitive-level
+angular support sk determines the evidence coefficient ηk, which balances photometric geometry updates with scaffold-based
+stabilization and regulates topology adaptation. Fixed-topology opacity refinement attenuates persistently weakly supported
+primitives, producing the final Gaussian field G∗.
+metric geometry updates with scaffold-based stabiliza-
+tion; (3) guiding splitting, cloning, and pruning through
+multiview support; and (4) attenuating persistently
+weakly supported primitives during fixed-topology re-
+finement.
+3.2
+Primitive-Level Angular Support
+We estimate primitive-level geometric support from the
+current Gaussian centers, input cameras, and scaffold
+depth maps to guide refinement and topology adapta-
+tion.
+3.2.1
+Scaffold-Consistent Observation.
+Let Gk denote a Gaussian with center µk. For view
+v, let πv denote perspective projection, Ωv the valid
+image region, zk,v the camera-space depth of µk, and ˜zv
+the scaffold depth map. We define a scaffold-consistent
+observation indicator as
+Vgeo(k, v) = 1[πv(µk) ∈Ωv]·1[|zk,v −˜zv(πv(µk))| ≤δz],
+(1)
+Here, δz = 0.5 denotes a fixed depth-consistency tol-
+erance in normalized scene coordinates. A view pro-
+vides a scaffold-consistent observation when the pro-
+jected center lies within the valid image region and
+its camera-space depth agrees with the scaffold depth
+within tolerance δz. The scaffold-consistent observing
+set is Vk = {v | Vgeo(k, v) = 1}.
+Primitives with
+|Vk| < 2 have insufficient multiview angular support.
+3.2.2
+Angular Support Score.
+Scaffold-consistent observations alone do not determine
+triangulation strength, which also depends on view par-
+allax. Motivated by multiview triangulation reliabil-
+ity [7, 26], we define the raw Angular Support Score
+˜sk by averaging parallax and baseline-to-depth support
+over valid view pairs.
+If |Vk| < 2, we set ˜sk = 0. Otherwise,
+˜sk =
+X
+u,v∈Vk
+u̸=v
+||Cu −Cv||2
+||µk −Cu||2 + ||µk −Cv||2
+|
+{z
+}
+Baseline-to-depth
+· sin(θ(k)
+uv )
+|
+{z
+}
+Triangulation
+|Vk|(|Vk| −1)
+.
+(2)
+Here, Cu and Cv are camera centers, and θ(k)
+uv is
+the angle between their viewing rays toward µk. The
+baseline-to-depth factor downweights distant primitives
+observed from narrow baselines, while the sine term sup-
+presses nearly collinear rays. Pairwise averaging avoids
+increasing support solely because more views observe a
+primitive.
+At each support refresh, we normalize the raw scores
+over the active Gaussian population:
+sk =
+˜sk −minj ˜sj
+maxj ˜sj −minj ˜sj + ϵs
+,
+(3)
+where ϵs ensures numerical stability. If all raw scores
+are zero, we set sk = 0 for all active primitives. The nor-
+malized score represents relative support among active
+primitives and guides geometric refinement, topology
+adaptation, and opacity refinement.
+3.2.3
+Adaptive Thresholding.
+To accommodate variations in scene geometry and
+camera distribution, we compute adaptive thresholds
+from the normalized support scores of valid primitives,
+Kvalid = {k | |Vk| ≥2}. We set τlow = Q20({sk}k∈Kvalid)
+and τmid = Q50({sk}k∈Kvalid), excluding primitives with
+fewer than two valid observations, which retain sk = 0.
+The evidence coefficient is
+ηk = clamp
+
+sk −τlow
+max(τmid −τlow, ϵs), 0, 1
+
+,
+(4)
+where ϵs > 0 prevents division by zero when the quan-
+tiles coincide. If Kvalid = ∅, we set τlow = τmid = 0 and
+ηk = 0 for all primitives.
+3
+
+
+The coefficient ηk balances photometric refinement
+and scaffold-based stabilization according to relative
+multiview support. Primitives with stronger support
+receive greater photometric freedom, while poorly sup-
+ported primitives remain closer to the scaffold.
+3.3
+Evidence-Conditioned Prior–Data
+Refinement
+Under sparse supervision, low-parallax primitives may
+receive ambiguous photometric gradients. We scale their
+post-Adam geometric updates by ηk and weight scaffold-
+based positional stabilization by 1 −ηk. Well-supported
+primitives thus refine more freely, while weakly sup-
+ported centers remain closer to their scaffold references.
+This gating applies only to photometric geometry up-
+dates, since limited parallax introduces greater ambi-
+guity in geometric localization than in observed ap-
+pearance. Spherical-harmonic appearance parameters
+therefore remain optimized directly from the photomet-
+ric objective, preserving radiometric flexibility without
+encouraging unsupported geometric updates. Opacity is
+regulated separately during fixed-topology refinement.
+3.3.1
+Scaffold Prior and Geometry Updates
+For each scaffold-initialized Gaussian, we retain its ini-
+tial center µ0
+k as a positional reference, with the prior
+defined as
+Lprior,k = 1
+2
+µk −µ0
+k
+2
+2 .
+(5)
+The prior acts only on the Gaussian center and is
+weighted by 1 −ηk during refinement. Newly split or
+cloned primitives inherit their parent’s scaffold refer-
+ence, µ0
+child = µ0
+parent. Since densification is restricted
+to well-supported primitives (sk > τmid), children ini-
+tially receive greater freedom for photometric geometric
+refinement. If their support subsequently decreases, the
+inherited reference provides a soft positional anchor,
+limiting unsupported geometric drift while preserving
+evidence-dependent refinement.
+Let Lphoto denote the standard 3DGS photometric
+objective and Θgeo,k = {µk, Sk, qk} the geometric pa-
+rameters. We combine photometric updates, the scaffold
+prior, and anisotropy regularization as
+Θ(t+1)
+geo,k ←Θ(t)
+geo,k + ηk UAdam,t
+ ∇Θgeo,kLphoto
+
+−Dt
+h
+λprior(1 −ηk)∇Θgeo,kLprior,k
++ β∇Θgeo,kLreg
+i
+.
+(6)
+Here, UAdam,t denotes the signed Adam update, includ-
+ing its learning rate, computed from ungated photo-
+metric gradients. The diagonal operator Dt contains
+parameter-specific learning rates for the explicit correc-
+tions. The weights λprior and β control the positional
+prior and anisotropy regularizer (Eq. 7), respectively.
+Scaling raw gradients before Adam can weaken evi-
+dence attenuation through adaptive moment normaliza-
+tion. We therefore scale the signed Adam update by ηk,
+preserving direct control over photometric geometric dis-
+placements, while 1 −ηk weights the scaffold correction.
+The prior and anisotropy corrections are evaluated at
+(a) Low parallax
+θ large
+μk
+sk high
+(b) High parallax
+η(sk)
+0
+1
+sk 
+Evidence-Gated Update
+θ small
+μk
+sk low
+(weak update)
+(strong update)
+Prior-dominated
+Data-dominated
+(c) Evidence Weights 
+Figure 3: Angular support and evidence-conditioned
+refinement. Top: Wider parallax provides stronger geo-
+metric support sk. Bottom: The coefficient ηk scales post-
+Adam photometric geometry updates, while 1 −ηk weights
+scaffold-based positional stabilization, transitioning from
+prior-dominated to data-driven refinement between τlow and
+τmid.
+the current parameters and applied outside Adam. The
+positional prior acts only on Gaussian centers, while
+anisotropy regularization acts only on scales. Photomet-
+ric updates to centers, scales, and rotations are gated by
+ηk, whereas the anisotropy correction remains ungated.
+Appearance updates are unchanged (Fig. 3).
+We refresh support every Tsupp = 500 iterations using
+current Gaussian centers, fixed input cameras, and scaf-
+fold depths, allowing support estimates to adapt as the
+Gaussian geometry evolves. Scores are normalized over
+active primitives, and thresholds are recomputed over
+Kvalid. Values remain cached between refreshes, while
+newly split or cloned primitives inherit their parent’s
+support score and evidence coefficient until the next
+refresh.
+3.3.2
+Anisotropy Regularization
+Following PhysGaussian [30], we regularize excessive
+Gaussian anisotropy by penalizing scale aspect ratios
+above a threshold κ:
+Lreg = Lani =
+X
+k
+max
+
+0, max(Sk)
+min(Sk) −κ
+
+,
+(7)
+where Sk ∈R3 contains the Gaussian scale components,
+and κ determines the maximum unpenalized aspect
+ratio.
+3.4
+Evidence-Guided Topology
+Adaptation
+Standard 3DGS uses view-space positional gradients to
+guide densification. Under sparse supervision, however,
+large gradients may reflect either missing detail or geo-
+metric ambiguity. We therefore use multiview support
+to regulate primitive growth and removal.
+4
+
+
+3.4.1
+Support-Aware Densification.
+A primitive Gk is eligible for splitting or cloning only
+when both the gradient and support criteria are met:
+
+∥∇(k)
+µ ∥2 > τgrad
+
+∧(sk > τmid) ,
+(8)
+where ∥∇(k)
+µ ∥2 is the accumulated view-space positional-
+gradient statistic, and τgrad is the standard 3DGS den-
+sification threshold. This restricts splitting and cloning
+to primitives with above-median multiview support.
+3.4.2
+Support-Based Pruning
+We conservatively prune primitives only when both opac-
+ity and geometric support are low:
+(αk < τα) ∧(sk ≤τlow) ,
+(9)
+where αk denotes primitive opacity and τα = 0.02. The
+joint criterion protects opaque primitives with weak
+angular support, while the non-strict threshold allows
+zero-support, low-opacity primitives to be pruned even
+when τlow = 0. Remaining weakly supported primi-
+tives undergo opacity attenuation during fixed-topology
+refinement.
+3.5
+Fixed-Topology Refinement
+We maintain an exponential moving average (EMA) ¯sk
+of support throughout training. Initialized as ¯s0
+k = s0
+k,
+it is updated at each support refresh:
+¯st
+k = ρEMA¯st−1
+k
++ (1 −ρEMA)st
+k,
+(10)
+Here, ρEMA = 0.9 controls temporal smoothing of the
+support estimates. At iteration T −Trefine = 27,000, we
+disable splitting, cloning, and pruning while continuing
+Gaussian parameter optimization.
+During this final
+stage, opacity is attenuated after each support refresh
+using the smoothed score:
+αk ←αk · (ϵα + (1 −ϵα)¯sk)γα ,
+(11)
+where ϵα = 0.1 ensures a strictly positive multiplica-
+tive factor at each support refresh, and γα = 2 controls
+attenuation strength. Repeated attenuation can substan-
+tially suppress persistently weakly supported primitives
+without explicitly removing them from the Gaussian
+set.
+4
+Experiments
+4.1
+Experimental Setup
+4.1.1
+Datasets and Evaluation Protocol
+We evaluate Tanks and Temples, DL3DV-10K, and Mip-
+NeRF 360 with 4, 8, and 12 input views, respectively.
+For each sequence, we select N views uniformly from
+T ordered frames at intervals of ⌊T/N⌋, starting with
+the first frame; the remaining frames are held out for
+evaluation. All controlled re-runs share the input views,
+camera poses, image resolutions, test frames, and 30,000-
+iteration training budget.
+4.1.2
+Evaluation Metrics
+We report PSNR, SSIM, and LPIPS on held-out images
+with ground truth. For viewpoint analysis, the angle
+uses the directions from the scene center to the cameras.
+All methods are evaluated from the same camera
+poses. Let o denote the scene center, defined as the
+coordinate-wise median of the aligned MASt3R scaffold
+points. For an evaluation camera with center Ce, we
+define its angular deviation from the training trajectory
+as
+∆(Ce) =
+min
+Ci∈Ctrain arccos
+ (Ce −o)⊤(Ci −o)
+∥Ce −o∥2∥Ci −o∥2
+
+.
+(12)
+Views with ∆≤15◦are classified as near-trajectory,
+whereas views with ∆> 15◦are classified as off-
+trajectory.
+4.1.3
+Comparison Methods
+We compare against vanilla 3DGS [10] and five
+sparse-view methods:
+FSGS [39], DNGaussian [15],
+SparseGS [31], CoR-GS [36], and NexusGS [38]. For
+the main comparison, all methods start from the same
+MASt3R scaffold and point count. Each baseline retains
+its original losses, regularization, and density-control
+rules. EGSplat additionally retains scaffold centers as
+positional references and uses multiview support to reg-
+ulate geometry and topology.
+Recent methods such
+BA-GS [18] and HeroGS [16] address related challenges
+through Bayesian filtering and hierarchical guidance, re-
+spectively. However, their reported protocols differ from
+ours, and official implementations were unavailable for
+controlled comparisons at the time of our experiments.
+4.2
+Implementation Details
+We implement EGSplat in PyTorch [22] on the official
+3DGS codebase and train for 30,000 iterations on an
+RTX 4090. For the MASt3R scaffold, we retain points
+at a confidence threshold of τconf = 0.6 and estimate a
+Sim(3) alignment by Procrustes analysis on the confident
+points. The depth-consistency tolerance is δz = 0.5 in
+normalized scene coordinates. Each primitive retains its
+initial aligned center as the positional reference inherited
+by its descendants (Sec. 3.3).
+We use λprior = 0.1, β = 0.1, and κ = 4.0. Support
+is refreshed every 500 iterations. The 20th and 50th
+percentiles are computed over the valid primitives at
+each refresh. Topology updates are scheduled every 100
+iterations before the fixed-topology stage. Algorithm A.1
+gives the order of operations, including the transition
+at iteration 27,000 and opacity attenuation on support
+refreshes.
+4.3
+Results and Analysis
+4.3.1
+Quantitative Comparison
+Table 1 shows that EGSplat achieves the best PSNR,
+SSIM, and LPIPS across all three benchmarks. Com-
+pared with the strongest PSNR baselines, EGSplat
+improves PSNR by 0.42 dB over NexusGS on Tanks
+and Temples, 1.63 dB over SparseGS on DL3DV-10K,
+and 1.05 dB over SparseGS on Mip-NeRF 360. These
+5
+
+
+Table 1: Quantitative comparison under dataset-specific sparse-view settings: Tanks and Temples with 4 input views,
+DL3DV-10K with 8 input views, and Mip-NeRF 360 with 12 input views. Best, second-best, and third-best results are
+highlighted in red, orange, and yellow, respectively.
+Method
+Tanks & Temples (4 Views)
+DL3DV-10K (8 Views)
+Mip-NeRF 360 (12 Views)
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+3DGS [10]
+14.18
+0.628
+0.301
+16.54
+0.465
+0.462
+18.13
+0.458
+0.430
+FSGS [39]
+18.36
+0.707
+0.232
+18.44
+0.540
+0.311
+18.15
+0.504
+0.485
+DNGaussian [15]
+18.91
+0.790
+0.176
+17.13
+0.481
+0.492
+18.28
+0.512
+0.509
+CoR-GS [36]
+18.74
+0.798
+0.181
+19.42
+0.586
+0.358
+18.46
+0.531
+0.412
+NexusGS [38]
+19.43
+0.819
+0.163
+20.27
+0.631
+0.319
+19.21
+0.564
+0.352
+SparseGS [31]
+18.89
+0.834
+0.178
+20.81
+0.653
+0.423
+19.37
+0.577
+0.398
+Ours
+19.85
+0.865
+0.155
+22.44
+0.721
+0.263
+20.42
+0.752
+0.258
+Figure 4: Qualitative stability under increasing viewpoint deviation. Results on Mip-NeRF 360 and DL3DV-10K
+with progressively larger viewpoint deviations (top to bottom). FSGS [39], SparseGS [31], and NexusGS [38] exhibit
+background collapse or billboard-like distortions, while EGSplat maintains more coherent structures with fewer visible
+artifacts.
+gains demonstrate improved reconstruction quality un-
+der sparse supervision.
+4.3.2
+Qualitative Comparison
+Near the training cameras, baseline methods pro-
+duce plausible renderings, but artifacts emerge under
+larger viewpoint changes (Fig. 1). These distortions
+become more pronounced as viewpoint deviation in-
+creases (Fig. 4). FSGS [39] and SparseGS [31] exhibit
+floaters and surface stretching, while CoR-GS [36] and
+NexusGS [38] show background artifacts or localized
+blur (Fig. 5). RGB and depth comparisons further show
+that EGSplat produces cleaner depth discontinuities
+and more coherent renderings under viewpoint changes
+(Fig. 6).
+4.3.3
+Viewpoint-Deviation Analysis
+Figure 7 shows that PSNR decreases for all methods
+as angular deviation from the nearest training view
+increases.
+Beyond the 15◦off-trajectory threshold,
+EGSplat maintains higher PSNR with a more gradual
+decline than the baselines. Figure 4 further illustrates
+this trend: as viewpoint deviation increases, baseline
+methods develop geometric distortions, while EGSplat
+better preserves scene structure.
+For Fig. 7, we use held-out views from the evaluated
+Mip-NeRF 360 scenes (Garden, Kitchen, and Bonsai),
+for which ground-truth images are available. The views
+are grouped into 5◦angular-deviation bins. PSNR is first
+averaged within each scene and bin, then averaged across
+scenes to prevent scenes with more held-out views from
+dominating the result. For visualization, the resulting
+bin averages are interpolated onto a finer angular grid
+to produce smooth curves.
+Table 2: Component and scaffold ablations. Results
+on Mip-NeRF 360 with 12 input views. Component ablations
+use DuSt3R initialization, while scaffold ablations compare
+COLMAP, DuSt3R, and MASt3R using the full method.
+Configuration
+PSNR↑SSIM↑LPIPS↓
+(a) Sequential component ablation (DuSt3R
+initialization)
+DuSt3R + vanilla 3DGS
+18.11
+0.514
+0.497
++ Base optimization
+components
+18.54
+0.548
+0.455
++ Evidence-conditioned
+geometry
+19.33
+0.639
+0.360
++ Support-aware densification
+19.68
+0.688
+0.320
++ Support-based pruning
+19.91
+0.712
+0.295
++ Opacity refinement
+(Full)
+20.17
+0.739
+0.273
+(b) Scaffold ablation (Full method)
+COLMAP
+19.63
+0.701
+0.305
+DuSt3R
+20.17
+0.739
+0.273
+MASt3R
+20.42
+0.752
+0.258
+4.4
+Ablation Studies
+4.4.1
+Component Ablation
+Table 2 evaluates the contribution of each component
+on Mip-NeRF 360 with 12 input views. Starting from
+DuSt3R-initialized vanilla 3DGS (18.11 dB PSNR),
+adding the base optimization components, specifically
+anisotropy regularization (β = 0.1, κ = 4.0) and
+our sparse-view optimization schedule while retaining
+standard 3DGS density control, increases PSNR to
+18.54 dB. Adding evidence-conditioned prior–data re-
+finement yields the largest incremental gain, reaching
+6
+
+
+Figure 5: Off-trajectory qualitative comparison. Results on Mip-NeRF 360 (top two rows, 12 views) and DL3DV-10K
+(bottom two rows, 8 views). FSGS [39] and SparseGS [31] exhibit floaters or surface stretching, while CoR-GS [36] and
+NexusGS [38] show background artifacts, color bleeding, or residual blur. EGSplat exhibits fewer visible distortions in the
+examples shown.
+Figure 6: RGB and depth comparison on DL3DV-
+10K. FSGS [39], SparseGS [31], and NexusGS [38] pro-
+duce plausible RGB renderings but exhibit floating artifacts
+and blurred depth boundaries under viewpoint deviation.
+EGSplat yields cleaner depth maps with sharper discontinu-
+ities and fewer floaters.
+Figure 7: Viewpoint-deviation degradation analysis
+on Mip-NeRF 360. PSNR versus angular deviation ∆◦
+from the nearest training view. The dashed line marks the
+15◦near/off-trajectory threshold. EGSplat maintains higher
+PSNR with a more gradual decline as viewpoint deviation
+increases.
+19.33 dB. Support-aware densification and pruning fur-
+ther improve PSNR to 19.68 and 19.91 dB, respec-
+tively, while fixed-topology opacity refinement raises
+it to 20.17 dB (0.739 SSIM, 0.273 LPIPS). Figure B.1 in
+Appendix B shows the qualitative component ablation.
+Controlled spatial evidence-assignment ablations assess
+the importance of primitive-specific support. With 12
+input views on Mip-NeRF 360, the aligned gates yield
+higher PSNR than the uniform or shuffled controls (Ap-
+pendix B.4, Table B.2).
+4.4.2
+Prior–Gate Interaction and Score Design
+We isolate the complementary effects of scaffold-based
+stabilization and evidence gating on Mip-NeRF 360
+(12 views, DuSt3R initialization) in Table 3. All con-
+figurations in this study build on the 18.54 dB Base
+Optimization setup from Table 2(a) and keep support-
+aware densification, support-based pruning, and fixed-
+topology opacity refinement disabled (using standard
+3DGS density control instead).
+Starting from Base
+Table 3: Effect of gating stage and positional prior.
+Comparison of pre-Adam gradient gating and post-Adam
+update gating on Mip-NeRF 360 (12 views, DuSt3R scaffold).
+Configuration
+Prior
+PSNR↑
+SSIM↑
+LPIPS↓
+Base Optimization
+×
+18.54
+0.548
+0.455
+Positional Prior Only
+✓
+18.88
+0.592
+0.408
+Pre-Adam Gating Only
+×
+18.68
+0.565
+0.432
+Post-Adam Gating Only
+×
+18.96
+0.607
+0.389
+Prior + Pre-Adam Gating
+✓
+19.04
+0.609
+0.387
+Prior + Post-Adam
+✓
+19.33
+0.639
+0.360
+Optimization (18.54 dB), enabling the positional prior
+alone improves PSNR to 18.88 dB, while post-Adam
+gating alone achieves 18.96 dB. Combining both reaches
+19.33 dB, a gain of 0.79 dB over the base configuration.
+With the positional prior enabled, post-Adam gating
+outperforms pre-Adam gating by 0.29 dB. Additional 4-
+and 8-view factorial results and separate 12-view score-
+design controls are given in Table B.1. The 12-view
+variants remove the baseline-to-depth factor, use κ = 1,
+7
+
+
+or extend gating to appearance.
+4.5
+Computational Efficiency
+We measure optimization time, final Gaussian count,
+and peak GPU memory for vanilla 3DGS and EGSplat
+with shared MASt3R initialization on Mip-NeRF 360.
+The measurements cover Garden, Kitchen, and Bonsai
+with three seeds and a 30,000-iteration budget on an
+RTX 4090. With four views, the mean optimization
+time increases from 7 min 54 s to 10 min 33 s (33.4%),
+while the count falls from 1,399k to 1,139k and peak
+memory from 6,876 to 5,649 MiB. With eight views,
+time increases from 11 min 39 s to 16 min 23 s (40.6%),
+count falls from 1,580k to 1,240k, and peak memory
+from 7,589 to 6,456 MiB. The support state and scaffold
+references are discarded after training.
+4.6
+Robustness Analysis
+Since EGSplat relies on geometric initialization and mul-
+tiview support, we examine its robustness to scaffold
+quality, geometric perturbations, and camera distribu-
+tion. EGSplat achieves 19.63, 20.17, and 20.42 dB PSNR
+with COLMAP, DuSt3R, and MASt3R initialization,
+respectively (Table 2). Under 2% scaffold noise on Mip-
+NeRF 360 (8 views), EGSplat degrades by 3.52 dB
+versus 5.15 dB for vanilla 3DGS, retaining a 4.29 dB
+advantage. The perturbation scale is expressed relative
+to the scene bounding-box diagonal (Table C.2). In
+the separate 12-view MASt3R camera-sampling study,
+clustering cameras in a single hemisphere reduces PSNR
+by 1.48 dB for EGSplat and 3.74 dB for vanilla 3DGS
+relative to uniform sampling (Table C.1). Appendix D
+presents the four-view LLFF comparison (Fig. D.1).
+5
+Limitations
+The scaffold supplies both the depth test for visibility
+and the positional references for refinement. Errors in
+the scaffold or camera poses can therefore affect which
+views support a primitive and where its center is sta-
+bilized. Narrow baselines provide little parallax, and
+the baseline-to-depth factor downweights distant primi-
+tives. Because support is normalized over the current
+Gaussian population, a high relative score alone does
+not establish geometric correctness. The held-out image
+metrics measure rendering quality. The LLFF examples
+illustrate visual stability under limited parallax.
+6
+Conclusion
+We presented EGSplat, a framework that uses primitive-
+level multiview evidence to stabilize sparse-view 3DGS
+optimization. The proposed Angular Support Score bal-
+ances photometric geometry updates with scaffold-based
+positional stabilization, allowing well-supported prim-
+itives to adapt while constraining weakly supported
+geometry. The same support signal guides densifica-
+tion, pruning, and fixed-topology opacity refinement,
+while appearance remains adaptive. Experiments across
+multiple sparse-view benchmarks demonstrate improved
+reconstruction quality and fewer off-trajectory artifacts.
+LLM Usage Statement
+The authors used Google (Gemini) solely to improve
+the manuscript’s clarity and grammar. All suggestions
+were reviewed and refined by the authors. The research
+contributions, experimental design, analysis, and con-
+clusions remain entirely the authors’ original work.
+References
+[1] Samuel Rota Bulò, Lorenzo Porzi, and Peter
+Kontschieder. Revising densification in gaussian
+splatting. In European Conference on Computer
+Vision, pages 347–362. Springer, 2024.
+[2] David Charatan, Sizhe Li, Andrea Tagliasacchi, and
+Vincent Sitzmann. COLMAP-Free 3D Gaussian
+splatting. In CVPR, 2024.
+[3] Danpeng Chen, Hai Li, Weicai Ye, Yifan Wang,
+Weijian Xie, Shangjin Zhai, Nan Wang, Haomin Liu,
+Hujun Bao, and Guofeng Zhang. PGSR: Planar-based
+gaussian splatting for efficient and high-fidelity surface
+reconstruction. IEEE Transactions on Visualization
+and Computer Graphics, 31(9):6100–6111, 2025.
+[4] Yikai Chen and Jason Xu. Mvsplat: Efficient 3d
+gaussian splatting from sparse multi-view images. In
+ECCV, 2024.
+[5] Zhiwen Fan, Kairun Wen, Wenyan Cong, Kevin Wang,
+Jian Zhang, Xinghao Ding, Danfei Xu, Boris Ivanovic,
+Marco Pavone, Georgios Pavlakos, Zhangyang Wang,
+and Yue Wang. Instantsplat: Sparse-view gaussian
+splatting in seconds, 2024. arXiv:2403.20309.
+[6] Guangchi Fang and Bing Wang. Mini-splatting:
+Representing scenes with a constrained number of
+gaussians. In European conference on computer vision,
+pages 165–181. Springer, 2024.
+[7] Richard Hartley and Andrew Zisserman. Multiple view
+geometry in computer vision. Cambridge university
+press, 2003.
+[8] Youngkyoon Jang and Eduardo Pérez-Pellitero.
+Comapgs: Covisibility map-based gaussian splatting
+for sparse novel view synthesis. In CVPR, 2025.
+[9] Hanqing Jiang, Xiaojun Xiang, Han Sun, Hongjie Li,
+Liyang Zhou, Xiaoyu Zhang, and Guofeng Zhang.
+GeoTexDensifier: Geometry-texture-aware
+densification for high-quality photorealistic 3D
+gaussian splatting. IEEE Transactions on Visualization
+and Computer Graphics, 32(3):2671–2683, 2026.
+[10] Bernhard Kerbl, Georgios Kopanas, Thomas
+Leimkühler, and George Drettakis. 3D Gaussian
+splatting for real-time radiance field rendering. In
+SIGGRAPH, 2023.
+[11] Shakiba Kheradmand, Daniel Rebain, Gopal Sharma,
+Weiwei Sun, Yang-Che Tseng, Hossam Isack, Abhishek
+Kar, Andrea Tagliasacchi, and Kwang Moo Yi. 3d
+gaussian splatting as markov chain monte carlo. In
+Advances in Neural Information Processing Systems,
+pages 80965–80986, 2024.
+[12] Yongjae Lee, Zhaoliang Zhang, and Deliang Fan.
+Safeguardgs: 3d gaussian primitive pruning while
+avoiding catastrophic scene destruction. In 2026
+IEEE/CVF Winter Conference on Applications of
+Computer Vision (WACV), pages 8479–8489. IEEE,
+2026.
+[13] Xinyu Lei, Xuan Wang, Longjun Liu, Haoteng Li, and
+Haonan Zhang. LeOp-GS: Learned optimizer with
+8
+
+
+dynamic gradient update for sparse-view 3DGS. IEEE
+Transactions on Visualization and Computer Graphics,
+31(12):10854–10868, 2025.
+[14] Vincent Leroy, Yohann Cabon, and Jérôme Revaud.
+Grounding image matching in 3D with MASt3R. In
+ECCV, 2024.
+[15] Jiahe Li, Jiawei Zhang, Xiao Bai, Jin Zheng, Xin Ning,
+Jun Zhou, and Lin Gu. DNGaussian: Optimizing
+sparse-view 3D Gaussian radiance fields with
+global-local depth normalization. In CVPR, 2024.
+[16] Jiashu Li, Xumeng Han, Zhaoyang Wei, Zipeng Wang,
+Kuiran Wang, Guorong Li, Zhenjun Han, and Jianbin
+Jiao. Herogs: Hierarchical guidance for robust 3d
+gaussian splatting under sparse views. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 11788–11797, 2026.
+[17] Xin Ma, Peng Lu, Yisong Chen, Chengwei Pan, and
+Sheng Li. Corogs: Contextual gaussian splatting for
+robust large-deviation view synthesis. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 8288–8297, 2026.
+[18] Zhongjie Ma, Di Lin, Xin Wang, Haotian Dong, Chong
+Wang, Dongdong Wu, and Changqing Zhang. Ba-gs:
+Bayesian adaptive gaussian splatting for sfm-free 3d
+reconstruction. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern
+Recognition, pages 26124–26133, 2026.
+[19] Saswat Subhajyoti Mallick, Rahul Goel, Bernhard
+Kerbl, Markus Steinberger, Francisco Vicente Carrasco,
+and Fernando De La Torre. Taming 3DGS:
+High-quality radiance fields with limited resources. In
+SIGGRAPH Asia, 2024.
+[20] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng.
+NeRF: Representing scenes as neural radiance fields for
+view synthesis. In ECCV, 2020.
+[21] Michael Niemeyer, Jonathan T Barron, Ben Mildenhall,
+Mehdi SM Sajjadi, Andreas Geiger, and Noha Radwan.
+RegNeRF: Regularizing neural radiance fields for view
+synthesis from sparse inputs. In CVPR, 2022.
+[22] Adam Paszke et al. PyTorch: An imperative style,
+high-performance deep learning library. In NeurIPS,
+2019.
+[23] Rui Peng, Wangze Xu, Luyang Tang, Liwei Liao,
+Jianbo Jiao, and Ronggang Wang. Structure consistent
+gaussian splatting with matching prior for few-shot
+novel view synthesis. In NeurIPS, 2024.
+[24] Shiwei Ren, Tianci Wen, Yongchun Fang, and Biao Lu.
+Fastgs: Training 3d gaussian splatting in 100 seconds.
+In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, pages
+26094–26103, 2026.
+[25] Johannes L Schönberger and Jan-Michael Frahm.
+Structure-from-motion revisited. In CVPR, 2016.
+[26] Johannes L Schönberger, Enliang Zheng, Marc
+Pollefeys, and Jan-Michael Frahm. Pixelwise view
+selection for unstructured multi-view stereo. In
+European conference on computer vision, pages
+501–518. Springer, 2016.
+[27] Guangcong Wang, Zhaoxi Chen, Chen Change Loy,
+and Ziwei Liu. Sparsenerf: Distilling depth ranking for
+few-shot novel view synthesis. In Proceedings of the
+IEEE/CVF international conference on computer
+vision, pages 9065–9076, 2023.
+[28] Jianyuan Wang, Minghao Chen, Nikita Karaev,
+Andrea Vedaldi, Christian Rupprecht, and David
+Novotny. Vggt: Visual geometry grounded transformer.
+In 2025 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 5294–5306.
+IEEE, 2025.
+[29] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris
+Chidlovskii, and Jerome Revaud. DUSt3R: Geometric
+3D vision made easy. In CVPR, 2024.
+[30] Tianyi Xie, Zeshun Zong, Yuxing Qiu, Xuan Li, Yutao
+Feng, Yin Yang, and Chenfanfu Jiang. Physgaussian:
+Physics-integrated 3d gaussians for generative
+dynamics. In 2024 IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR),
+pages 4389–4398. IEEE, 2024.
+[31] Haolin Xiong, Sairisheek Muttukuru, Hanyuan Xiao,
+Rishi Upadhyay, Pradyumna Chari, Yajie Zhao, and
+Achuta Kadambi. Sparsegs: sparse view synthesis
+using 3d gaussian splatting. In 2025 International
+Conference on 3D Vision (3DV), pages 1032–1041.
+IEEE, 2025.
+[32] Kaiqiang Xiong, Rui Peng, Jiahao Wu, Zhanke Wang,
+Jie Liang, Xiaoyun Zheng, Feng Gao, and Ronggang
+Wang. Intrinsic geometry-appearance consistency
+optimization for sparse-view gaussian splatting. In
+Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, pages
+40918–40928, 2026.
+[33] Wangze Xu, Huachen Gao, Shihe Shen, Rui Peng,
+Jianbo Jiao, and Ronggang Wang. Mvpgs: Excavating
+multi-view priors for gaussian splatting from sparse
+input views. In European Conference on Computer
+Vision, pages 203–220. Springer, 2024.
+[34] Yexing Xu, Longguang Wang, Minglin Chen, Sheng
+Ao, Li Li, and Yulan Guo. Dropoutgs: Dropping out
+gaussians for better sparse-view rendering. In
+Proceedings of the Computer Vision and Pattern
+Recognition Conference, pages 701–710, 2025.
+[35] Zongxin Ye, Wenyu Li, Sidun Liu, Peng Qiao, and
+Yong Dou. Absgs: Recovering fine details in 3d
+gaussian splatting. In Proceedings of the 32nd ACM
+International Conference on Multimedia, pages
+1053–1061, 2024.
+[36] Jiawei Zhang, Jiahe Li, Xiaohan Yu, Lei Huang, Lin
+Gu, Jin Zheng, and Xiao Bai. CoR-GS: Sparse-view
+3D Gaussian splatting via co-regularization. In CVPR,
+2024.
+[37] Zheng Zhang, Wenbo Hu, Yixing Lao, Tong He, and
+Hengshuang Zhao. Pixel-gs: Density control with
+pixel-aware gradient for 3d gaussian splatting. In
+European conference on computer vision, pages
+326–342. Springer, 2024.
+[38] Yulong Zheng, Zicheng Jiang, Shengfeng He, Yandu
+Sun, Junyu Dong, Huaidong Zhang, and Yong Du.
+Nexusgs: Sparse view synthesis with epipolar depth
+priors in 3d gaussian splatting. In Proceedings of the
+Computer Vision and Pattern Recognition Conference,
+pages 26800–26809, 2025.
+[39] Zehao Zhu, Zhiwen Fan, Yifan Jiang, and Zhangyang
+Wang. FSGS: Real-time few-shot view synthesis using
+Gaussian splatting. In ECCV, 2024.
+9
+
+
+Appendix
+A
+Implementation Details
+Table A.1 collects the settings used in Secs. 3 and 4.2. Algorithm A.1 specifies the cached evidence state, child
+initialization, and the order of the photometric and explicit correction steps. We use ϵs = 10−8 for numerical
+stability and τgrad = 0.0002 for densification. Splitting uses a covariance shrink factor ρ = 0.8.
+Algorithm A.1: EGSplat: Evidence-Guided Opti-
+mization
+Input: Images I, cameras C, scaffold Pinit
+Output: Optimized Gaussians G
+G ←Seed(Pinit); µ0
+k ←µk;
+(s, η, τl, τm) ←EvidenceState(G, C, Pinit);
+¯s ←s;
+for t = 1 to T do
+if t mod Tsupp = 0 then
+(s, η, τl, τm) ←EvidenceState(G, C, Pinit);
+¯s ←ρEMA¯s + (1 −ρEMA)s;
+end
+Lphoto ←L3DGS
+photo(G, I);
+G ←PostAdamGeoUpdate
+(G, Lphoto, η, µ0, λprior, β, κ);
+G ←UngatedAppearanceUpdate(G, Lphoto);
+if t < T −Trefine ∧t mod Ttopo = 0 then
+Kg ←{k : ∥∇(k)
+µ ∥2 > τgrad ∧sk > τm};
+G ←SplitClone(G, Kg);
+InheritParentState(µ0, s, ¯s, η);
+G ←Prune(G, {k : αk < τα ∧sk ≤τl});
+end
+if t ≥T −Trefine ∧t mod Tsupp = 0 then
+αk ←αk[ϵα + (1 −ϵα)¯sk]γα
+∀k;
+end
+end
+Table A.1: Principal hyperparameters used in EGSplat.
+Parameter
+Value
+Total training iterations T
+30,000
+Support refresh interval Tsupp
+500
+Topology update interval
+Ttopo
+100
+Adaptive support thresholds
+τlow/τmid
+20th / 50th percentiles
+Positional prior weight λprior
+0.1
+Anisotropy weight β
+0.1
+Anisotropy threshold κ
+4.0
+Fixed-topology refinement
+iterations Trefine
+3,000
+B
+Additional Ablation Studies
+B.1
+Factorial Component Ablation
+Table B.1: Additional controlled ablations on Mip-NeRF 360. (a) Factorial component ablation under 4- and
+8-view settings. (b) Support-score design and geometric conditioning under 12 views. Results are averaged over Garden,
+Kitchen, and Bonsai using three seeds.
+(a) Factorial component ablation
+Configuration
+4 Views
+8 Views
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+Baseline
+13.62
+0.439
+0.450
+14.87
+0.527
+0.411
+Optimization components only
+14.87
+0.471
+0.405
+15.58
+0.563
+0.376
+Evidence-conditioned geometry only
+15.63
+0.487
+0.385
+16.43
+0.591
+0.458
+EGSplat (Ours)
+16.91
+0.518
+0.370
+17.53
+0.613
+0.323
+(b) Support-score design and conditioning scope (12 Views, MASt3R scaffold)
+Configuration
+PSNR↑
+SSIM↑
+LPIPS↓
+Without baseline-to-depth factor
+19.66
+0.706
+0.307
+Strict isotropy (κ = 1)
+19.52
+0.698
+0.318
+Geometry + appearance gating
+19.74
+0.713
+0.298
+Full design (κ = 4)
+20.42
+0.752
+0.258
+Table B.1 examines the interaction between evidence-conditioned geometric refinement and the additional optimiza-
+tion components, including decoupled updates to geometry and appearance and bounded anisotropy regularization.
+10
+
+
+The factorial design evaluates these components individually and in combination, allowing their contributions and
+interaction to be assessed under the same setting. All configurations use identical MASt3R scaffolds, data splits,
+training budgets, and evaluation cameras.
+The eight-view geometry-only configuration improves PSNR and SSIM over the baseline while increasing LPIPS
+from 0.411 to 0.458. The full configuration gives the lowest LPIPS among the four reported settings.
+B.2
+Qualitative Component Ablation
+Figure B.1 illustrates the progression from the baseline to evidence-conditioned refinement and the full method.
+The highlighted regions show the changes in rendered appearance and depth.
+Figure B.1: Qualitative ablation on geometric stability. The baseline exhibits billboard-like artifacts and geometric
+distortions. Evidence-conditioned prior–data refinement improves geometric stability but leaves residual floaters. The
+full EGSplat framework further combines evidence-guided topology adaptation with support-aware opacity refinement,
+suppressing unsupported primitives and reducing visible artifacts.
+B.3
+Score Design and Geometric Conditioning Scope
+Table B.1 evaluates the support-score design and geometric conditioning scope under the 12-view protocol. The
+variants test the contribution of baseline-to-depth normalization, bounded anisotropy, and geometry-only evidence
+conditioning. Results are averaged over Garden, Kitchen, and Bonsai using three random seeds.
+B.4
+Controlled Evidence-Gate Assignment
+We further evaluate whether reconstruction improvements arise from spatially aligned angular evidence rather
+than non-specific optimization damping. All configurations use the same MASt3R initialization, 12 training views,
+training budget, and optimization settings on Mip-NeRF 360 (Table B.2).
+Dynamic Mean Gating.
+At each support refresh, the uniform gate is computed as
+¯ηt =
+
+
+
+
+
+1
+|Kvalid|
+X
+k∈Kvalid
+η(t)
+k ,
+|Kvalid| > 0,
+0,
+|Kvalid| = 0.
+(B.1)
+All valid primitives receive this coefficient for photometric step scaling and positional regularization. When no valid
+primitives exist, the uniform gate is set to zero, consistent with the evidence-coefficient fallback. Support-aware
+topology and opacity refinement retain their original evidence assignments.
+Geometry-Only Shuffling.
+At each support refresh, a random permutation π is sampled over valid primitives.
+The geometric refinement gate is replaced by ηπ(k), while support-aware densification, pruning, and opacity
+refinement retain their original assignments. This preserves the gate distribution while disrupting its spatial
+correspondence with geometry.
+Full Support-State Shuffling.
+We additionally permute the complete support state (sk, ¯sk, ηk) consistently
+across geometry refinement, densification, pruning, and opacity annealing. A common permutation is used across
+these operations at each refresh to preserve internal consistency while disrupting spatial evidence alignment.
+11
+
+
+Table B.2: Spatial evidence-assignment ablation. Results on Mip-NeRF 360 with 12 input views. Dynamic mean
+gating, geometry-only gate shuffling, and full support-state shuffling assess the importance of primitive-specific geometric
+support.
+Configuration
+Gating Control Scope
+PSNR↑
+SSIM↑
+LPIPS↓
+∆PSNR
+Unregularized 3DGS
+Standard 3DGS (no evidence gating)
+18.13
+0.458
+0.430
+−2.29
+Uniform Constant Gate
+Dynamic Mean (ηk = ¯ηt)
+18.72
+0.574
+0.412
+−1.70
+Shuffled Geometry Gate Only
+Permuted ηπ(k) (Refine Only)
+18.10
+0.532
+0.475
+−2.32
+Shuffled Support Tuple
+Permuted π(sk, ¯sk, ηk) (Full)
+17.65
+0.508
+0.518
+−2.77
+Angular Support (Ours)
+Geometrically Aligned State
+20.42
+0.752
+0.258
+0.00
+Uniform gating achieves 18.72 dB PSNR, while shuffling geometry-gating coefficients reduces performance from
+20.42 to 18.10 dB. Shuffling the complete support state further lowers PSNR to 17.65 dB. These results highlight
+the importance of assigning multiview evidence to the correct primitives rather than simply reducing optimization
+updates.
+C
+Robustness Analysis
+C.1
+Robustness to Camera Distribution
+We evaluate uniform, random, and clustered camera sampling on Mip-NeRF 360 with 12 input views.
+All
+methods use identical camera selections and MASt3R initialization. Table C.1 shows that EGSplat exhibits smaller
+performance degradation under limited viewpoint coverage, particularly when cameras are clustered within a single
+hemisphere.
+Table C.1: Robustness to camera sampling on Mip-NeRF
+360 (12 views). Both methods use the same MASt3R initializa-
+tion. ∆denotes the PSNR change relative to uniform sampling.
+Sampling
+Vanilla 3DGS
+EGSplat
+PSNR↑
+∆
+PSNR↑
+∆
+Uniform (default)
+18.13
+–
+20.42
+–
+Random
+16.84
+−1.29
+19.85
+−0.57
+Clustered (hemisphere)
+14.39
+−3.74
+18.94
+−1.48
+C.2
+Scaffold Geometry Noise
+We evaluate robustness to scaffold geometry errors by injecting Gaussian perturbations at increasing noise levels.
+Table C.2 reports reconstruction quality on Mip-NeRF 360 with 8 input views. EGSplat consistently maintains
+higher reconstruction quality and exhibits smaller PSNR degradation than vanilla 3DGS as the perturbation
+magnitude increases.
+Table C.2: Robustness to scaffold geometry noise on Mip-NeRF 360 (8 views). Gaussian perturbations are
+applied to the initial scaffold, with σ expressed as a percentage of the scene bounding-box diagonal. Results are averaged
+over Garden, Kitchen, and Bonsai. ∆PSNR denotes the change in PSNR relative to clean initialization; values closer to zero
+indicate greater robustness.
+Noise
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+∆PSNR↑
+0% (Clean)
+Vanilla 3DGS
+14.87
+0.527
+0.411
+0.00
+EGSplat (Ours)
+17.53
+0.613
+0.323
+0.00
+0.5%
+Vanilla 3DGS
+14.41
+0.491
+0.501
+−0.46
+EGSplat (Ours)
+17.12
+0.578
+0.412
+−0.41
+1.0%
+Vanilla 3DGS
+12.49
+0.437
+0.583
+−2.38
+EGSplat (Ours)
+15.75
+0.545
+0.461
+−1.78
+2.0%
+Vanilla 3DGS
+9.72
+0.352
+0.726
+−5.15
+EGSplat (Ours)
+14.01
+0.488
+0.568
+−3.52
+12
+
+
+D
+Additional Qualitative Results
+D.1
+Low-Parallax LLFF Evaluation
+Figure D.1 shows the four-view, forward-facing LLFF comparison on Fern, Flower, and Fortress. The examples
+show fewer floaters and less texture smearing under limited parallax.
+Figure D.1: Qualitative comparison on low-parallax, forward-facing LLFF scenes. Results are shown for Fern,
+Flower, and Fortress under the controlled 4-view protocol, using matched training and evaluation settings. Despite limited
+geometric constraints from narrow camera baselines, EGSplat reduces floaters and texture smearing while better preserving
+scene structures compared with the evaluated baselines. These observations suggest improved reconstruction stability under
+limited parallax.
+D.2
+Qualitative Comparison on Tanks and Temples
+Figure D.2 presents additional qualitative comparisons on the Ignatius, Horse, and Barn scenes using four training
+views. FSGS exhibits foreground floaters and blurred surface boundaries, while CoR-GS shows color bleeding
+around reflective and thin structures. SparseGS produces planar stretching under larger viewpoint changes, and
+NexusGS retains some background blur. In comparison, EGSplat produces sharper structures and fewer visible
+artifacts in the examples shown.
+Figure D.2: Qualitative comparison on Tanks and Temples with 4 training views across the Ignatius, Horse, and
+Barn scenes. FSGS [39] exhibits foreground floaters and blurred surface boundaries, while CoR-GS [36] shows view-dependent
+color bleeding in reflective and thin structures. SparseGS [31] produces planar stretching under substantial viewpoint
+deviation, and NexusGS [38] retains background blur despite improved structural coherence. Our method produces sharper
+structures and fewer visible artifacts in the examples shown.
+13

@@ -1,0 +1,841 @@
+{
+  "date": "20261206",
+  "date_label": "",
+  "generated_at": "2026-12-06 09:22:13 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.37259v1",
+      "route": "202612/06/2611.37259v1-gtr-mesh-geometry-texture-ready-mesh-reconstruction-from-multiview-images",
+      "title": "GTR-Mesh: Geometry-Texture-Ready Mesh Reconstruction from Multiview Images",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "利用点式有符号距离场从多视图重建水密纹理网格",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.38675v1",
+      "route": "202612/06/2611.38675v1-zero-shot-instance-decomposed-3d-gaussian-splatting-using-a-parametric-body-model-for-pedestrians",
+      "title": "Zero-shot Instance-decomposed 3D Gaussian Splatting using a Parametric Body Model for Pedestrians",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "可姿态驱动行人的动态驾驶场景高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.39665v1",
+      "route": "202612/06/2611.39665v1-twinscape-gs-virtual-flyovers-for-city-scale-surface-reconstruction",
+      "title": "TwinScape-GS: Virtual Flyovers for City-Scale Surface Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "基于二维高斯的航拍城市级表面重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.40152v1",
+      "route": "202612/06/2611.40152v1-warp-2dgs-learnable-warped-kernels-for-2d-gaussian-splatting",
+      "title": "Warp-2DGS: Learnable Warped Kernels for 2D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "可变形二维高斯面元改善表面几何",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.41178v2",
+      "route": "202612/06/2611.41178v2-iggloop-instance-grounded-gaussian-looped-transformer-for-feed-forward-4d-driving-scene-reconstruction",
+      "title": "IGGLoop: Instance-Grounded Gaussian Looped Transformer for Feed-Forward 4D Driving Scene Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "前馈式重建运动交通实例的四维高斯表示",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.41893v1",
+      "route": "202612/06/2611.41893v1-flowsplat-global-gaussian-allocation-for-sparse-view-reconstruction-using-normalizing-flows",
+      "title": "FlowSplat: Global Gaussian Allocation for Sparse-View Reconstruction Using Normalizing Flows",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "稀疏视图的前馈式高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.00210v1",
+      "route": "202612/06/2612.00210v1-tracksto4dgs-feed-forward-4d-gaussian-splatting-from-dense-tracks",
+      "title": "TracksTo4DGS: Feed-Forward 4D Gaussian Splatting from Dense Tracks",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "由单目稠密轨迹前馈生成四维高斯场景",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.00762v1",
+      "route": "202612/06/2612.00762v1-tweengs-supervising-4d-gaussians-between-captured-frames",
+      "title": "TweenGS: Supervising 4D Gaussians Between Captured Frames",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "采集帧之间的连续时间四维高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01299v1",
+      "route": "202612/06/2612.01299v1-4k4world-photorealistic-feed-forward-3d-gaussian-splatting-at-4k-resolution",
+      "title": "4K4World: Photorealistic Feed-Forward 3D Gaussian Splatting at 4K Resolution",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "前馈四千像素级高斯新视角渲染",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03196v1",
+      "route": "202612/06/2612.03196v1-loopt3-looped-test-time-training-as-a-neural-optimizer-for-feed-forward-3dgs-reconstruction",
+      "title": "LoopT$^3$: Looped Test-Time Training as a Neural Optimizer for Feed-forward 3DGS Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "通过渲染反馈循环细化前馈式三维高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03230v1",
+      "route": "202612/06/2612.03230v1-stlod-gs-spatio-temporal-level-of-detail-4d-gaussian-splatting-via-on-demand-test-time-densification",
+      "title": "STLoD-GS: Spatio-Temporal Level-of-Detail 4D Gaussian Splatting via On-Demand Test-Time Densification",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "具备时空细节控制的实时四维高斯新视角渲染",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03790v1",
+      "route": "202612/06/2612.03790v1-pvgt-pixel-aware-visual-geometry-transformer-for-feed-forward-3d-reconstruction",
+      "title": "PVGT: Pixel-Aware Visual Geometry Transformer for Feed-Forward 3D Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "从无位姿图像前馈恢复相机与稠密几何",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.04905v1",
+      "route": "202612/06/2612.04905v1-gamma-a-feed-forward-4d-gaussian-reconstruction-model-for-novel-view-synthesis-of-monocular-videos",
+      "title": "GAMMA: A Feed-Forward 4D Gaussian Reconstruction Model for Novel View Synthesis of Monocular Videos",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "单目视频前馈四维高斯重建实现实时动态新视角合成",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.05465v1",
+      "route": "202612/06/2612.05465v1-mdgs-leveraging-temporal-consistency-through-motion-dictionary-learning-for-dynamic-gaussian-splatting",
+      "title": "MDGS: Leveraging Temporal Consistency through Motion Dictionary Learning for Dynamic Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "面向动态驾驶场景的自监督高斯运动字典",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.05662v1",
+      "route": "202612/06/2612.05662v1-coresplat-coverage-aware-scaffold-refinement-for-feed-forward-3d-gaussian-splatting",
+      "title": "CoReSplat: Coverage-Aware Scaffold Refinement for Feed-Forward 3D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "基于查询的多视图前馈高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37444v1",
+      "route": "202612/06/2611.37444v1-geometry-aware-keyframe-selection-for-efficient-gaussian-splatting-slam",
+      "title": "Geometry-Aware Keyframe Selection for Efficient Gaussian Splatting SLAM",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向高斯泼溅同步定位建图的几何关键帧选择",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37461v1",
+      "route": "202612/06/2611.37461v1-flowsurf4d-dynamic-surface-reconstruction-with-dense-correspondences-from-multi-view-video",
+      "title": "FlowSurf4D: Dynamic Surface Reconstruction with Dense Correspondences from Multi-View Video",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基于规范符号距离场的多视图动态表面重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37560v1",
+      "route": "202612/06/2611.37560v1-mgoe-mask-guided-object-exclusion-for-feed-forward-3d-reconstruction",
+      "title": "MGOE: Mask-Guided Object Exclusion for Feed-Forward 3D Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "掩码引导的前馈式多视图几何恢复",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37946v1",
+      "route": "202612/06/2611.37946v1-jojo4d-bundle-adjustment-strikes-back-in-dynamic-scenes",
+      "title": "Jojo4D: Bundle Adjustment Strikes Back in Dynamic Scenes",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "未标定多相机动态四维几何恢复",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37956v1",
+      "route": "202612/06/2611.37956v1-4ever-efficient-and-exact-rendering-for-volumetric-video-with-4d-ellipsoids",
+      "title": "4EVER: Efficient and Exact Rendering for Volumetric Video with 4D Ellipsoids",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "精确四维基元渲染抑制动态高斯伪影",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.38785v1",
+      "route": "202612/06/2611.38785v1-rethinking-3dgs-for-degraded-inputs-in-the-era-of-foundation-models",
+      "title": "Rethinking 3DGS for Degraded Inputs in the Era of Foundation Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基础模型预处理稀疏及无位姿高斯重建输入",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.39362v1",
+      "route": "202612/06/2611.39362v1-perturbgs-fast-and-scalable-gaussian-splatting-via-camera-perturbations",
+      "title": "PerturbGS: Fast and Scalable Gaussian Splatting via Camera Perturbations",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "无位姿稀疏及密集视角高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.39885v1",
+      "route": "202612/06/2611.39885v1-pcgs-photometrically-constrained-gaussian-splatting-for-sparse-view-asteroid-shape-reconstruction",
+      "title": "PCGS: Photometrically constrained Gaussian splatting for sparse-view asteroid shape reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "稀疏视角高斯面元与深度一致性网格重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.40342v1",
+      "route": "202612/06/2611.40342v1-fast-3d-gaussian-ray-tracing-for-wide-angle-reconstruction",
+      "title": "Fast 3D Gaussian Ray Tracing for Wide-Angle Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向广角新视角重建的快速高斯光线追踪",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.40995v1",
+      "route": "202612/06/2611.40995v1-flow4rt-seeing-motion-through-geometry",
+      "title": "Flow4RT: Seeing Motion through Geometry",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基于点图联合推断多视图位姿与几何",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.00753v1",
+      "route": "202612/06/2612.00753v1-splatting-the-invisible-geometry-and-appearance-scene-completion-from-sparse-views",
+      "title": "Splatting the Invisible: Geometry and Appearance Scene Completion from Sparse Views",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向稀疏视角重建和新视角渲染的高斯场景补全",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01184v1",
+      "route": "202612/06/2612.01184v1-pggr-splat-differentiable-polarization-guidance-for-feed-forward-gaussian-geometry-refinement",
+      "title": "PGGR-Splat: Differentiable Polarization Guidance for Feed-Forward Gaussian Geometry Refinement",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "偏振引导高斯法线与几何细化",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01364v1",
+      "route": "202612/06/2612.01364v1-persistgs-persistence-aware-gaussian-mapping-in-changing-environments",
+      "title": "PersistGS: Persistence-Aware Gaussian Mapping in Changing Environments",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "兼顾短暂动态与持久变化的高斯建图",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01487v1",
+      "route": "202612/06/2612.01487v1-unified-4d-reconstructor-feed-forward-dynamic-scene-reconstruction-from-monocular-video-with-state-space-models",
+      "title": "Unified 4D Reconstructor: Feed-Forward Dynamic Scene Reconstruction from Monocular Video with State Space Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "单目视频的前馈式动态四维场景重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01512v1",
+      "route": "202612/06/2612.01512v1-splatialize-lifting-monocular-video-to-real-time-spatial-video-in-minutes",
+      "title": "Splatialize: Lifting Monocular Video to Real-Time Spatial Video in Minutes",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "无位姿单目视频转动态四维高斯",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01686v1",
+      "route": "202612/06/2612.01686v1-one-4rrow-every-target-unified-4d-reconstruction-and-recognition",
+      "title": "One 4RROW, Every Target: Unified 4D Reconstruction and Recognition",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "前馈动态四维几何与轨迹重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.02417v1",
+      "route": "202612/06/2612.02417v1-reason2relight-relighting-gaussian-scenes-with-vlm-priors",
+      "title": "Reason2Relight: Relighting Gaussian Scenes with VLM Priors",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "现有三维高斯场景的材质感知重光照",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03061v1",
+      "route": "202612/06/2612.03061v1-grace-generalizable-reconstruction-across-cameras-and-environments",
+      "title": "GRACE: Generalizable Reconstruction Across Cameras and Environments",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "跨相机与环境泛化的前馈式几何重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03163v1",
+      "route": "202612/06/2612.03163v1-calibgs-calibrated-selective-geometric-completion-for-3d-gaussian-splatting",
+      "title": "CalibGS: Calibrated Selective Geometric Completion for 3D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "利用多视图证据改进高斯场景几何",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03164v1",
+      "route": "202612/06/2612.03164v1-trustgs-trustworthy-3d-gaussian-splatting-via-uncertainty-modulated-rendering",
+      "title": "TrustGS: Trustworthy 3D Gaussian Splatting via Uncertainty-Modulated Rendering",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "带不确定性校准的高斯透明度合成渲染",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03356v1",
+      "route": "202612/06/2612.03356v1-geodyn-4d-geometry-grounded-video-diffusion-for-dynamic-view-synthesis",
+      "title": "GeoDYN: 4D Geometry-Grounded Video Diffusion for Dynamic View Synthesis",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "四维高斯先验用于动态新视角合成",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.04098v1",
+      "route": "202612/06/2612.04098v1-u-mvp-encode-locally-decode-globally-for-feed-forward-3d-gaussian-splatting",
+      "title": "U-MVP: Encode Locally, Decode Globally for Feed-Forward 3D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "用于前馈三维高斯重建的跨视角几何变换器设计",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.04449v1",
+      "route": "202612/06/2612.04449v1-d-fcgs-enhanced-feedforward-compression-of-dynamic-gaussian-splatting-for-streamable-free-viewpoint-videos",
+      "title": "D-FCGS++: Enhanced Feedforward Compression of Dynamic Gaussian Splatting for Streamable Free-Viewpoint Videos",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "动态三维高斯视频的前馈式压缩",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.04927v1",
+      "route": "202612/06/2612.04927v1-geometry-aware-neural-rendering-for-high-resolution-novel-view-synthesis",
+      "title": "Geometry-Aware Neural Rendering for High-Resolution Novel View Synthesis",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "几何感知的前馈三维高斯新视角合成",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.05541v1",
+      "route": "202612/06/2612.05541v1-egsplat-multiview-evidence-guided-optimization-for-sparse-view-3d-gaussian-splatting",
+      "title": "EGSplat: Multiview Evidence-Guided Optimization for Sparse-View 3D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "多视图证据约束稀疏视角高斯重建",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.06255v1",
+      "route": "202612/06/2612.06255v1-cluster-robust-information-fusion-for-rgb-d-gaussian-splatting-slam-in-degenerate-scenes",
+      "title": "Cluster-Robust Information Fusion for RGB-D Gaussian Splatting SLAM in Degenerate Scenes",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "高斯溅射同步定位与建图中的稳健相机跟踪",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.38391v1",
+      "route": "202612/06/2611.38391v1-shrank-a-memory-efficient-optimizer-for-spherical-harmonics-in-3d-gaussian-splatting",
+      "title": "SHrank: A Memory-Efficient Optimizer for Spherical Harmonics in 3D Gaussian Splatting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "保持重建质量的低内存高斯优化",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.39035v1",
+      "route": "202612/06/2611.39035v1-reconstructing-high-fidelity-3d-part-assemblies-via-gaussian-splatting",
+      "title": "Reconstructing High-Fidelity 3D Part Assemblies via Gaussian Splatting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "从视频重建高保真三维高斯部件装配体",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.41137v1",
+      "route": "202612/06/2611.41137v1-vggt-long-optimize-scale-align-geometry-and-adapt-online-for-globally-consistent-long-sequence-3d-reconstruction",
+      "title": "VGGT-Long++: Optimize Scale, Align Geometry, and Adapt Online for Globally Consistent Long-Sequence 3D Reconstruction",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "长序列前馈三维重建的全局一致性",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.41353v1",
+      "route": "202612/06/2611.41353v1-foresight-post-hoc-predictive-uncertainty-for-dynamic-gaussian-splatting-at-novel-views-and-times",
+      "title": "Foresight: Post-hoc Predictive Uncertainty for Dynamic Gaussian Splatting at Novel Views and Times",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "动态高斯新视角渲染的事后误差估计",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37387v1",
+      "route": "202612/06/2611.37387v1-tesla-native-4d-gaussian-splatting-generation-with-temporally-structured-latents",
+      "title": "TESLA: Native 4D Gaussian Splatting Generation with Temporally Structured Latents",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "时序结构化的原生四维高斯表示",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.37891v1",
+      "route": "202612/06/2611.37891v1-instancerecon-instance-decomposed-scene-reconstruction-from-sparse-views",
+      "title": "InstanceRecon: Instance-Decomposed Scene Reconstruction from Sparse Views",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "稀疏多视图图像到可编辑三维物体体积",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2611.39267v1",
+      "route": "202612/06/2611.39267v1-aogs-a-freshness-metric-for-wireless-view-scheduling-in-dynamic-3d-gaussian-splatting",
+      "title": "AoGS: A Freshness Metric for Wireless View Scheduling in Dynamic 3D Gaussian Splatting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "动态高斯监督视角调度维持渲染质量",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.03433v1",
+      "route": "202612/06/2612.03433v1-splatatlas-a-reusable-state-level-benchmark-for-gaussian-splatting",
+      "title": "SplatAtlas: A Reusable State-Level Benchmark for Gaussian Splatting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向新视角合成的可复用高斯泼溅基准",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.01342v2",
+      "route": "202612/06/2612.01342v2-gswam-a-unified-gaussian-world-action-model-for-robotic-manipulation",
+      "title": "GSWAM: A Unified Gaussian World Action Model for Robotic Manipulation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "以高斯场景动态表征支持机器人动作建模",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.02267v1",
+      "route": "202612/06/2612.02267v1-versogs-editing-the-hidden-side-of-a-3d-gaussian-scene-from-a-single-image",
+      "title": "VersoGS: Editing the Hidden Side of a 3D Gaussian Scene from a Single Image",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "对已重建三维高斯场景进行前馈式编辑",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    },
+    {
+      "paper_id": "2612.02454v1",
+      "route": "202612/06/2612.02454v1-gaussiandit-3d-gaussian-scene-generation-with-spatial-latent-diffusion",
+      "title": "GaussianDiT: 3D Gaussian Scene Generation with Spatial Latent Diffusion",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "用于生成建模的结构化三维高斯场景潜变量",
+      "first_seen_at": "2026-12-06 09:22:13 UTC",
+      "updated_at": "2026-12-06 09:22:13 UTC"
+    }
+  ]
+}
