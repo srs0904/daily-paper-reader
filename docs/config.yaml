@@ -1,5 +1,5 @@
 github:
-  owner: ''
+  owner: srs0904
   repo: daily-paper-reader
 arxiv_paper_setting:
   mode: standard
@@ -25,3 +25,51 @@ subscriptions:
     stage: A
     diff_threshold_pct: 15
   keyword_recall_mode: or
+  intent_profiles:
+    - tag: 3DGS-NeRF
+      description: 聚焦三维视觉、3D Gaussian Splatting (3DGS)、神经辐射场 (NeRF)、新视角合成、多视图三维表面重建、4D 动态高斯与前馈式三维重建（Feed-forward 3D）。
+      enabled: true
+      paper_sources:
+        - arxiv
+      keywords:
+        - keyword: 3D Gaussian Splatting
+          query: 3D Gaussian Splatting radiance field novel view synthesis rendering
+          logic_cn: 3D 高斯泼溅核心方法与改进
+          enabled: true
+          source: manual
+        - keyword: Neural Radiance Fields
+          query: Neural Radiance Fields NeRF implicit 3D representation rendering
+          logic_cn: 神经辐射场 NeRF 与隐式表征
+          enabled: true
+          source: manual
+        - keyword: 4D Gaussian Splatting
+          query: dynamic 3D Gaussian Splatting 4D scene reconstruction deformable radiance field
+          logic_cn: 4D 动态高斯与动态场景重建
+          enabled: true
+          source: manual
+        - keyword: surface reconstruction Gaussian
+          query: 3D surface mesh reconstruction SDF 2D Gaussian Splatting multi-view geometry
+          logic_cn: 基于高斯或隐式场的几何表面与网格重建
+          enabled: true
+          source: manual
+        - keyword: feed-forward 3D reconstruction
+          query: feed-forward pose-free 3D reconstruction generalizable Gaussian splatting DUSt3R
+          logic_cn: 前馈式免位姿三维重建与泛化 3DGS
+          enabled: true
+          source: manual
+      intent_queries:
+        - query: 3D Gaussian Splatting for real-time novel view synthesis, anti-aliasing, model compression, and relighting
+          enabled: true
+          source: manual
+        - query: Accurate 3D surface, mesh, and normal reconstruction from multi-view images using 2D/3D Gaussian Splatting or neural SDF
+          enabled: true
+          source: manual
+        - query: Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving
+          enabled: true
+          source: manual
+        - query: Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views
+          enabled: true
+          source: manual
+        - query: Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF
+          enabled: true
+          source: manual
