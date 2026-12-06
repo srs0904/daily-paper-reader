@@ -37,7 +37,7 @@
     if (/\/chat\/completions$/i.test(raw)) return raw;
     const normalized = normalizeBaseUrlForStorage(raw);
     if (!normalized) return '';
-    if (/\/v\d+$/i.test(normalized)) {
+    if (/\/v\d+(?:alpha\d*|beta\d*)?(?:\/openai)?$/i.test(normalized)) {
       return `${normalized}/chat/completions`;
     }
     return `${normalized}/v1/chat/completions`;
@@ -140,6 +140,12 @@
     if (normalizedModel.startsWith('deepseek-')) {
       return 'deepseek';
     }
+    if (/generativelanguage\.googleapis\.com/i.test(normalizedBaseUrl) || normalizedModel.startsWith('gemini-')) {
+      return 'gemini';
+    }
+    if (/(^|\/\/)(api\.)?openai\.com(?:$|\/)/i.test(normalizedBaseUrl) || /^(gpt-|o1|o3|o4|chatgpt-)/i.test(normalizedModel)) {
+      return 'openai';
+    }
     return 'unsupported';
   };
 
@@ -179,7 +185,8 @@
 
   const buildConnectivityTestPayload = ({ baseUrl, model }) => {
     const normalizedModel = normalizeText(model);
-    return {
+    const isOpenAIReasoning = /^(gpt-5|o1|o3|o4)/i.test(normalizedModel);
+    const payload = {
       model: normalizedModel,
       messages: [
         {
@@ -191,9 +198,14 @@
           content: 'hello world',
         },
       ],
-      temperature: 0,
-      max_tokens: 256,
     };
+    if (isOpenAIReasoning) {
+      payload.max_completion_tokens = 256;
+    } else {
+      payload.temperature = 0;
+      payload.max_tokens = 256;
+    }
+    return payload;
   };
 
   return {

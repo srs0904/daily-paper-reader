@@ -1147,16 +1147,44 @@
         currentSecret.github && currentSecret.github.token,
       );
       const initialApiKey = normalizeText(currentSummaryLLM.apiKey || '');
+      const initialBaseUrl =
+        normalizeBaseUrlForStorage(currentSummaryLLM.baseUrl || '') || 'https://generativelanguage.googleapis.com/v1beta/openai';
       const initialDeepSeekModel =
-        normalizeText(currentSummaryLLM.model || '') || 'deepseek-v4-flash';
-      const deepseekSummaryModels = getDefaultDeepSeekChatModels().map((model) => ({
-        value: model,
-        label: model === 'deepseek-v4-flash'
-          ? 'DeepSeek V4 Flash · 默认推荐'
-          : model === 'deepseek-v4-pro'
-            ? 'DeepSeek V4 Pro · 高性能模型'
-            : model,
-      }));
+        normalizeText(currentSummaryLLM.model || '') || 'gemini-2.5-flash';
+      const llmProviderPresets = [
+        {
+          key: 'gemini',
+          label: 'Google Gemini 官方（OpenAI 兼容接口）',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          defaultModel: 'gemini-2.5-flash',
+          models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+          keyPlaceholder: 'Gemini API Key，例如：AIzaSy...',
+        },
+        {
+          key: 'openai',
+          label: 'OpenAI 官方 API',
+          baseUrl: 'https://api.openai.com/v1',
+          defaultModel: 'gpt-4.1-mini',
+          models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o', 'gpt-5-mini'],
+          keyPlaceholder: 'OpenAI API Key，例如：sk-proj-...',
+        },
+        {
+          key: 'deepseek',
+          label: 'DeepSeek 官方 API',
+          baseUrl: 'https://api.deepseek.com',
+          defaultModel: 'deepseek-v4-flash',
+          models: ['deepseek-v4-flash', 'deepseek-v4-pro'],
+          keyPlaceholder: 'DeepSeek API Key，例如：sk-xxxx',
+        },
+        {
+          key: 'custom',
+          label: '自定义 OpenAI 兼容接口',
+          baseUrl: initialBaseUrl,
+          defaultModel: initialDeepSeekModel,
+          models: [initialDeepSeekModel],
+          keyPlaceholder: 'API Key',
+        },
+      ];
 
       modal.innerHTML = `
         <h2 style="margin-top:0;">🛡️ 新配置指引 · 第二步</h2>
@@ -1185,16 +1213,28 @@
             </div>
 
             <div id="secret-setup-deepseek-section" class="secret-setup-step2-block">
-              <div class="secret-setup-step2-title">DeepSeek API（必填）</div>
+              <div class="secret-setup-step2-title">大模型 API（必填 · 支持 Gemini / OpenAI / DeepSeek）</div>
               <p class="secret-setup-step2-note">
-                DeepSeek 用于 query enrich、LLM refine、总结与聊天；Reranker 可在右侧单独选择。
+                用于 query enrich、LLM 打分、精读总结与页内 AI 问答；Reranker 可在右侧单独选择。
               </p>
+              <div style="margin-bottom:6px;">
+                <select id="secret-setup-llm-preset" class="secret-setup-select"></select>
+              </div>
+              <div class="secret-setup-input-row" style="margin-bottom:6px;">
+                <input
+                  id="secret-setup-llm-base-url"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Base URL，如 https://api.openai.com/v1 或 https://generativelanguage.googleapis.com/v1beta/openai"
+                  style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px;"
+                />
+              </div>
               <div class="secret-setup-input-row multi-actions">
                 <input
                   id="secret-setup-deepseek"
                   type="password"
                   autocomplete="off"
-                  placeholder="DeepSeek API Key，例如：sk-xxxx"
+                  placeholder="输入 Gemini / OpenAI / DeepSeek API Key"
                   style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px;"
                 />
                 <button id="secret-setup-deepseek-test" type="button" class="secret-gate-btn secondary">
@@ -1205,20 +1245,27 @@
                 </button>
               </div>
               <div id="secret-setup-deepseek-status" style="min-height:18px; font-size:12px; color:#999; margin-bottom:8px;">
-                将通过一次 <code>hello world</code> 请求检查 DeepSeek 配置可用性。
+                将通过一次 <code>hello world</code> 请求检查当前大模型 API 可用性。
               </div>
 
               <div style="font-weight:500; margin-bottom:4px; display:flex; align-items:center; gap:4px;">
-                用于工作流总结 / 过滤的大模型
+                用于工作流总结 / 过滤的模型名（可直接下拉或手动输入）
                 <span class="secret-model-tip">!
                   <span class="secret-model-tip-popup">
-                    当前只保留 DeepSeek 官方 API。<br/>
-                    Reranker API Key 与 DeepSeek 分开配置。
+                    支持 Gemini（如 <code>gemini-2.5-flash</code>）、OpenAI（如 <code>gpt-4.1-mini</code> / <code>gpt-4o</code>）及 DeepSeek。
                   </span>
                 </span>
               </div>
               <div id="secret-setup-deepseek-models" style="font-size:13px;">
-                <select id="secret-setup-deepseek-model-select" class="secret-setup-select"></select>
+                <input
+                  id="secret-setup-deepseek-model-select"
+                  list="secret-setup-llm-model-datalist"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="例如 gemini-2.5-flash 或 gpt-4.1-mini"
+                  style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px;"
+                />
+                <datalist id="secret-setup-llm-model-datalist"></datalist>
               </div>
             </div>
           </div>
@@ -1352,9 +1399,45 @@
         return;
       }
 
-      deepseekModelSelect.innerHTML = deepseekSummaryModels
-        .map((item) => `<option value="${item.value}">${item.label}</option>`)
-        .join('');
+      const llmPresetSelect = document.getElementById('secret-setup-llm-preset');
+      const llmBaseUrlInput = document.getElementById('secret-setup-llm-base-url');
+      const llmModelDatalist = document.getElementById('secret-setup-llm-model-datalist');
+      const detectPresetKey = (url) => {
+        const clean = normalizeBaseUrlForStorage(url || '').toLowerCase();
+        if (clean.includes('generativelanguage.googleapis.com')) return 'gemini';
+        if (clean.includes('api.openai.com')) return 'openai';
+        if (clean.includes('deepseek.com')) return 'deepseek';
+        return 'custom';
+      };
+      if (llmPresetSelect) {
+        llmPresetSelect.innerHTML = llmProviderPresets
+          .map((item) => `<option value="${item.key}">${item.label}</option>`)
+          .join('');
+        llmPresetSelect.value = detectPresetKey(initialBaseUrl);
+      }
+      const applyLlmPresetDatalist = (presetKey) => {
+        const preset = llmProviderPresets.find((p) => p.key === presetKey) || llmProviderPresets[0];
+        if (llmModelDatalist) {
+          llmModelDatalist.innerHTML = preset.models
+            .map((m) => `<option value="${m}"></option>`)
+            .join('');
+        }
+        deepseekInput.placeholder = preset.keyPlaceholder;
+      };
+      if (llmBaseUrlInput) {
+        llmBaseUrlInput.value = initialBaseUrl;
+      }
+      applyLlmPresetDatalist(llmPresetSelect ? llmPresetSelect.value : 'gemini');
+      if (llmPresetSelect) {
+        llmPresetSelect.addEventListener('change', () => {
+          const preset = llmProviderPresets.find((p) => p.key === llmPresetSelect.value);
+          if (preset && preset.key !== 'custom') {
+            if (llmBaseUrlInput) llmBaseUrlInput.value = preset.baseUrl;
+            deepseekModelSelect.value = preset.defaultModel;
+          }
+          applyLlmPresetDatalist(llmPresetSelect.value);
+        });
+      }
 
       githubInput.value = initialGithubToken;
       deepseekInput.value = initialApiKey;
@@ -1362,9 +1445,9 @@
       providerInputs.forEach((input) => {
         input.checked = input.value === 'deepseek';
       });
-      deepseekModelSelect.value = initialDeepSeekModel || 'deepseek-v4-flash';
+      deepseekModelSelect.value = initialDeepSeekModel || 'gemini-2.5-flash';
       if (!deepseekModelSelect.value) {
-        deepseekModelSelect.value = 'deepseek-v4-flash';
+        deepseekModelSelect.value = 'gemini-2.5-flash';
       }
       rerankerProfileSelect.innerHTML = RERANKER_PROFILES
         .map(
@@ -1495,22 +1578,34 @@
         return `${raw}/v1/rerank`;
       };
 
+      const selectedLlmBaseUrl = () => {
+        return normalizeBaseUrlForStorage(
+          (llmBaseUrlInput && llmBaseUrlInput.value) || getDefaultDeepSeekBaseUrl(),
+        );
+      };
+
       const collectProviderDraft = () => {
         const apiKey = normalizeText(deepseekInput.value);
+        const baseUrl = selectedLlmBaseUrl();
         const model = selectedDeepSeekModel();
         if (!apiKey) {
-          throw new Error('请先输入 DeepSeek API Key。');
+          throw new Error('请先输入大模型 API Key。');
+        }
+        if (!baseUrl) {
+          throw new Error('请先填写大模型 Base URL。');
         }
         if (!model) {
-          throw new Error('请选择用于工作流总结的大模型。');
+          throw new Error('请填写用于工作流总结的大模型名称。');
         }
-        const reranker = buildRerankerDraft(apiKey, getDefaultDeepSeekBaseUrl());
+        const preset = llmProviderPresets.find((p) => p.key === (llmPresetSelect && llmPresetSelect.value));
+        const chatModels = Array.from(new Set([model, ...((preset && preset.key !== 'custom' && preset.models) || [])]));
+        const reranker = buildRerankerDraft(apiKey, baseUrl);
         return {
           providerType: 'deepseek',
           summaryApiKey: apiKey,
-          summaryBaseUrl: getDefaultDeepSeekBaseUrl(),
+          summaryBaseUrl: baseUrl,
           summaryModel: model,
-          chatModels: getDefaultDeepSeekChatModels(),
+          chatModels,
           skipRerank: false,
           reranker: {
             ...reranker,
@@ -1520,14 +1615,15 @@
 
       const buildPingEntries = () => {
         const apiKey = normalizeText(deepseekInput.value);
+        const baseUrl = selectedLlmBaseUrl();
         const model = selectedDeepSeekModel();
-        if (!apiKey || !model) {
-          throw new Error('请先填写 DeepSeek API Key 并选择模型。');
+        if (!apiKey || !baseUrl || !model) {
+          throw new Error('请先填写大模型 Base URL、API Key 与模型名称。');
         }
         return [
           {
             apiKey,
-            baseUrl: getDefaultDeepSeekBaseUrl(),
+            baseUrl,
             model,
           },
         ];
@@ -1555,7 +1651,7 @@
       resetRerankerTestStatus();
 
       bindResetOnInput([githubInput], resetGithubStatus);
-      bindResetOnInput([deepseekInput, deepseekModelSelect], resetDeepSeekStatus);
+      bindResetOnInput([deepseekInput, deepseekModelSelect, llmBaseUrlInput, llmPresetSelect], resetDeepSeekStatus);
       bindResetOnInput(
         [customApiKeyInput, customBaseUrlInput, customModel1Input, customModel2Input, customModel3Input],
         resetCustomStatus,
@@ -1760,7 +1856,7 @@
         }
 
         if (providerDraft.providerType === 'deepseek' && !deepseekOk) {
-          setErrorText('请先点击“测试当前配置”，确认 DeepSeek 配置可用。', '#c00');
+          setErrorText('请先点击“测试”，确认当前大模型 API 配置可用。', '#c00');
           return;
         }
 
