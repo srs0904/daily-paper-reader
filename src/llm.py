@@ -124,7 +124,7 @@ class LLMClient:
             raise ValueError("缺少可用的 LLM base_url")
         if raw.lower().endswith("/chat/completions"):
             return raw
-        if re.search(r"/v\d+$", raw, re.IGNORECASE):
+        if re.search(r"/(?:v\d+(?:alpha\d*|beta\d*)?(?:/openai)?)$", raw, re.IGNORECASE):
             return f"{raw}/chat/completions"
         return f"{raw}/v1/chat/completions"
 
@@ -147,10 +147,12 @@ class LLMClient:
         try:
             url = (base_url or self.base_url or '').lower()
             model = str(self.model or '').strip().lower()
-            if 'deepseek' in url:
+            if 'deepseek' in url or model.startswith('deepseek-'):
                 return 'deepseek'
-            if model.startswith('deepseek-'):
-                return 'deepseek'
+            if 'generativelanguage.googleapis.com' in url or model.startswith('gemini-'):
+                return 'gemini'
+            if 'api.openai.com' in url or re.match(r'^(gpt-|o1|o3|o4|chatgpt-)', model):
+                return 'openai'
         except Exception:
             pass
         return 'llm'
@@ -533,14 +535,28 @@ class LLMClient:
             "model": model_name,
             "messages": messages,
         }
+        provider_hint = self._provider_name()
+        is_official_openai = 'api.openai.com' in str(self.base_url or '').lower()
+        is_openai_reasoning = is_official_openai and bool(re.match(r"^(gpt-5|o1|o3|o4)", str(model_name or "").strip().lower()))
         # 仅透传 OpenAI Chat Completions 兼容字段，避免提供商拒绝未知参数
         allowed_keys = {
             'max_tokens', 'temperature', 'top_p', 'n', 'stream',
             'presence_penalty', 'frequency_penalty', 'stop', 'logprobs',
             'tools', 'tool_choice', 'logit_bias',
             'response_format',
-            'thinking',  # DeepSeek V4：批量筛选可显式关闭思考，不改变其他调用默认行为。
         }
+        if provider_hint == 'deepseek':
+            allowed_keys.add('thinking')  # DeepSeek V4：批量筛选可显式关闭思考
+        if provider_hint == 'gemini':
+            allowed_keys.discard('frequency_penalty')
+            allowed_keys.discard('presence_penalty')
+            allowed_keys.discard('logit_bias')
+        if is_openai_reasoning:
+            allowed_keys.discard('temperature')
+            allowed_keys.discard('top_p')
+            allowed_keys.discard('frequency_penalty')
+            allowed_keys.discard('presence_penalty')
+
         if isinstance(self.kwargs, dict):
             for k, v in self.kwargs.items():
                 if k in allowed_keys:
@@ -548,11 +564,16 @@ class LLMClient:
         if response_format is not None:
             payload['response_format'] = response_format
 
-        # 对输出 token 上限做保护；DeepSeek V4 支持更长输出，默认按 384K 预留。
+        # 对输出 token 上限做保护；DeepSeek V4 支持 384K，OpenAI / Gemini 默认安全上限 16384
         try:
+            explicit_cap = os.getenv("DPR_LLM_MAX_OUTPUT_TOKENS") or os.getenv("LLM_MAX_OUTPUT_TOKENS")
             max_output_tokens = resolve_max_output_tokens()
+            if provider_hint != 'deepseek' and not explicit_cap:
+                max_output_tokens = min(max_output_tokens, 16384)
             if isinstance(payload.get('max_tokens'), int) and payload['max_tokens'] > max_output_tokens:
                 payload['max_tokens'] = max_output_tokens
+            if is_openai_reasoning and 'max_tokens' in payload:
+                payload['max_completion_tokens'] = payload.pop('max_tokens')
         except Exception:
             pass
 
@@ -848,7 +869,18 @@ class ClientFactory:
         if provider == 'deepseek':
             base_url = base_url or DEFAULT_DEEPSEEK_BASE_URL
             return DeepSeekClient(api_key=api_key or os.getenv('DEEPSEEK_API_KEY', ''), model=model, base_url=base_url)
-        raise ValueError(f"当前仅支持 DeepSeek API，请使用 'deepseek/模型名'，当前 provider={provider}")
+        if provider in ('openai', 'gemini', 'google', 'llm'):
+            default_url = (
+                'https://generativelanguage.googleapis.com/v1beta/openai'
+                if provider in ('gemini', 'google')
+                else 'https://api.openai.com/v1'
+            )
+            return DeepSeekClient(
+                api_key=api_key or os.getenv('OPENAI_API_KEY') or os.getenv('GEMINI_API_KEY') or os.getenv('DEEPSEEK_API_KEY', ''),
+                model=model,
+                base_url=base_url or os.getenv('DEEPSEEK_BASE_URL') or default_url,
+            )
+        raise ValueError(f"不支持的模型提供商: {provider}")
 
     @staticmethod
     def from_config(_config: dict | None = None):
