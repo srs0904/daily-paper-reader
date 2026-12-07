@@ -1,0 +1,1205 @@
+Benchmarking Corruption Robustness for
+Feed-forward 3D Reconstruction Models
+Zhiheng Zhang1, Dongliang Xu1, Xiangtao Kong2,
+Shengliang Liu1, Tianyu Wang3, Yue Yao1
+1Shandong University
+2The Hong Kong Polytechnic University
+3Mohamed bin Zayed University of Artificial Intelligence
+Abstract
+Feed-forward 3D reconstruction models have made rapid
+progress in camera pose estimation, depth prediction, and
+scene reconstruction, yet their robustness to degradations en-
+countered during real-world capture remains unclear. A key
+obstacle is that paired clean and degraded views with reli-
+able 3D ground truth are difficult to collect, making the ef-
+fects of such degradations on models hard to quantify. To
+this end, we introduce Degrade3D, a degradation-robustness
+benchmark for feed-forward 3D reconstruction models. Built
+on standard 3D evaluation datasets (ScanNet++, Replica, and
+HM3D), Degrade3D leverages their ground-truth meshes to
+render paired clean and degraded views through a physically
+based ray-tracing pipeline. We evaluate feed-forward mod-
+els on pose, depth, and reconstruction and uncover substantial
+performance drops for all tested models, with the magnitude of
+these drops varying by task and degradation type. Controlled
+mixed-view experiments further reveal that, unlike distractor
+views from other scenes, degraded views can still provide use-
+ful geometric evidence. We also find that confidence scores
+become increasingly unreliable indicators of prediction error
+as degradation severity increases. Finally, we explore ways
+to enhance corruption robustness and find that using image
+restoration as preprocessing often worsens downstream 3D
+performance despite improving image quality. We hope that
+Degrade3D and its findings will stimulate future research to-
+ward developing more robust feed-forward 3D reconstruction
+models.
+1
+Introduction
+Feed-forward 3D models are reshaping multi-view percep-
+tion. Unlike classical geometry-based pipelines, which re-
+cover camera parameters and scene structure through ex-
+plicit cross-view feature matching and iterative geometric
+optimization, feed-forward 3D models directly infer these
+quantities from unposed images. As these models move into
+robotics and embodied agents, they will increasingly process
+real-world observations affected by defocus blur, motion blur,
+fog, low light, overexposure, sensor noise, and compression
+artifacts. Such inputs differ substantially from the clean, cu-
+rated data used for training and evaluation. These degrada-
+tions can substantially impair camera pose estimation, depth
+prediction, and scene reconstruction (Fig. 1), yet their impact
+on feed-forward 3D models remains poorly understood.
+Degraded view sequence
+Clean view sequence
+…
+…
+…
+…
+…
+…
+…
+…
+Figure 1: A clean view sequence (left) lets a feed-forward
+model recover accurate camera poses, depth, and point
+clouds. Degrading the same sequence by fog, low light, or
+motion blur (right, one column each) makes the predictions
+of the same model visibly worse, from noisy point clouds
+and displaced cameras to a loss of the overall room structure.
+Evaluating this robustness requires degradations that are
+both scalable and physically realistic. Real-world capture of-
+fers high physical fidelity, but obtaining paired degraded and
+clean views with accurate 3D ground truth is extremely diffi-
+cult. Synthetic alternatives are more scalable: corruptions
+synthesized without geometry (Hendrycks and Dietterich
+2019) or guided by a depth map (Kar et al. 2022) enable
+standardized evaluation, but they modify an already formed
+image rather than simulating image formation under the de-
+graded condition.
+We present Degrade3D, a controllable benchmark for eval-
+uating the robustness of feed-forward 3D models to common
+image degradations. Degrade3D builds on standard 3D eval-
+uation datasets and uses their ground-truth meshes to render
+views degraded by fog, defocus, motion blur, and extreme
+lighting through physically based ray tracing in Blender; sen-
+sor noise and JPEG compression are added directly in the im-
+age. It covers 30 indoor scenes, ten from each of ScanNet++,
+Replica, and HM3D, and 41 imaging conditions per scene:
+eight degradation types at five severity levels plus a clean
+reference. The pipeline can be extended to more 3D datasets
+arXiv:2612.02105v1  [cs.CV]  1 Dec 2026
+
+
+with ground-truth meshes. We then benchmark twelve feed-
+forward models alongside DUSt3R and MASt3R, two rep-
+resentative optimization-based baselines. Our analysis spans
+four dimensions: (1) task robustness across camera pose,
+depth, and reconstruction, and how it relates to clean capa-
+bility; (2) view composition, asking whether degraded views
+help or hurt when mixed with clean ones; (3) the reliability of
+predicted confidence under degradation; and (4) robustness
+enhancement through image restoration as preprocessing,
+model scale, and degradation-specific fine-tuning.
+Our evaluation exposes a substantial robustness gap on all
+three tasks. Every model degrades sharply: the highest pose
+AUC@5 falls from 0.988 to 0.587, and the lowest depth and
+reconstruction errorsgrow about5× and 6×.Recent progress
+has not closed this gap: degraded performance closely tracks
+clean performance (Spearman ρ ≥0.82 on all three tasks),
+so gains under degradation mostly follow clean capability
+rather than robustness beyond it. Input composition matters
+as well: whereas mixing irrelevant distractor images into the
+input harms prediction (Han et al. 2026), mixing in degraded
+views of the same scene improves it. Confidence scores also
+provide an unreliable signal: under degradation, they become
+a markedly weaker guide to which predictions are inaccurate.
+Image restoration does not provide a reliable remedy: among
+the conditions whose image quality improves, 74% reduce
+pose accuracy and 85% increase depth error. Model scal-
+ing improves performance under degradation without con-
+sistently narrowing the clean-to-degraded gap. Fine-tuning is
+effective: fine-tuning a model on our rendered degradations
+improves its performance on the corresponding real-world
+degradations. These results indicate that degradation robust-
+ness is a distinct and largely unsolved failure mode of current
+feed-forward 3D models.
+2
+Related Work
+Corruption
+robustness
+benchmarks.
+ImageNet-
+C (Hendrycks and Dietterich 2019) introduced the protocol
+that corruption robustness studies still follow: a fixed set of
+corruption types is synthesized at graded severity levels,
+released models are evaluated without training on them,
+and performance under corruption is summarized by a
+corruption error normalized by that of a reference model.
+The protocol has since been extended beyond single-image
+classification to monocular depth (Kong et al. 2023b),
+LiDAR perception (Kong et al. 2023a), and stereo and flow
+estimation, where RobustSpring (Oei et al. 2025) applies
+corruptions in a time-, stereo-, and depth-consistent manner.
+RCP-Bench (Du et al. 2025) further studies mixtures of
+clean and corrupted information sources in collaborative
+perception. Corruption generation has also moved closer to
+the physical world: 3DCC (Kar et al. 2022) modifies real
+images using 3D information and shows that the resulting
+corruptions expose failure modes different from their 2D
+counterparts, and RealX3D (Liu et al. 2025) avoids synthesis
+altogether by capturing real scenes under blur, illumination
+changes, smoke, reflection, and dynamic occlusion together
+with dense laser-scan geometry, and evaluates feed-forward
+models on pose, depth, and reconstruction. Physical fidelity
+and controllability trade off across these designs: real capture
+bounds which conditions and how many scene–condition
+pairs can be recorded, whereas image-space synthesis
+varies them freely without reproducing image formation.
+Degrade3D renders paired clean and degraded views from
+ground-truth meshes, so every scene is observed under every
+degradation type and severity while the camera trajectory
+and the 3D ground truth stay fixed.
+Feed-forward 3D reconstruction.
+DUSt3R (Wang et al.
+2024) casts two-view reconstruction as direct pointmap re-
+gression from unposed, uncalibrated images, and later mod-
+els extend this idea to dense feature matching (Leroy, Cabon,
+and Revaud 2024), streaming and recurrent inference (Wang
+et al. 2025b), joint prediction of pose, depth, and point maps
+for unordered image sets (Wang et al. 2025a,c; Lin et al. 2025;
+Keetha et al. 2026; Yang et al. 2025; Tang et al. 2025), faster
+inference for many views (Shen et al. 2026), and model and
+data scaling (Wang et al. 2026). Unlike classical pipelines,
+these models lack explicit geometric verification and outlier
+rejection, so their behavior under unreliable inputs is unclear.
+Most instead predict heuristic per-pixel confidence scores for
+filtering unreliable points, but these scores lack a probabilis-
+tic interpretation (Zhu et al. 2026); whether such a score ranks
+errors correctly is normally assessed by sparsification and se-
+lective prediction (Ilg et al. 2018; Poggi et al. 2020; Geifman
+and El-Yaniv 2017). At the view level, RobustVGGT (Han
+et al. 2026) shows that unfiltered irrelevant images contam-
+inate the reconstruction, and identifies and removes them
+using signals in VGGT’s internal representations. Degraded
+views pose a different problem, since they still observe the
+target scene. A common input-side strategy is image restora-
+tion (Zamir et al. 2022; Cui et al. 2025), and task-oriented
+variants optimize for downstream recognition (Chen et al.
+2025), but neither is evaluated on multi-view geometry. We
+evaluate how far these existing safeguards hold under degra-
+dation rather than proposing new ones, and separately study
+degradation-specific fine-tuning.
+3
+The Degrade3D Benchmark
+Degrade3D evaluates feed-forward 3D models under degra-
+dations that are controllable, physically grounded, and multi-
+view consistent. We render degraded views from ground-
+truth meshes with fixed camera trajectories, so every cor-
+rupted observation is paired with a clean view at the same
+nominal camera pose and is evaluated against the original
+annotations at that nominal pose.
+3.1
+Degradation Types
+Degrade3D combines physically rendered image-formation
+degradations, physics-motivated processing in linear radi-
+ance, and standardized corruptions applied after image for-
+mation. Given a scene mesh and a camera trajectory, fog,
+defocus, far-focus defocus, and motion blur are rendered with
+Blender’s Cycles path tracer; low light and overexposure op-
+erate on the 32-bit linear radiance before 8-bit quantization;
+noise and JPEG are applied to the resulting 8-bit image.
+1) Fog. Airborne droplets scatter light along every camera
+ray. We fill the scene with a participating medium whose
+density follows a 3D noise texture and path-trace it with
+
+
+Figure 2: Overview of Degrade3D. Ground-truth meshes and fixed camera poses yield paired clean and degraded views through
+Cycles path tracing (fog, defocus, far-focus defocus, motion blur), linear-radiance processing (low light, overexposure), or RGB
+post-processing (noise, JPEG); colors link each path to its degradations and Blender’s Z pass supplies shared depth ground truth.
+Models receive only RGB views.
+multiple scattering, so contrast falls with the optical path
+length to each surface and emissive regions acquire halos;
+the medium density sets severity.
+2) Defocus. A real lens brings only one depth plane into fo-
+cus. We render through a thin lens of finite aperture and focus
+each frame on the near field—the fifth percentile of ground-
+truth depth over the central 80% of the frame, clamped to
+0.6–1.8 m—so blur grows with depth offset instead of fol-
+lowing a global kernel width, and the f-number sets severity.
+3) Far-focus defocus. The same optics focused on the far
+field instead, at the ninety-fifth percentile of depth over the
+central 60% and clamped to 5.5–11 m: nearby structures blur
+while the far field stays sharp, the opposite failure pattern.
+4) Motion blur. A camera that moves during the exposure
+integrates radiance along its path. We keyframe a seeded
+camera perturbation about each nominal pose and let Cy-
+cles integrate over a shutter fixed at half a frame, so the
+mid-shutter pose remains the clean view and trails appear
+without viewpoint drift; the distance and angle swept during
+the exposure set severity.
+5) Low light. Reduced exposure lowers the photon count
+and makes sensor noise prominent. We scale the linear radi-
+ance down and apply a physics-motivated Poisson–Gaussian
+sensor model (Wei et al. 2020)—shot noise on a full-well
+photoelectron budget, read noise, per-row banding, digital
+gain, and 12-bit quantization—so the darkest regions lose
+the most signal, as in high-ISO imaging; the exposure shift
+and the noise scales set severity.
+6) Overexposure. Excess radiance saturates the sensor
+and scatters inside the lens (Spencer et al. 1995). We scale
+the linear radiance up and let the energy above saturation
+drive local spill around saturated pixels, multi-scale veiling
+glare, and progressive highlight desaturation; operating on
+HDR input preserves the overflow energy that 8-bit clipping
+destroys, and the exposure shift sets severity.
+7) Noise. Sensors add noise even at nominal exposure.
+We apply the shot, read, and row-banding terms of the same
+Poisson–Gaussian model (Foi et al. 2008) to the 8-bit image,
+which keeps the signal-dependent, row-correlated statistics
+but does not simulate raw sensor readout; the photon budget
+sets severity.
+8) JPEG. Lossy storage and transmission. Each frame
+takes a low-bitrate encode–decode round trip with 4:2:0
+chroma subsampling, following the digital-corruption con-
+vention of Hendrycks and Dietterich (2019); severity lowers
+the quality factor and additionally downscales before encod-
+ing at the highest levels to model bandwidth-limited chan-
+nels. Like noise, JPEG acts after image formation and is
+independent of scene geometry.
+Each type has five severity levels whose control parame-
+ters vary monotonically; the most extreme apertures are de-
+liberate stress tests rather than physically realizable lenses.
+Together with the clean condition this yields 41 imaging
+conditions per scene. Full parameter tables are given in the
+appendix.
+3.2
+Benchmark Establishment
+Degrade3D is built on three standard indoor 3D datasets:
+Replica (Straub et al. 2019), ScanNet++ (Yeshwanth et al.
+2023), and HM3D (Ramakrishnan et al. 2021). We select
+ten scenes from each dataset. For every scene, we render an
+ordered 10-view sequence at 1024×768 with a 60◦horizontal
+
+
+field of view along a fixed camera trajectory. Each view
+includes ground-truth depth, camera intrinsics, and camera
+pose; for reconstruction evaluation, the reference point cloud
+of each scene is obtained by back-projecting the ground-truth
+depth of all views.
+In total, Degrade3D contains 30 × 41 × 10 = 12,300 im-
+ages, or 1,230 scene–condition pairs evaluated per model and
+task. All three datasets use the same camera and output pro-
+tocol and the same degradation pipeline, and all are included
+in the main evaluation; additional analyses use ScanNet++
+unless stated otherwise.
+3.3
+Evaluation Metrics
+Task metrics.
+We report pose AUC@5 over all 45 view
+pairs, thresholding the larger of the relative rotation and
+translation-direction errors (Wang, Rupprecht, and Novotny
+2023); depth AbsRel after per-scene median scale align-
+ment (Eigen, Puhrsch, and Fergus 2014; Zhou et al. 2017);
+and reconstruction Overall, the mean of accuracy and com-
+pleteness after Umeyama alignment and ICP (Wang et al.
+2024, 2025b,c).
+Corruption metrics.
+Let Em
+c,s be model m’s error under
+degradation c at severity s and Em
+0 its clean error; we take
+E = 1−AUC@5 for pose and the reported error directly for
+depth and reconstruction. Following the relative corruption
+error of ImageNet-C (Hendrycks and Dietterich 2019), we
+report
+RmCEm = 100
+N
+N
+X
+c=1
+P5
+s=1(Em
+c,s −Em
+0 )
+P5
+s=1(Ebc,s −Eb
+0)
+,
+(1)
+over the N = 8 degradation types, taking VGGT as the refer-
+ence model b. Subtracting the clean error separates the loss
+caused by degradation from a model’s baseline capability;
+lower values are better and VGGT equals 100.
+Summary indicators.
+The main table reports clean perfor-
+mance, the mean over 40 degraded conditions, and RmCE.
+We provide mCE, Retention (analogous to the resilience rate
+of Kong et al. (2023b)), and effective robustness (Taori et al.
+2020) in the supplement. All benchmark comparisons are
+zero-shot using released checkpoints; Sec. 4.5 separately
+studies adaptation.
+4
+Experiments
+4.1
+Benchmark Configuration
+Models.
+We evaluate fourteen 3D reconstruction models.
+The twelve feed-forward models are VGGT (Wang et al.
+2025a), VGGT-Ω(Wang et al. 2026), FastVGGT (Shen
+et al. 2026), π3 (Wang et al. 2025c), Depth Anything 3
+(DA3-Giant, DA3-Large, DA3-Base, and DA3-Small) (Lin
+et al. 2025), Fast3R (Yang et al. 2025), CUT3R (Wang
+et al. 2025b), MV-DUSt3R+ (Tang et al. 2025), and Ma-
+pAnything (Keetha et al. 2026). We additionally include
+DUSt3R (Wang et al. 2024) and MASt3R (Leroy, Cabon, and
+Revaud 2024) as optimization-based baselines. Both use test-
+time global alignment to fuse feed-forward pairwise recon-
+structions. Table 1 reports ten feed-forward models and both
+optimization-based baselines; DA3-Base and DA3-Small ap-
+pear in the controlled scale analysis of Sec. 4.5.
+Evaluation protocol.
+To ensure a fair comparison, we use
+the authors’ released implementations and public check-
+points and follow the official preprocessing and inference
+settings of each model. For every scene, all models are eval-
+uated on the same ordered ten-view sequences: one clean
+sequence and one sequence for every corruption type at each
+of the five severity levels. We evaluate pose, depth, and re-
+construction using the metrics in Sec. 3.3.
+4.2
+Corruption Robustness Analysis
+Overall performance under degradation.
+All tested
+models suffer substantial performance drops on all three tasks
+(Tab. 1). Averaged over the 40 degraded conditions across
+all 30 scenes, DA3-Giant achieves the highest pose AUC@5,
+yet its score drops from 0.988 to 0.587. π3 achieves the low-
+est depth and reconstruction errors, but its depth error rises
+from 0.020 to 0.102 (approximately 5×), and its reconstruc-
+tion error from 0.028 m to 0.175 m (over 6×). Thus, even
+the strongest methods retain large clean-to-degraded perfor-
+mance gaps, and no model leads on all three tasks.
+Task-specific degradation effects.
+The relative impact of
+image degradations varies across the three tasks (Fig. 3).
+Relative to the task-wise average, fog has the largest effect
+on reconstruction (RDS 1.71), whereas far-focus defocus has
+the largest effect on depth (RDS 1.47). Pose exhibits a flat-
+ter sensitivity profile, with noise, far-focus defocus, and fog
+producing the largest effects (RDS 1.17, 1.16, and 1.12, re-
+spectively). In contrast, overexposure and JPEG have below-
+average effects on all three tasks. These results show that
+the degradation types most challenging for one task are not
+necessarily the most challenging for the others, motivating
+joint evaluation of pose, depth, and reconstruction.
+Clean performance and relative robustness.
+Perfor-
+mance on clean and degraded inputs is strongly correlated
+across models, with Spearman’s ρ values of 0.94, 0.82, and
+0.89 for pose, depth, and reconstruction, respectively. RmCE
+reveals different patterns after discounting clean error: π3
+achieves the lowest RmCE for depth (62.8) and reconstruc-
+tion (57.8), whereas FastVGGT obtains the lowest value for
+pose (66.5) despite weaker absolute pose performance. Fol-
+lowing the effective robustness analysis of Taori et al. (2020),
+regressions on clean performance account for 88%, 61%, and
+74% of the variance in degraded performance for the three
+tasks. Thus, degraded performance largely tracks clean capa-
+bility, while relative robustness can still differ substantially
+among models.
+4.3
+Mixed Clean and Degraded Views
+Inspired by RobustVGGT (Han et al. 2026), which shows that
+irrelevant images inserted into the input disrupt feed-forward
+reconstruction, we ask whether degraded views of the target
+scene behave the same way. A real capture often contains a
+few such frames: motion blur from fast camera movement,
+defocus from a missed focus, sensor noise, or JPEG artifacts
+from storage. They still observe the target scene and thus
+
+
+Pose (AUC@5↑)
+Depth (AbsRel↓)
+Reconstruction (Overall↓, m)
+Model
+Clean Degraded RmCE↓Clean Degraded RmCE↓Clean Degraded
+RmCE↓
+DA3-Giant (Lin et al. 2025)
+0.988
+0.587
+87.6
+0.014
+0.126
+115.2
+0.019
+0.223
+108.8
+VGGT-Ω(Wang et al. 2026)
+0.959
+0.548
+84.5
+0.016
+0.124
+79.7
+0.022
+0.197
+68.8
+DA3-Large (Lin et al. 2025)
+0.918
+0.408
+113.9
+0.019
+0.154
+152.4
+0.028
+0.280
+150.9
+VGGT (Wang et al. 2025a)
+0.904
+0.433
+100.0
+0.018
+0.153
+100.0
+0.023
+0.258
+100.0
+π3 (Wang et al. 2025c)
+0.864
+0.509
+72.8
+0.020
+0.102
+62.8
+0.028
+0.175
+57.8
+MASt3R† (Leroy, Cabon, and Revaud 2024)
+0.831
+0.363
+103.4
+0.054
+0.275
+270.4
+0.049
+0.273
+145.1
+DUSt3R† (Wang et al. 2024)
+0.727
+0.209
+114.0
+0.038
+0.298
+298.2
+0.050
+0.466
+254.8
+MapAnything (Keetha et al. 2026)
+0.632
+0.218
+89.3
+0.035
+0.246
+176.6
+0.045
+0.327
+130.5
+FastVGGT (Shen et al. 2026)
+0.627
+0.312
+66.5
+0.022
+0.154
+97.8
+0.034
+0.267
+99.2
+MVDUSt3R+ (Tang et al. 2025)
+0.620
+0.190
+93.5
+0.124
+0.287
+172.1
+0.067
+0.386
+188.6
+CUT3R (Wang et al. 2025b)
+0.563
+0.158
+89.6
+0.040
+0.381
+341.0
+0.059
+0.440
+231.0
+Fast3R (Yang et al. 2025)
+0.400
+0.063
+75.5
+0.126
+0.288
+177.3
+0.082
+0.508
+267.1
+Table 1: Main benchmark results. Degraded denotes the mean over 40 conditions. RmCE follows Eq. 1, with VGGT = 100; lower
+is better. Best and second-best values are bold and underlined. AbsRel is capped at 2.0. † denotes test-time global alignment.
+Low light
+Overexposure
+Fog
+Defocus
+Far-focus
+Motion blur
+Noise
+JPEG
+0.0
+0.5
+1.0
+1.5
+RDS
+Pose
+Depth
+Reconstruction
+Figure 3: Task-specific sensitivity to degradation types. Relative Degradation Sensitivity (RDS) averages the clean-to-degraded
+drop over the twelve models and five severity levels, normalized by the task-wise mean over the eight degradation types; RDS
+> 1 marks a larger-than-average drop for that task.
+widen its coverage, yet their image evidence is unreliable.
+For each scene we sample twenty evenly spaced frames, keep
+ten clean views as fixed anchors, and progressively insert k
+of the remaining ten. The inserted views are clean, degraded
+views of the same scene, or distractors sampled from other
+scenes. We use the five degradation types that vary from
+frame to frame, namely defocus, motion blur, overexposure,
+noise, and JPEG, rather than conditions that persist over a
+capture, such as fog or low light. All five are inserted at
+severity 1: over the 500 inserted–clean pairs the mean PSNR
+is 20.8 dB and the mean SSIM is 0.69. Pose and depth are
+always evaluated on the ten anchors, so the inserted views
+act only as context. We report VGGT, VGGT-Ω, FastVGGT,
+and DA3-Giant on ten ScanNet++ scenes, the four models
+for which we ran every arm.
+Same-scene degraded views differ from distractors.
+In-
+serting ten degraded views raises mean pose AUC@5 from
+0.848 to 0.876, about two thirds of the +0.043 obtained
+by inserting the same views clean, whereas ten cross-scene
+distractors lower it to 0.740 and no scene improves, consis-
+tent with the absence of a view-filtering mechanism reported
+by Han et al. (2026). Depth behaves the same way: at k = 10
+degraded views leave mean AbsRel unchanged (0.0176 to
+0.0176), clean views reduce it to 0.0153, and distractors raise
+it to 0.0229. A degraded view still observes the target scene,
+so its wider coverage offsets its lower image quality, whereas
+an irrelevant view can only inject spurious correspondences.
+The pose gain is nonetheless model- and dose-dependent: at
+k = 10 it ranges from +0.008 for DA3-Giant, which already
+reaches 0.972 on clean input and saturates after one inserted
+view, to +0.056 for FastVGGT, and it keeps growing with k
+for VGGT (+0.008 at k = 1, +0.032 at k = 10). Extending
+the degraded arm to four further models brings the mean
+over all eight to +0.002, with three of them declining by
+up to 0.049. Same-scene degraded views are therefore not
+universally beneficial, but they retain geometric value that
+irrelevant views lack.
+4.4
+Confidence Reliability under Degradation
+We examine whether each model’s dense confidence scores
+remain informative about per-pixel depth error under degra-
+dation. With higher scores indicating more reliable predic-
+tions, we progressively remove pixels from lowest to highest
+confidence and measure AbsRel on the remaining predic-
+tions, the standard sparsification protocol; an oracle instead
+removes pixels in descending order of their true depth er-
+ror (Ilg et al. 2018; Poggi et al. 2020; Zhu et al. 2026).
+To compare severity levels without conflating ranking qual-
+ity with overall error magnitude, we divide the confidence-
+ranked, oracle, and random curves for each image by its
+
+
+0
+2
+4
+6
+8
+10
+Noise Level
+0.72
+0.76
+0.80
+0.84
+0.88
+AUC@5
+only clean
++ deg views
++ irrelevant views
+Figure 4: Pose AUC@5 versus the number of inserted views
+k, evaluated on the ten clean anchors only; the dashed line
+marks the anchors alone. Curves average four models over
+ten scenes, the degraded curve also five degradation types at
+severity 1; shading is ±one standard error across scenes.
+full-coverage AbsRel. We report the resulting normalized
+AUSE (shown as AUSE in Tab. 2), the area between the
+confidence-ranked and oracle curves; AURG, the gain over
+random sparsification; and Spearman’s ρ between confidence
+and negative per-pixel error. Metrics are computed per im-
+age after the per-scene median scale alignment of our depth
+protocol, then averaged over views, scenes, and degradation
+types.
+Confidence scores become less informative as degrada-
+tion intensifies.
+Table 2 reveals a systematic loss of error-
+ranking ability as degradation becomes more severe. Aver-
+aged over the twelve models, normalized AUSE increases
+from 0.352 on clean inputs to 0.391, 0.453, and 0.545 at
+severity levels 1, 3, and 5, respectively. Over the same range,
+AURG decreases from 0.267 to 0.008, while Spearman’s ρ
+falls from 0.157 to 0.019. Every model exhibits a higher
+AUSE at severity 5 than on clean inputs, while AURG and
+ρ decrease for 11 and 10 of the 12 models, respectively.
+Moreover, seven models have negative AURG at severity 5,
+meaning that rejecting pixels according to their predicted
+confidence is, on average, less effective than random rejec-
+tion. Because AUSE and AURG are normalized per image
+and ρ is rank-based, this deterioration cannot be explained
+solely by the increase in overall depth error.
+4.5
+Robustness Enhancement
+Image Restoration as Preprocessing.
+A natural test-time
+strategy is to restore degraded views before passing them to
+a frozen 3D model. We evaluate ten off-the-shelf preprocess-
+ing configurations spanning all-in-one restoration (Cui et al.
+2025; Chen et al. 2025), degradation-specific restoration (Za-
+mir et al. 2022; Mao, Li, and Wang 2024; Kim and Cho
+2025; Yan et al. 2025; Zhang et al. 2026), and classical pre-
+processing (adaptive gamma correction and BM3D (Dabov
+et al. 2007)) on ten ScanNet++ scenes, and test the resulting
+views with VGGT, DA3-Large, π3, and VGGT-Ω. Because
+the all-in-one restorers do not improve image quality uni-
+formly across Degrade3D, we evaluate each only on degra-
+0
+10
+ΔPSNR (dB)
+−0.4
+−0.2
+0.0
+ΔAUC@5
+(a) Pose
+0.00
+0.25
+0.50
+ΔSSIM
+−0.2
+−0.1
+0.0
+−ΔAbsRel
+(b) Depth
+All-in-one
+Specialized
+Classical
+Figure 5: Each point is one preprocessing configuration,
+degradation type, and severity on ten ScanNet++ scenes,
+with 3D deltas averaged over four models (n=105) relative
+to the same degraded views without preprocessing. Upward
+is better; shading marks improved image quality but degraded
+3D performance.
+dation types for which its mean ∆PSNR over the five severity
+levels is positive. This selection uses image quality alone and
+no 3D outcome. Specialized and classical configurations are
+evaluated on their predefined matched types.
+Improvements in image quality often fail to transfer to
+3D predictions (Fig. 5). Of the 91 conditions with increased
+PSNR, 67 (74%) reduce pose AUC@5. Likewise, 80 of the
+94 conditions with increased SSIM (85%) increase depth
+AbsRel. The mismatch also extends to reconstruction: 70 of
+the 91 PSNR-improving conditions and 73 of the 94 SSIM-
+improving conditions increase Overall error. Some condi-
+tions improve both image and 3D metrics, so restoration is not
+uniformly harmful. Nevertheless, the failures are not isolated:
+among PSNR-improving conditions, median pose AUC@5
+decreases by 0.039 and reconstruction Overall increases by
+0.040 m; among SSIM-improving conditions, median depth
+AbsRel increases by 0.021. Improvements in PSNR or SSIM
+alone are therefore not reliable evidence of geometric bene-
+fit. This mismatch echoes prior observations that denoising
+can reduce corruption robustness (Hendrycks and Dietterich
+2019) and work distinguishing image fidelity from down-
+stream utility (Chen et al. 2025); our results show that it also
+arises in multi-view pose, depth, and reconstruction.
+Effect of Model Scale.
+Prior corruption benchmarks report
+mixed effects of model size: larger classifiers can be more ro-
+bust (Hendrycks and Dietterich 2019), whereas larger depth
+models need not be (Kong et al. 2023b). We examine four
+released variants within the DA3 family, from Small to Giant
+(Tab. 3). Performance under degradation improves consis-
+tently with model scale: pose AUC@5 increases from 0.110
+to 0.519, while depth AbsRel and reconstruction Overall
+decrease from 0.214 to 0.138 and from 0.350 to 0.220 m,
+respectively. The relative gains are task-dependent: RmCEB
+decreases to 71.6 for depth and 71.8 for reconstruction, but
+varies non-monotonically for pose. Thus, larger variants per-
+form better under degradation across all three tasks, but do
+not uniformly reduce the clean-to-degraded gap.
+
+
+AUSE↓
+AURG↑
+ρ ↑
+Model
+Clean Sev. 1 Sev. 3 Sev. 5 Clean Sev. 1 Sev. 3
+Sev. 5
+Clean Sev. 1 Sev. 3 Sev. 5
+DA3-Giant (Lin et al. 2025)
+0.284
+0.276
+0.379
+0.574
+0.425
+0.413
+0.229 -0.011
+0.281
+0.332
+0.220
+0.010
+VGGT-Ω(Wang et al. 2026)
+0.244
+0.289
+0.384
+0.525
+0.426
+0.348
+0.224
+0.040
+0.332
+0.259
+0.166
+0.031
+DA3-Large (Lin et al. 2025)
+0.248
+0.337
+0.436
+0.596
+0.423
+0.302
+0.149 -0.040
+0.341
+0.269
+0.168 -0.022
+VGGT (Wang et al. 2025a)
+0.467
+0.473
+0.478
+0.580
+0.162
+0.127
+0.098 -0.030 -0.007
+0.038
+0.102
+0.022
+π3 (Wang et al. 2025c)
+0.269
+0.324
+0.353
+0.446
+0.390
+0.297
+0.241
+0.115
+0.244
+0.209
+0.193
+0.107
+MASt3R† (Leroy, Cabon, and Revaud 2024)
+0.394
+0.451
+0.562
+0.674
+0.211
+0.167
+0.021 -0.127
+0.038
+0.062
+0.007 -0.072
+DUSt3R† (Wang et al. 2024)
+0.279
+0.326
+0.395
+0.427
+0.347
+0.261
+0.146
+0.118
+0.233
+0.203
+0.128
+0.078
+MapAnything (Keetha et al. 2026)
+0.460
+0.496
+0.524
+0.666
+0.150
+0.096
+0.025 -0.096
+0.035
+0.052
+0.032 -0.006
+FastVGGT (Shen et al. 2026)
+0.493
+0.484
+0.480
+0.592
+0.116
+0.109
+0.091 -0.039
+0.002
+0.030
+0.101
+0.008
+MVDUSt3R+ (Tang et al. 2025)
+0.496
+0.499
+0.538
+0.521
+0.167
+0.132
+0.035
+0.033
+0.103
+0.128
+0.036
+0.027
+CUT3R (Wang et al. 2025b)
+0.365
+0.403
+0.484
+0.512
+0.260
+0.160
+0.036 -0.007
+0.194
+0.132
+0.008 -0.034
+Fast3R (Yang et al. 2025)
+0.231
+0.328
+0.423
+0.429
+0.122
+0.133
+0.105
+0.136
+0.089
+0.115
+0.081
+0.074
+Table 2: Confidence–error alignment on ScanNet++. AUSE and AURG use per-image sparsification curves normalized by
+full-coverage AbsRel; each severity averages eight degradation types and ten scenes. Lower AUSE and higher AURG/ρ are
+better, and negative AURG denotes worse-than-random rejection. Best and second-best values are bold and underlined; † marks
+test-time global alignment.
+Pose
+Depth
+Recon.
+Model Deg.↑RmCEB ↓Deg.↓RmCEB ↓Deg.↓RmCEB ↓
+Small
+0.110
+81.4
+0.214
+101.3
+0.350
+103.8
+Base
+0.200
+100.0
+0.198
+100.0
+0.327
+100.0
+Large
+0.356
+112.0
+0.167
+87.6
+0.278
+86.2
+Giant
+0.519
+95.0
+0.138
+71.6
+0.220
+71.8
+Table 3: Effect of DA3 model scale. Degraded reports the
+mean over 40 conditions for pose AUC@5, depth AbsRel,
+and reconstruction Overall (m). RmCEB uses DA3-Base as
+the reference (= 100).
+Defocus
+Mild
+Defocus
+Strong
+Motion
+Mild
+Motion
+Strong
+Smoke
+0.6
+0.7
+0.8
+0.9
+1.0
++0.193
++0.217
++0.078
++0.131
++0.010
+AUC@5
+π3
+π3 (FT)
+Figure 6: Transfer to real RealX3D captures. Bars compare
+the released π3 with degradation-specific fine-tuned variants;
+red labels give AUC@5 gains. Error bars: ±1 standard error
+over eight scenes; the y-axis is truncated at 0.60.
+Degradation-Specific Fine-Tuning.
+Synthetic degrada-
+tions can also serve as data augmentation for robustness (Kar
+et al. 2022; Kong et al. 2023b). Do such gains transfer to real
+captures? To a degree. We fine-tune a separate π3 model
+on ScanNet++ views rendered with defocus, motion blur, or
+fog and evaluate it on the corresponding condition in the
+public RealX3D release (Liu et al. 2025). For each condi-
+tion we train on the rendered severity whose effect on the
+pretrained model matches that of the real condition. The
+study therefore probes the fidelity of our rendered degrada-
+tions rather than held-out sim-to-real generalization. Figure 6
+shows that pose AUC@5 rises from 0.746 to 0.939 under
+mild defocus and from 0.690 to 0.907 under strong defocus;
+under mild and strong motion blur it rises from 0.866 to
+0.944 and from 0.779 to 0.910. The fine-tuned defocus and
+motion variants retain mean clean-input AUC@5 of 0.951
+and 0.958. Transfer is weaker between different phenomena:
+training on rendered fog and testing on real smoke gives only
+0.915 →0.925. Training on rendered defocus and motion
+blur therefore helps on their real counterparts, supporting
+the fidelity of these degradations, whereas rendered fog does
+not substitute for real smoke.
+5
+Conclusion
+We introduced Degrade3D, a controllable benchmark for cor-
+ruption robustness in feed-forward 3D reconstruction. Unlike
+real capture, which fixes the conditions that can be recorded,
+and image-space synthesis, which does not reproduce image
+formation, rendering from ground-truth meshes observes ev-
+ery scene under every degradation type and severity with the
+camera trajectory and 3D ground truth fixed. Benchmark-
+ing fourteen models shows that all degrade sharply, that the
+degradations hardest for one task are not hardest for the oth-
+ers, and that performance under degradation largely follows
+clean capability. The safeguards these models carry hold up
+poorly: predicted confidence becomes a weaker guide to er-
+ror, and image restoration improves PSNR or SSIM while
+often harming geometry. Scale and fine-tuning help only
+partly: fine-tuning transfers to real captures within the con-
+dition it was trained on, at a rendered severity matched to
+that condition rather than held out. Corruption robustness
+therefore remains an open problem rather than a by-product
+of better clean performance, and extending Degrade3D to
+outdoor scenes, compound degradations, and diverse cap-
+ture devices is an important next step toward models that
+stay dependable under imperfect imagery.
+
+
+References
+Chen, I.; Chen, W.-T.; Liu, Y.-W.; Chiang, Y.-C.; Kuo, S.-
+Y.; Yang, M.-H.; et al. 2025. Unirestore: Unified perceptual
+and task-oriented image restoration model using diffusion
+prior. In Proceedings of the Computer Vision and Pattern
+Recognition Conference, 17969–17979.
+Cui, Y.; Zamir, S. W.; Khan, S.; Knoll, A.; Shah, M.; and
+Khan, F. 2025. Adair: Adaptive all-in-one image restoration
+via frequency mining and modulation. In International Con-
+ference on Learning Representations, volume 2025, 101306–
+101327.
+Dabov, K.; Foi, A.; Katkovnik, V.; and Egiazarian, K. 2007.
+Image denoising by sparse 3-D transform-domain collabora-
+tive filtering. IEEE Transactions on image processing, 16(8):
+2080–2095.
+Du, S.; Qu, S.; Wang, T.; Zhang, X.; Zhu, Y.; Mao, J.; Lu,
+F.; Lin, Q.; and Chen, G. 2025. RCP-bench: Benchmarking
+robustness for collaborative perception under diverse corrup-
+tions. In Proceedings of the Computer Vision and Pattern
+Recognition Conference, 11908–11918.
+Eigen, D.; Puhrsch, C.; and Fergus, R. 2014. Depth map
+prediction from a single image using a multi-scale deep net-
+work. Advances in neural information processing systems,
+27.
+Foi, A.; Trimeche, M.; Katkovnik, V.; and Egiazarian, K.
+2008.
+Practical Poissonian-Gaussian noise modeling and
+fitting for single-image raw-data. IEEE transactions on image
+processing, 17(10): 1737–1754.
+Geifman, Y.; and El-Yaniv, R. 2017. Selective classification
+for deep neural networks. Advances in neural information
+processing systems, 30.
+Han, J.; Hong, S.; Jung, J.; Jang, W.; An, H.; Wang, Q.; Kim,
+S.; and Feng, C. 2026. Emergent Outlier View Rejection in
+Visual Geometry Grounded Transformers. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), 427–437.
+Hendrycks, D.; and Dietterich, T. 2019. Benchmarking neu-
+ral network robustness to common corruptions and perturba-
+tions. arXiv preprint arXiv:1903.12261.
+Ilg, E.; Cicek, O.; Galesso, S.; Klein, A.; Makansi, O.; Hutter,
+F.; and Brox, T. 2018.
+Uncertainty estimates and multi-
+hypotheses networks for optical flow. In Proceedings of the
+European Conference on Computer Vision (ECCV), 652–
+667.
+Kar, O. F.; Yeo, T.; Atanov, A.; and Zamir, A. 2022. 3d com-
+mon corruptions and data augmentation. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 18963–18974.
+Keetha, N. V.; Müller, N.; Schönberger, J.; Porzi, L.; Zhang,
+Y.; Fischer, T.; Knapitsch, A.; Zauss, D.; Weber, E.; Antunes,
+N.; et al. 2026. Mapanything: Universal feed-forward metric
+3d reconstruction. In Thirteenth International Conference
+on 3D Vision.
+Kim, H.; and Cho, N. I. 2025. Apr-rd: Complemental two
+steps for self-supervised real image denoising. In Proceed-
+ings of the AAAI Conference on Artificial Intelligence, vol-
+ume 39, 4257–4265.
+Kong, L.; Liu, Y.; Li, X.; Chen, R.; Zhang, W.; Ren, J.;
+Pan, L.; Chen, K.; and Liu, Z. 2023a. Robo3d: Towards
+robust and reliable 3d perception against corruptions.
+In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, 19994–20006.
+Kong, L.; Xie, S.; Hu, H.; Ng, L. X.; Cottereau, B.; and
+Ooi, W. T. 2023b. Robodepth: Robust out-of-distribution
+depth estimation under corruptions.
+Advances in Neural
+Information Processing Systems, 36: 21298–21342.
+Leroy, V.; Cabon, Y.; and Revaud, J. 2024. Grounding image
+matching in 3d with mast3r. In European conference on
+computer vision, 71–91. Springer.
+Lin, H.; Chen, S.; Liew, J.; Chen, D. Y.; Li, Z.; Shi, G.; Feng,
+J.; and Kang, B. 2025. Depth anything 3: Recovering the vi-
+sual space from any views. arXiv preprint arXiv:2511.10647.
+Liu, S.; Bao, C.; Cui, Z.; Liu, Y.; Chu, X.; Gu, L.; Conde,
+M. V.; Umagami, R.; Hashimoto, T.; Hu, Z.; et al. 2025.
+RealX3D: A Physically-Degraded 3D Benchmark for Multi-
+view Visual Restoration and Reconstruction. arXiv preprint
+arXiv:2512.23437.
+Mao, X.; Li, Q.; and Wang, Y. 2024. Adarevd: Adaptive
+patch exiting reversible decoder pushes the limit of image
+deblurring. In Proceedings of the IEEE/CVF conference on
+computer vision and pattern recognition, 25681–25690.
+Oei, V.; Schmalfuss, J.; Mehl, L.; Bartsch, M.; Agnihotri,
+S.; Keuper, M.; Bulling, A.; and Bruhn, A. 2025.
+Ro-
+bustSpring: Benchmarking robustness to image corruptions
+for optical flow, scene flow and stereo.
+arXiv preprint
+arXiv:2505.09368.
+Poggi, M.; Aleotti, F.; Tosi, F.; and Mattoccia, S. 2020. On the
+uncertainty of self-supervised monocular depth estimation.
+In Proceedings of the IEEE/CVF conference on computer
+vision and pattern recognition, 3227–3237.
+Ramakrishnan,
+S.
+K.;
+Gokaslan,
+A.;
+Wijmans,
+E.;
+Maksymets, O.; Clegg, A.; Turner, J.; Undersander, E.;
+Galuba, W.; Westbury, A.; Chang, A. X.; et al. 2021. Habitat-
+matterport 3d dataset (hm3d): 1000 large-scale 3d environ-
+ments for embodied ai. arXiv preprint arXiv:2109.08238.
+Shen, Y.; Zhang, Z.; Qu, Y.; Zheng, X.; Ji, J.; Zhang, S.; and
+Cao, L. 2026. FastVGGT: Fast visual geometry transformer.
+In The Fourteenth International Conference on Learning
+Representations, volume 2, 3.
+Spencer, G.; Shirley, P.; Zimmerman, K.; and Greenberg,
+D. P. 1995. Physically-based glare effects for digital images.
+In Proceedings of the 22nd annual conference on Computer
+graphics and interactive techniques, 325–334.
+Straub, J.; Whelan, T.; Ma, L.; Chen, Y.; Wijmans, E.; Green,
+S.; Engel, J. J.; Mur-Artal, R.; Ren, C.; Verma, S.; et al. 2019.
+The replica dataset: A digital replica of indoor spaces. arXiv
+preprint arXiv:1906.05797.
+Tang, Z.; Fan, Y.; Wang, D.; Xu, H.; Ranjan, R.; Schwing,
+A.; and Yan, Z. 2025. Mv-dust3r+: Single-stage scene re-
+construction from sparse views in 2 seconds. In Proceedings
+of the Computer Vision and Pattern Recognition Conference,
+5283–5293.
+
+
+Taori, R.; Dave, A.; Shankar, V.; Carlini, N.; Recht, B.; and
+Schmidt, L. 2020. Measuring robustness to natural distri-
+bution shifts in image classification. Advances in Neural
+Information Processing Systems, 33: 18583–18599.
+Wang, J.; Chen, M.; Karaev, N.; Vedaldi, A.; Rupprecht, C.;
+and Novotny, D. 2025a. Vggt: Visual geometry grounded
+transformer. In Proceedings of the Computer Vision and
+Pattern Recognition Conference, 5294–5306.
+Wang, J.; Chen, M.; Zhang, S.; Karaev, N.; Schönberger,
+J.; Labatut, P.; Bojanowski, P.; Novotny, D.; Vedaldi, A.;
+and Rupprecht, C. 2026.
+VGGT-Ω.
+arXiv preprint
+arXiv:2605.15195.
+Wang, J.; Rupprecht, C.; and Novotny, D. 2023. PoseDiffu-
+sion: Solving Pose Estimation via Diffusion-Aided Bundle
+Adjustment. In Proceedings of the IEEE/CVF International
+Conference on Computer Vision (ICCV), 9773–9783.
+Wang, Q.; Zhang, Y.; Holynski, A.; Efros, A. A.; and
+Kanazawa, A. 2025b. Continuous 3d perception model with
+persistent state. In Proceedings of the Computer Vision and
+Pattern Recognition Conference, 10510–10522.
+Wang, S.; Leroy, V.; Cabon, Y.; Chidlovskii, B.; and Revaud,
+J. 2024. Dust3r: Geometric 3d vision made easy. In Pro-
+ceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, 20697–20709.
+Wang, Y.; Zhou, J.; Zhu, H.; Chang, W.; Zhou, Y.; Li,
+Z.; Chen, J.; Pang, J.; Shen, C.; and He, T. 2025c.
+π3:
+Permutation-Equivariant Visual Geometry Learning. arXiv
+preprint arXiv:2507.13347.
+Wei, K.; Fu, Y.; Yang, J.; and Huang, H. 2020. A physics-
+based noise formation model for extreme low-light raw de-
+noising. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2758–2767.
+Yan, Q.; Feng, Y.; Zhang, C.; Pang, G.; Shi, K.; Wu, P.; Dong,
+W.; Sun, J.; and Zhang, Y. 2025. Hvi: A new color space
+for low-light image enhancement.
+In Proceedings of the
+computer vision and pattern recognition conference, 5678–
+5687.
+Yang, J.; Sax, A.; Liang, K. J.; Henaff, M.; Tang, H.; Cao,
+A.; Chai, J.; Meier, F.; and Feiszli, M. 2025. Fast3r: Towards
+3d reconstruction of 1000+ images in one forward pass. In
+Proceedings of the Computer Vision and Pattern Recognition
+Conference, 21924–21935.
+Yeshwanth, C.; Liu, Y.-C.; Nießner, M.; and Dai, A. 2023.
+Scannet++: A high-fidelity dataset of 3d indoor scenes. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, 12–22.
+Zamir, S. W.; Arora, A.; Khan, S.; Hayat, M.; Khan, F. S.;
+and Yang, M.-H. 2022.
+Restormer: Efficient transformer
+for high-resolution image restoration. In Proceedings of the
+IEEE/CVF conference on computer vision and pattern recog-
+nition, 5728–5739.
+Zhang, Y.; Ma, L.; Feng, Y.; Huang, Z.; Zhou, F.; and Su, Z.
+2026. Bilevel layer-positioning LoRA for real image dehaz-
+ing. arXiv preprint arXiv:2603.10872.
+Zhou, T.; Brown, M.; Snavely, N.; and Lowe, D. G. 2017.
+Unsupervised learning of depth and ego-motion from video.
+In Proceedings of the IEEE conference on computer vision
+and pattern recognition, 1851–1858.
+Zhu, Z.; Zhao, W.; Chen, N.; Tian, C.; and Fan, Z. 2026.
+Trust It or Not: Evidential Uncertainty for Feed-Forward 3D
+Reconstruction with Trust3R. In International Conference
+on Machine Learning (ICML).

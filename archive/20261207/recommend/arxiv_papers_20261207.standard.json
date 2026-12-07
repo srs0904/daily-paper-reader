@@ -1,0 +1,779 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-07T01:17:09.311570+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 8,
+    "deep_cap": 6,
+    "deep_selected": 6,
+    "quick_candidates": 11,
+    "quick_skim_target": 11,
+    "quick_selected": 11
+  },
+  "deep_dive": [
+    {
+      "id": "2611.41905v1",
+      "source": "arxiv",
+      "title": "Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction",
+      "abstract": "Feed-forward models make multi-view 3D reconstruction fast and robust, but their predictions often remain locally inaccurate and geometrically inconsistent across views. Structure-from-motion (SfM) offers a complementary geometric signal through camera poses and 3D points estimated by correspondence filtering and optimization. To propagate this globally consistent SfM scaffold into dense geometry, we introduce Scaffold3D, an SfM-conditioned reconstruction framework that injects image patch-aligned SfM point tokens into a pairwise feed-forward pointmap predictor. Our approach preserves image-token reasoning while using explicit SfM structure to condition dense prediction. Because Scaffold3D predicts pairwise pointmaps in local frames, we fuse them with global alignment and an SfM anchoring term. Scaffold3D achieves stronger overall performance than feed-forward reconstruction models, point-token propagation, depth-completion baselines, and recent geometry-conditioned models on standard benchmarks (ScanNet++, ETH3D, and Tanks&Temples) and out-of-domain MV-dVRK, and is competitive on 4D-DRESS. On standard benchmarks, gains over point-token propagation are especially clear in low- and no-overlap regions. Our pipeline, built around a two-view SfM-conditioned pointmap predictor, outperforms several off-the-shelf multi-view geometry-conditioned baselines. Together, these results establish SfM-scaffold conditioning as a practical interface between learned pointmap prediction and classical geometric optimization. Project page available at https://ethz-vlg.github.io/scaffold3d.",
+      "authors": [
+        "Frano Rajič",
+        "Yutong Chen",
+        "Haofei Xu",
+        "Zador Pataki",
+        "Marc Pollefeys",
+        "Siyu Tang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-11-30T18:59:36+00:00",
+      "link": "https://arxiv.org/pdf/2611.41905v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "SfM-conditioned feed-forward multiview pointmap reconstruction",
+      "llm_evidence_cn": "运动恢复结构引导的前馈多视图点图重建",
+      "llm_evidence": "运动恢复结构引导的前馈多视图点图重建",
+      "canonical_evidence": "运动恢复结构引导的前馈多视图点图重建",
+      "llm_tldr_en": "Scaffold3D improves feed-forward multi-view geometry by injecting SfM point tokens into a pairwise pointmap predictor, combining globally consistent camera and point estimates with fast dense reconstruction.",
+      "llm_tldr_cn": "前馈多视图重建虽高效，却常出现局部几何不准和跨视角不一致；仅靠图像特征难以充分利用全局约束。论文提出以运动恢复结构为支架的点图预测方法，将估计的相机位姿和三维点编码为与图像块对齐的点令牌，注入成对前馈预测器，并融合局部坐标系下的输出。该设计将全局一致的稀疏几何传递给稠密重建，直接服务于可泛化多视图三维重建；截取摘要未提供量化提升。",
+      "llm_tldr": "前馈多视图重建虽高效，却常出现局部几何不准和跨视角不一致；仅靠图像特征难以充分利用全局约束。论文提出以运动恢复结构为支架的点图预测方法，将估计的相机位姿和三维点编码为与图像块对齐的点令牌，注入成对前馈预测器，并融合局部坐标系下的输出。该设计将全局一致的稀疏几何传递给稠密重建，直接服务于可泛化多视图三维重建；截取摘要未提供量化提升。",
+      "llm_title_zh": "Scaffold3D：运动恢复结构条件化的多视图三维重建点图预测",
+      "llm_motivation_cn": "前馈多视图点图容易局部失准且跨视角不一致，需要将可靠的全局几何约束引入稠密预测。",
+      "llm_method_cn": "将运动恢复结构得到的相机与稀疏三维点编码为图像块对齐令牌，条件化成对点图预测并融合输出。",
+      "llm_result_cn": "所述方法以全局一致的稀疏结构约束稠密重建；截取摘要未给出具体精度指标。",
+      "llm_conclusion_cn": "结合经典多视图几何与前馈点图预测是提高三维重建一致性的直接相关途径。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02742v1",
+      "source": "arxiv",
+      "title": "Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction",
+      "abstract": "Reconstructing high-fidelity and controllable digital twins from multi-modal sensory observations is a fundamental problem in physical AI applications. While existing per-scene optimization methods handle dynamic driving scenes well, they are slow to optimize, have artifacts at novel viewpoints, and require costly manual annotations for decomposing the scene into controllable instances. Self-supervised generalizable reconstruction methods enable faster and more scalable reconstructions by learning from large datasets, but existing approaches do not fully leverage multi-modal inputs (e.g., camera and LiDAR) and lack decomposition capabilities. To address these limitations, we propose STRIDE, a self-supervised, generalizable and decomposable 4D driving scene reconstruction method. By processing multi-modal sensory inputs in a common 3D space with a Point-Transformer, STRIDE efficiently discovers spatio-temporal correspondences necessary for accurate flow prediction. By incorporating latent instance tokens, STRIDE is the first to perform feed-forward reconstruction and learnable decomposition without manual annotations. Experiments on public driving datasets show STRIDE achieves state-of-the-art performance on recovering geometry, appearance, and 3D flow. Moreover, we demonstrate how learned decompositions can enable dynamic instance manipulation and controllable simulation. Project website is at https://waabi.ai/stride/.",
+      "authors": [
+        "James Tu",
+        "Anqi Joyce Yang",
+        "Jingkang Wang",
+        "Siva Manivasagam",
+        "Raquel Urtasun"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-01T20:44:21+00:00",
+      "link": "https://arxiv.org/pdf/2612.02742v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "self-supervised generalizable 4D driving-scene reconstruction",
+      "llm_evidence_cn": "自监督可泛化的动态驾驶场景四维重建",
+      "llm_evidence": "自监督可泛化的动态驾驶场景四维重建",
+      "canonical_evidence": "自监督可泛化的动态驾驶场景四维重建",
+      "llm_tldr_en": "STRIDE addresses slow, annotation-dependent dynamic driving-scene reconstruction with a self-supervised, generalizable and instance-decomposable approach designed to exploit multimodal observations such as cameras and LiDAR.",
+      "llm_tldr_cn": "逐场景优化的动态驾驶场景重建通常速度较慢，新视角可能出现伪影，实例分解还依赖人工标注。论文提出自监督、可泛化且可分解的四维场景重建方案，面向相机与激光雷达等多模态观测，目标是更充分利用传感器信息，并获得可控制的场景实例。该方向有望降低数字孪生构建与标注成本、提高重建的可扩展性；所给摘要未呈现完整方法细节或量化结果。",
+      "llm_tldr": "逐场景优化的动态驾驶场景重建通常速度较慢，新视角可能出现伪影，实例分解还依赖人工标注。论文提出自监督、可泛化且可分解的四维场景重建方案，面向相机与激光雷达等多模态观测，目标是更充分利用传感器信息，并获得可控制的场景实例。该方向有望降低数字孪生构建与标注成本、提高重建的可扩展性；所给摘要未呈现完整方法细节或量化结果。",
+      "llm_title_zh": "迈向自监督、可泛化且可分解的四维驾驶场景重建",
+      "llm_motivation_cn": "现有动态驾驶场景逐场景优化耗时，且新视角伪影和实例标注需求限制了规模化应用。",
+      "llm_method_cn": "提出利用相机与激光雷达等多模态观测的自监督、可泛化实例分解重建方案。",
+      "llm_result_cn": "方法以更快、更可扩展的可控场景重建为目标；摘要未提供定量实验结果。",
+      "llm_conclusion_cn": "结合多模态输入与自监督实例分解，是构建动态驾驶场景数字孪生的相关路径。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.04781v1",
+      "source": "arxiv",
+      "title": "AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations",
+      "abstract": "Space-time novel view synthesis (NVS) aims to render dynamic scenes at arbitrary viewpoints and timestamps. However, existing feed-forward dynamic NVS methods predominantly rely on explicit 4D representations and are often tailored to specific capture setups (e.g., monocular videos or synchronized rigs), whereas latent-based method remains largely confined to static scenes. In this paper, we propose \\textbf{AnySpaceTime}, a unified latent-based feed-forward framework jointly trained across diverse capture interfaces to synthesize novel views from arbitrary posed, timestamped observations. Our design stems from a key observation: under mixed-time inputs, a pretrained static NVS latent space preserves static scene structure and source-anchored dynamic states while exhibiting low-rank temporal variations. Retaining this pretrained backbone for strong 3D priors, we introduce a lightweight motion branch that factorizes target-time latent residuals into scene-shared motion bases and source-local coefficients, and render the updated latents from the target pose via a LoRA-adapted decoder. Trained solely with RGB supervision, AnySpaceTime requires no fixed camera layouts, synchronized or contiguous frames, or auxiliary annotations (e.g., depth, optical flow, or 3D motion). Across monocular, synchronous, and asynchronous multi-view benchmarks, a single unified model generalizes to unseen scenes and irregular observations, outperforming dynamic NVS baselines while preserving static NVS quality.",
+      "authors": [
+        "Qingshan Li",
+        "Wenbo Li",
+        "King Man Tam",
+        "Bohao Zhang",
+        "Mingde Yao",
+        "Wenge Rong",
+        "Si Liu",
+        "Linjiang Huang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-03T01:06:27+00:00",
+      "link": "https://arxiv.org/pdf/2612.04781v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "feed-forward dynamic spacetime novel-view synthesis",
+      "llm_evidence_cn": "前馈式动态时空新视角合成",
+      "llm_evidence": "前馈式动态时空新视角合成",
+      "canonical_evidence": "前馈式动态时空新视角合成",
+      "llm_tldr_en": "AnySpaceTime tackles capture-specific dynamic novel-view synthesis with a latent feed-forward model trained across observation setups, aiming to render dynamic scenes at new viewpoints and times from posed, timestamped inputs.",
+      "llm_tldr_cn": "现有前馈式动态新视角合成方法往往依赖特定拍摄配置和显式四维表示，难以统一处理不同来源的时空观测。本文提出在多种采集接口上联合训练的潜空间前馈框架，利用预训练静态新视角合成潜空间保留场景结构，并从带位姿和时间戳的输入合成目标视角。摘要指出该设计旨在支持跨采集条件的动态场景渲染，为通用时空新视角合成提供了不同于显式动态高斯表示的技术路径。",
+      "llm_tldr": "现有前馈式动态新视角合成方法往往依赖特定拍摄配置和显式四维表示，难以统一处理不同来源的时空观测。本文提出在多种采集接口上联合训练的潜空间前馈框架，利用预训练静态新视角合成潜空间保留场景结构，并从带位姿和时间戳的输入合成目标视角。摘要指出该设计旨在支持跨采集条件的动态场景渲染，为通用时空新视角合成提供了不同于显式动态高斯表示的技术路径。",
+      "llm_title_zh": "AnySpaceTime：从任意观测前馈合成时空新视角",
+      "llm_motivation_cn": "现有动态新视角合成方法依赖特定采集方式，潜空间方案又主要局限于静态场景。",
+      "llm_method_cn": "在不同采集接口上联合训练潜空间前馈模型，处理带位姿和时间戳的观测。",
+      "llm_result_cn": "所述框架面向不同视点与时刻的动态场景合成，摘要未给出具体性能数值。",
+      "llm_conclusion_cn": "潜空间前馈建模为跨采集条件的动态新视角合成提供了可迁移方向。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "dynamic 3D Gaussian Splatting 4D scene reconstruction deformable radiance field",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02105v1",
+      "source": "arxiv",
+      "title": "Benchmarking Corruption Robustness for Feed-forward 3D Reconstruction Models",
+      "abstract": "Feed-forward 3D reconstruction models have made rapid progress in camera pose estimation, depth prediction, and scene reconstruction, yet their robustness to degradations encountered during real-world capture remains unclear. A key obstacle is that paired clean and degraded views with reliable 3D ground truth are difficult to collect, making the effects of such degradations on models hard to quantify. To this end, we introduce Degrade3D, a degradation-robustness benchmark for feed-forward 3D reconstruction models. Built on standard 3D evaluation datasets (ScanNet++, Replica, and HM3D), Degrade3D leverages their ground-truth meshes to render paired clean and degraded views through a physically based ray-tracing pipeline. We evaluate feed-forward models on pose, depth, and reconstruction and uncover substantial performance drops for all tested models, with the magnitude of these drops varying by task and degradation type. Controlled mixed-view experiments further reveal that, unlike distractor views from other scenes, degraded views can still provide useful geometric evidence. We also find that confidence scores become increasingly unreliable indicators of prediction error as degradation severity increases. Finally, we explore ways to enhance corruption robustness and find that using image restoration as preprocessing often worsens downstream 3D performance despite improving image quality. We hope that Degrade3D and its findings will stimulate future research toward developing more robust feed-forward 3D reconstruction models.",
+      "authors": [
+        "Zhiheng Zhang",
+        "Dongliang Xu",
+        "Xiangtao Kong",
+        "Shengliang Liu",
+        "Tianyu Wang",
+        "Yue Yao"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-01T15:56:05+00:00",
+      "link": "https://arxiv.org/pdf/2612.02105v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "robustness benchmark for feed-forward 3D reconstruction",
+      "llm_evidence_cn": "前馈三维重建的退化鲁棒性评测",
+      "llm_evidence": "前馈三维重建的退化鲁棒性评测",
+      "canonical_evidence": "前馈三维重建的退化鲁棒性评测",
+      "llm_tldr_en": "Feed-forward 3D reconstruction lacks reliable evaluation under capture degradations. Degrade3D ray-traces paired clean and degraded views from ground-truth meshes to benchmark pose, depth and scene reconstruction robustness.",
+      "llm_tldr_cn": "前馈式三维重建模型虽能快速估计相机位姿、深度和场景几何，但真实采集退化下的可靠性缺乏系统评估，尤其难以获得带可靠三维真值的成对图像。论文提出退化鲁棒性基准，利用已有场景网格通过物理光线追踪生成干净与退化视图，并据此评测前馈模型。该工作提供可控的对照测试条件，帮助识别不同退化因素对通用三维重建的影响；所给摘要未披露具体性能排名。",
+      "llm_tldr": "前馈式三维重建模型虽能快速估计相机位姿、深度和场景几何，但真实采集退化下的可靠性缺乏系统评估，尤其难以获得带可靠三维真值的成对图像。论文提出退化鲁棒性基准，利用已有场景网格通过物理光线追踪生成干净与退化视图，并据此评测前馈模型。该工作提供可控的对照测试条件，帮助识别不同退化因素对通用三维重建的影响；所给摘要未披露具体性能排名。",
+      "llm_title_zh": "前馈式三维重建模型的图像退化鲁棒性基准评测",
+      "llm_motivation_cn": "真实拍摄中的图像退化会影响前馈三维重建，但缺少同时具备配对视图与可靠几何真值的评测数据。",
+      "llm_method_cn": "利用标准三维数据集的真实网格，经物理光线追踪构造干净与退化图像配对，建立可控鲁棒性基准。",
+      "llm_result_cn": "摘要说明该基准用于评测位姿、深度和场景重建模型，但截取内容未给出具体模型排名或数值结论。",
+      "llm_conclusion_cn": "该基准为检验前馈三维重建在真实采集退化下的可靠性提供统一实验条件。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02443v2",
+      "source": "arxiv",
+      "title": "4DAnything: Generalizable Feed-Forward 4D Reconstruction In-The-Wild",
+      "abstract": "We present 4DAnything, a feed-forward generative model that reconstructs complete 4D object geometry, appearance, deformation, and camera-space transformation from casually captured monocular videos. While optimization-based methods can reconstruct dynamic objects from real-world videos, they require costly per-sequence optimization; conversely, feed-forward alternatives enable efficient inference, but learn only from synthetic 4D assets and do not recover the object's camera-space motion, limiting their robustness on real videos. To bridge this gap, 4DAnything adapts a pretrained single-image 3D generative model to video by introducing cross-frame information sharing during generation and decoding to reason about the complete object and its motion, and extends data-driven training to real-world videos reconstructed offline by test-time optimization. First, we preserve the pretrained 3D prior knowledge and reuse the model's self-attention to attend across frames, so that per-frame shape, appearance, and camera-space transformation stay coherent over time and regions visible in one frame inform those occluded in others. Second, the pretrained decoder is adapted to aggregate per-frame latents into a single set of canonical Gaussians and deformations, producing one consistent object with geometry and appearance correspondence across the video. Finally, to learn from diverse real-world data, we run test-time optimization offline to obtain large scale 4D pseudo-ground truth from videos in-the-wild, and use online direct preference optimization to score 4DAnything's own samples, reducing errors inherited from the pseudo-ground truth. Our method demonstrates state-of-the-art reconstruction performance on diverse sequences with complex motion, occlusions, and scene clutter, outperforming prior work on both synthetic and in-the-wild benchmarks. We will publicly release our code, model and data.",
+      "authors": [
+        "Nathalie Claire Chang",
+        "Yehonathan Litman",
+        "Xiaoxuan Ma",
+        "Nicolás Ugrinovic",
+        "Fernando De la Torre",
+        "Kris Kitani",
+        "Shubham Tulsiani"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-01T18:59:13+00:00",
+      "link": "https://arxiv.org/pdf/2612.02443v2",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "generalizable monocular reconstruction of deforming 4D objects",
+      "llm_evidence_cn": "可泛化的单目变形物体四维重建",
+      "llm_evidence": "可泛化的单目变形物体四维重建",
+      "canonical_evidence": "可泛化的单目变形物体四维重建",
+      "llm_tldr_en": "4DAnything adapts a single-image 3D generative model to casual monocular videos, sharing information across frames to infer object geometry, appearance, deformation and camera-space motion without per-video fitting.",
+      "llm_tldr_cn": "真实单目视频中的动态物体重建常需逐序列优化，而已有快速前馈模型依赖合成资产训练，且未充分恢复物体相对相机的运动。本文将预训练单图三维生成模型扩展至视频，在生成与解码阶段引入跨帧信息共享，联合推断完整几何、外观、形变和相机空间变换。其目标是使野外拍摄视频也能通过前馈推理获得四维物体表示；摘要截断，未给出可核实的实验数值。",
+      "llm_tldr": "真实单目视频中的动态物体重建常需逐序列优化，而已有快速前馈模型依赖合成资产训练，且未充分恢复物体相对相机的运动。本文将预训练单图三维生成模型扩展至视频，在生成与解码阶段引入跨帧信息共享，联合推断完整几何、外观、形变和相机空间变换。其目标是使野外拍摄视频也能通过前馈推理获得四维物体表示；摘要截断，未给出可核实的实验数值。",
+      "llm_title_zh": "4DAnything：面向真实场景的可泛化前馈式四维重建",
+      "llm_motivation_cn": "逐视频优化成本高，既有前馈模型又受合成数据和相机空间运动恢复不足的限制。",
+      "llm_method_cn": "将预训练单图三维生成模型扩展至视频，通过跨帧共享联合推断几何、外观、形变及运动。",
+      "llm_result_cn": "方法旨在提高真实单目视频四维物体重建的泛化性，摘要未提供具体量化结果。",
+      "llm_conclusion_cn": "该工作与动态物体四维重建高度相关，但所给内容没有表明采用高斯表示。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02955v1",
+      "source": "arxiv",
+      "title": "AGPO: Anchor-guided progressive optimization for enhancing 3D Gaussian representations",
+      "abstract": "Recent advances in 3D generation and reconstruction enable the efficient construction of 3D Gaussian repre?sentations from multi-view observations. Nevertheless, imperfect observations and reconstruction errors often leave degraded details, geometric artifacts, and unstable cross-view appearance in the resulting representations. We propose Anchor-Guided Progressive Optimization (AGPO), a lightweight, training-free framework for enhancing initialized 3D Gaussian representations. Rather than treating supervision from different viewpoints as isolated constraints, AGPO organizes the available observations as anchor-guided supervision and exploits inter-view geometry to extend reliable structural and appearance information toward under-constrained regions. Depth-guided reprojection establishes explicit correspondences between neighboring viewpoints, while deterministic wavefront propagation carries the resulting supervision across the view space. Throughout propagation, an anchor retention constraint preserves fidelity at directly observed viewpoints. Meanwhile,an Uncertainty-Aware Reweighting (UAR) mechanism adaptively adjusts pixel-level supervision based on depth consistency, effectively suppressing artifacts in occluded or uncertain regions. Experiments in both text?conditioned 3D generation and multi-view reconstruction settings demonstrate the effectiveness of AGPO. On the T3Bench Single Object benchmark, AGPO increases the T3Bench Overall score of the initial representation from 46.84 to 52.68 and reduces the reprojection mean squared error. Consistent improvements on FreeSplatter-initialized representations further demonstrate its generalization across different initialization strategies. Project page: https://cola012.github.io/AGPO/.",
+      "authors": [
+        "Jiaheng Xu",
+        "Rui Zhang",
+        "Xuran Zhao",
+        "Tao Yang",
+        "Yunuo Zou",
+        "Yan Tian",
+        "Xun Wang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T01:06:47+00:00",
+      "link": "https://arxiv.org/pdf/2612.02955v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "multi-view geometry improves reconstructed Gaussian appearance",
+      "llm_evidence_cn": "以多视图几何增强高斯重建与跨视角外观",
+      "llm_evidence": "以多视图几何增强高斯重建与跨视角外观",
+      "canonical_evidence": "以多视图几何增强高斯重建与跨视角外观",
+      "llm_tldr_en": "AGPO refines initialized 3D Gaussians affected by weak observations and geometry artifacts, using training-free anchor-guided multi-view supervision to propagate reliable structure and appearance across views.",
+      "llm_tldr_cn": "多视图观测构建的三维高斯表示可能因输入不完整或重建误差而出现细节退化、几何伪影和跨视角外观不稳定。论文提出轻量且无需训练的锚点引导渐进优化方法，将不同视角的监督组织成锚点约束，并利用视角间几何把可靠的结构与外观信息传递至欠约束区域。该方法面向已有高斯表示的质量增强，与新视角渲染直接相关；截取摘要未给出可核实的定量改善。",
+      "llm_tldr": "多视图观测构建的三维高斯表示可能因输入不完整或重建误差而出现细节退化、几何伪影和跨视角外观不稳定。论文提出轻量且无需训练的锚点引导渐进优化方法，将不同视角的监督组织成锚点约束，并利用视角间几何把可靠的结构与外观信息传递至欠约束区域。该方法面向已有高斯表示的质量增强，与新视角渲染直接相关；截取摘要未给出可核实的定量改善。",
+      "llm_title_zh": "AGPO：用于增强三维高斯表示的锚点引导渐进优化",
+      "llm_motivation_cn": "多视图观测不完备及初始重建误差会使高斯表示出现几何伪影与跨视角外观不稳定。",
+      "llm_method_cn": "以可靠视角为锚组织多视图监督，并通过视角间几何渐进传播结构和外观信息，无需训练。",
+      "llm_result_cn": "方法旨在改善初始高斯表示的细节、几何与视角一致性；截取摘要未给出量化指标。",
+      "llm_conclusion_cn": "锚点引导的跨视角信息传递可作为高斯重建后处理与新视角渲染质量增强方法。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting radiance field novel view synthesis rendering",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.04356v1",
+      "source": "arxiv",
+      "title": "LoP3R: Long Sequence Panoramic 3D Reconstruction",
+      "abstract": "Panoramic cameras capture the full $360^\\circ$ surroundings in a single shot, allowing large environments to be scanned efficiently as long panoramic sequences. Existing methods reconstruct such sequences by projecting each panorama into perspective views and processing them in short chunks with feed-forward geometry transformers. However, they either ignore the fact that views from the same panorama share an optical center and have fixed relative rotations, or exploit it only before optimization, leaving the poses within each chunk unrefined. We propose LoP3R, which incorporates this panoramic structure into global optimization. Its panoramic pose graph represents each panorama as a single node from which the perspective view poses are derived through fixed rotations, so that the structure holds by construction, while the per-view motion estimates serve as edges that jointly refine camera motion. Experiments on multiple benchmarks show that LoP3R achieves state-of-the-art accuracy with high computational efficiency and consistent gains across reconstruction backbones.",
+      "authors": [
+        "Mungyeom Kim",
+        "Jahyeok Koo",
+        "Jongmin Lee",
+        "Honggyu An",
+        "Minkyeong Jeon",
+        "Jaeyeong Kim",
+        "Wonjun Seong",
+        "Hyeongbok Kim",
+        "Seungryong Kim"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T18:59:43+00:00",
+      "link": "https://arxiv.org/pdf/2612.04356v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "feed-forward panoramic geometry with globally optimized poses",
+      "llm_evidence_cn": "前馈式全景几何重建与全局位姿优化",
+      "llm_evidence": "前馈式全景几何重建与全局位姿优化",
+      "canonical_evidence": "前馈式全景几何重建与全局位姿优化",
+      "llm_tldr_en": "LoP3R reconstructs long panoramic sequences by enforcing shared camera centers and fixed relative rotations in a global pose graph, refining chunked feed-forward geometry for consistent large-environment reconstruction.",
+      "llm_tldr_cn": "长序列全景图像有利于扫描大尺度环境，但将全景拆成透视图后分块运行前馈几何网络，容易忽略同一全景内的共光心和固定相对旋转约束。本文构建以全景图为节点的位姿图，由固定旋转导出各透视视图位姿，并将这些结构约束引入全局优化。该方法旨在细化分块位姿并提升长序列三维重建的一致性；所给摘要未报告具体评测结果，也未明确使用高斯表示。",
+      "llm_tldr": "长序列全景图像有利于扫描大尺度环境，但将全景拆成透视图后分块运行前馈几何网络，容易忽略同一全景内的共光心和固定相对旋转约束。本文构建以全景图为节点的位姿图，由固定旋转导出各透视视图位姿，并将这些结构约束引入全局优化。该方法旨在细化分块位姿并提升长序列三维重建的一致性；所给摘要未报告具体评测结果，也未明确使用高斯表示。",
+      "llm_title_zh": "LoP3R：长序列全景三维重建",
+      "llm_motivation_cn": "全景序列分块重建常忽略共光心与固定相对旋转，使跨块位姿难以一致优化。",
+      "llm_method_cn": "建立全景节点位姿图，用固定旋转约束透视子视图，并对长序列进行全局优化。",
+      "llm_result_cn": "该设计使分块内外位姿可在全景几何约束下细化，摘要未给出定量实验结果。",
+      "llm_conclusion_cn": "为大范围前馈式多视图三维重建提供可复用的全景相机约束与优化方案。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2611.38954v1",
+      "source": "arxiv",
+      "title": "VGGT-$\\forall$ : 3D Scene Affordance Discovery from Images Alone",
+      "abstract": "Scene affordances describe where and how an environment can be interacted with, yet existing methods typically rely on high-fidelity 3D scans. To solve this, we introduce VGGT-$\\forall$, a feed-forward framework that jointly reconstructs scene geometry and discovers affordances from uncalibrated RGB images alone. Our key insight is that representations from 3D reconstruction provide preliminary spatial and semantic cues that can be developed into affordance predictions. We provide an affordance decoder that combines spatial localization with semantic reasoning, using surface-level supervision and cross-view consistency to recover coherent affordance instances. For scan-based evaluation, we further introduce VGGT-$\\forall^\\dagger$ that uses VGGT-$\\forall$ predictions to guide localized segmentation. Experiments demonstrate that VGGT-$\\forall$ substantially outperforms adapted baselines on image-reconstructed geometry, while VGGT-$\\forall^{\\dagger}$ surpasses the strongest published SceneFun3D Task 1 baseline while processing less than 20% of scan points, highlighting both accessible 3D affordance discovery and efficient scan-assisted refinement.",
+      "authors": [
+        "Patrick Kwon",
+        "Chen Chen"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-11-28T16:20:41+00:00",
+      "link": "https://arxiv.org/pdf/2611.38954v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "feed-forward geometry reconstruction from uncalibrated RGB images",
+      "llm_evidence_cn": "从未标定彩色图像前馈重建场景几何",
+      "llm_evidence": "从未标定彩色图像前馈重建场景几何",
+      "canonical_evidence": "从未标定彩色图像前馈重建场景几何",
+      "llm_tldr_en": "VGGT-∀ jointly reconstructs geometry and predicts scene affordances from uncalibrated images, using 3D features, surface supervision and cross-view consistency; reconstruction is central but affordance discovery is the primary goal.",
+      "llm_tldr_cn": "场景可供性识别往往依赖高精度三维扫描，限制了仅有普通图像时的应用。论文提出从未标定彩色图像同时前馈重建场景几何和发现可交互区域的框架，利用重建表征提供空间与语义线索，再以表面监督和跨视角一致性恢复连贯的可供性实例。其无标定多视图重建部分与目标主题相关，但主要评价意图是可供性发现而非几何或视图合成；截取摘要未展示具体实验结果。",
+      "llm_tldr": "场景可供性识别往往依赖高精度三维扫描，限制了仅有普通图像时的应用。论文提出从未标定彩色图像同时前馈重建场景几何和发现可交互区域的框架，利用重建表征提供空间与语义线索，再以表面监督和跨视角一致性恢复连贯的可供性实例。其无标定多视图重建部分与目标主题相关，但主要评价意图是可供性发现而非几何或视图合成；截取摘要未展示具体实验结果。",
+      "llm_title_zh": "VGGT-∀：仅从图像发现三维场景可供性",
+      "llm_motivation_cn": "现有场景可供性识别依赖高质量三维扫描，难以直接利用未标定的普通场景图像。",
+      "llm_method_cn": "从未标定彩色图像前馈重建几何，并结合表面监督与跨视角一致性预测可供性实例。",
+      "llm_result_cn": "框架将三维重建得到的空间和语义线索用于实例发现；截取摘要未提供定量效果。",
+      "llm_conclusion_cn": "无标定前馈几何重建是本文的重要支撑，但整体任务侧重场景交互能力识别。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.03578v1",
+      "source": "arxiv",
+      "title": "Complete3D: Unified 3D Scene Reconstruction and Completion",
+      "abstract": "Robot simulation and embodied AI require complete, faithful 3D environments, yet occlusions and limited viewpoint coverage leave real-world captures incomplete. Reconstruction methods recover observed surfaces but offer limited completion, while completion methods risk altering observed geometry. We present Complete3D, a unified framework for reconstruction and completion from captured or image-predicted point clouds, with optional posed images and layout guidance. Complete3D combines three innovations. First, it integrates spatially aligned multimodal evidence to distinguish observed surfaces, observed free space, and unknown regions. Second, decoded-space preservation objectives constrain structure, geometry, and appearance generation in observation-supported regions while allowing learned priors to complete unknown space, without additional inference-time optimization. Third, privileged teacher-student adaptation uses predictions from richer observations to train on sparse real captures without treating incomplete scans as complete ground truth. Using image-predicted point clouds, Complete3D reduces observed-region Chamfer distance relative to GenRecon by 22.6% on ScanNet++ and 44.4% on Replica, while increasing unobserved-region recall by 7.1 and 7.2 percentage points, respectively. By enabling point-goal navigation in completed scenes, Complete3D turns incomplete captures into functional simulation environments for embodied AI.",
+      "authors": [
+        "Zirui Wang",
+        "Weikai Huang",
+        "Jieyu Zhang",
+        "Xiang Li",
+        "James M. Rehg",
+        "Zhongzheng Ren"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.RO"
+      ],
+      "published": "2026-12-02T10:37:29+00:00",
+      "link": "https://arxiv.org/pdf/2612.03578v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "3D scene geometry completion from point clouds and optional images",
+      "llm_evidence_cn": "由点云及可选图像完成三维场景几何补全",
+      "llm_evidence": "由点云及可选图像完成三维场景几何补全",
+      "canonical_evidence": "由点云及可选图像完成三维场景几何补全",
+      "llm_tldr_en": "Complete3D unifies scene reconstruction and completion using point clouds, optional posed images, spatial evidence, and preservation constraints; its geometry recovery is relevant, though it does not center on Gaussian splatting or neural SDF.",
+      "llm_tldr_cn": "真实场景采集受遮挡和有限视角影响，重建方法难以补齐未观察区域，而生成式补全又可能破坏已知几何。Complete3D融合点云及可选的位姿图像和布局信息，区分已观察表面、自由空间与未知区域，并以保真约束维护观测支持的结构。摘要主要阐述统一重建与补全的设计，未给出具体实验结果；它对多视图几何恢复具有一定借鉴价值，但不直接研究高斯溅射或神经符号距离场。",
+      "llm_tldr": "真实场景采集受遮挡和有限视角影响，重建方法难以补齐未观察区域，而生成式补全又可能破坏已知几何。Complete3D融合点云及可选的位姿图像和布局信息，区分已观察表面、自由空间与未知区域，并以保真约束维护观测支持的结构。摘要主要阐述统一重建与补全的设计，未给出具体实验结果；它对多视图几何恢复具有一定借鉴价值，但不直接研究高斯溅射或神经符号距离场。",
+      "llm_title_zh": "Complete3D：统一的三维场景重建与补全",
+      "llm_motivation_cn": "遮挡造成场景缺失，而自由补全可能改变已观测表面，难以兼顾完整性与忠实度。",
+      "llm_method_cn": "融合点云、可选位姿图像和布局证据，并以解码空间约束保护观测区域。",
+      "llm_result_cn": "摘要介绍了区分已观测区域与未知区域的方案，未提供可核实的实验数值。",
+      "llm_conclusion_cn": "观测保真与未知区域补全的联合设计可辅助三维重建，但与指定高斯方法并不直接对应。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Accurate 3D surface, mesh, and normal reconstruction from multi-view images using 2D/3D Gaussian Splatting or neural SDF",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.04715v1",
+      "source": "arxiv",
+      "title": "4Sight: Feed-Forward 4D Reconstruction in the Dark",
+      "abstract": "Feed-forward 4D reconstruction remains vulnerable to low light, particularly in 3D tracking. Although enhancement can improve visibility and depth estimation, it does not consistently restore accurate camera poses or 3D trajectories. We therefore introduce 4Sight, a parameter-efficient framework that adapts a pretrained 4D reconstruction model (4RC) to low-light videos while keeping its backbone and prediction heads frozen. With only 9.6M trainable parameters, 4Sight combines a Degradation-Conditioned Encoder (DCE), integrating low-rank updates with degradation-conditioned feature modulation, and Feature Refinement (FR) that refines the features read by the prediction heads. We further propose Clean-Twin Distillation, which transfers feature relations, camera geometry, and 3D motion from a frozen clean-video teacher, alongside ground-truth depth supervision. Across ten benchmarks, 4Sight reduces 4RC's tracking error by 28-45% and pose error by 29%. On real low-light data, it reduces pose error by 39%, while a two-stage enhancement-and-reconstruction pipeline worsens it.",
+      "authors": [
+        "Ruirui Lin",
+        "Joanne Lin",
+        "David Bull",
+        "Nantheera Anantrasirichai"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T22:52:27+00:00",
+      "link": "https://arxiv.org/pdf/2612.04715v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "feed-forward 4D reconstruction with camera-pose and trajectory recovery",
+      "llm_evidence_cn": "涉及相机位姿与三维轨迹恢复的前馈式四维重建",
+      "llm_evidence": "涉及相机位姿与三维轨迹恢复的前馈式四维重建",
+      "canonical_evidence": "涉及相机位姿与三维轨迹恢复的前馈式四维重建",
+      "llm_tldr_en": "4Sight adapts a frozen feed-forward 4D reconstruction model to low-light video using degradation-conditioned updates, feature refinement, and clean-twin distillation to improve geometry and tracking under poor visibility.",
+      "llm_tldr_cn": "弱光视频会削弱前馈式四维重建的三维跟踪能力，单纯增强画面也未必能恢复准确的相机位姿和运动轨迹。4Sight冻结预训练重建模型的主干与预测头，通过退化条件编码、特征细化及干净视频配对蒸馏进行轻量适配。该设计以较少可训练参数改善低照度条件下供预测头使用的几何特征。论文为复杂成像条件下的前馈式三维与四维重建提供了可迁移的适配思路。",
+      "llm_tldr": "弱光视频会削弱前馈式四维重建的三维跟踪能力，单纯增强画面也未必能恢复准确的相机位姿和运动轨迹。4Sight冻结预训练重建模型的主干与预测头，通过退化条件编码、特征细化及干净视频配对蒸馏进行轻量适配。该设计以较少可训练参数改善低照度条件下供预测头使用的几何特征。论文为复杂成像条件下的前馈式三维与四维重建提供了可迁移的适配思路。",
+      "llm_title_zh": "4Sight：暗光环境下的前馈式四维重建",
+      "llm_motivation_cn": "低照度视频使前馈式重建中的三维跟踪、相机位姿和运动轨迹估计不稳定。",
+      "llm_method_cn": "冻结预训练模型主体，结合退化条件编码、特征细化与干净视频配对蒸馏进行适配。",
+      "llm_result_cn": "该框架仅训练少量参数，并针对低光下的相机几何与轨迹恢复改进输入特征。",
+      "llm_conclusion_cn": "轻量特征适配有助于扩展前馈式四维重建的低光适用性，但并非高斯渲染方法。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2612.01495v1",
+      "source": "arxiv",
+      "title": "PhysMap: Online Gaussian Splatting Mapping of Physical Parameters for Interactive Scenes",
+      "abstract": "Online 3D maps capture the geometry of a scene and answer language queries about its objects, but they do not tell how the objects respond when pushed or pressed. Existing estimators of physical parameters work offline on one finished object at a time and from appearance alone. We present PhysMap, an online Gaussian splatting SLAM system that estimates the density, Young's modulus, and Poisson's ratio of every object from the DINOv3 features that also answer open-vocabulary queries. Each appearance estimate carries a standard deviation and is fused with a prior for the recognized object category, which keeps it reliable under blur and partial views. A value measured by interaction is treated as an observation of the map like a camera frame and propagated to similar objects by a Gaussian process that also selects the next object to measure. On Replica and ScanNet, our system reduces the density error of appearance-based methods by more than half and the stiffness error by at least 20\\% in under 2\\,s per scene against 26\\,s to 70\\,min for the others, while keeping the tracking accuracy of the underlying SLAM at up to 15 FPS. It also gives the lowest mass error on ABO-500 and on real captures of weighed objects, and its parameters drive the simulation of a mapped real room. Measuring three objects per scene chosen by the Gaussian process lowers the density and stiffness errors of the others by over 25\\%. Code is available at https://github.com/Lab-of-AI-and-Robotics/PhysMap.",
+      "authors": [
+        "Sibaek Lee",
+        "Seongbo Ha",
+        "Minchul Kang",
+        "Kyeongsu Kang",
+        "Hyeonwoo Yu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.RO"
+      ],
+      "published": "2026-12-01T10:37:03+00:00",
+      "link": "https://arxiv.org/pdf/2612.01495v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "online Gaussian-splatting SLAM and scene mapping",
+      "llm_evidence_cn": "在线高斯泼溅定位建图与场景表示",
+      "llm_evidence": "在线高斯泼溅定位建图与场景表示",
+      "canonical_evidence": "在线高斯泼溅定位建图与场景表示",
+      "llm_tldr_en": "PhysMap extends online Gaussian-splatting SLAM beyond geometry to object physics, estimating material parameters from visual features and category priors while incorporating interaction measurements into the evolving map.",
+      "llm_tldr_cn": "传统在线三维地图主要记录场景几何与对象语义，难以回答物体受推压时的物理响应；已有物理参数估计通常依赖离线单物体分析。论文提出在线高斯泼溅定位建图系统，结合视觉特征、类别先验和估计不确定性，为地图中的对象推断密度、弹性模量与泊松比，并将交互测量作为地图观测进行融合。它扩展了高斯地图的可用属性，但主要贡献是物理参数建图而非新视角合成；截取摘要未报告量化结果。",
+      "llm_tldr": "传统在线三维地图主要记录场景几何与对象语义，难以回答物体受推压时的物理响应；已有物理参数估计通常依赖离线单物体分析。论文提出在线高斯泼溅定位建图系统，结合视觉特征、类别先验和估计不确定性，为地图中的对象推断密度、弹性模量与泊松比，并将交互测量作为地图观测进行融合。它扩展了高斯地图的可用属性，但主要贡献是物理参数建图而非新视角合成；截取摘要未报告量化结果。",
+      "llm_title_zh": "PhysMap：面向交互场景的在线高斯泼溅物理参数建图",
+      "llm_motivation_cn": "现有在线三维地图能描述几何与对象，却缺少解释对象受力响应所需的物理属性。",
+      "llm_method_cn": "在高斯泼溅定位建图中融合视觉特征、对象类别先验和参数不确定性，并吸收交互测量更新地图。",
+      "llm_result_cn": "框架可在线表示对象密度及弹性参数，同时支持开放词汇查询；截取摘要未提供量化比较。",
+      "llm_conclusion_cn": "该研究将高斯定位建图拓展至物理属性，但与视图合成和几何精度的目标关联较间接。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.03828v1",
+      "source": "arxiv",
+      "title": "EcoLGS: Economical Language Gaussian Splatting for 3D Semantic Understanding",
+      "abstract": "Language Gaussian Splatting (LGS) enables open-vocabulary interaction with 3D scenes, but assigning high-dimensional semantic features to large scene Gaussians requires substantial storage and computational costs. A straightforward solution is to compress the RGB Gaussian representation before constructing the semantic fields. However, naive subsampling degrades semantic performance, while rendering-based compression remains costly. We introduce EcoLGS, which represents the dense Gaussian Splatting as a sparse semantic field. EcoLGS has three stages: Importance Sampling, Position-Fixed RGB Refinement, and Feature Lifting. Given a controlled budget, Importance Sampling ranks the dense Gaussians by a deterministic score of their native Gaussian attributes and keeps the top M. Position-Fixed RGB Refinement then optimizes their scales, rotations, opacities, and colors with a photometric loss, so that the few retained Gaussians cover the whole scene space.~Finally, training-free multi-view lifting assigns a language feature to each Gaussian. Experiments demonstrate that EcoLGS achieves state-of-the-art 2D and 3D open-vocabulary understanding under tight Gaussian budgets, maintaining performance comparable to dense representations while requiring 10.X less budget. Beyond open-vocabulary understanding, EcoLGS enables efficient scene-level relational understanding by preserving rich semantic information with far fewer Gaussians, supporting applications such as 3D scene graph generation, GaussianVLM reasoning, and feed-forward 3DGS encoding in complex environments. Our source code will be publicly available.",
+      "authors": [
+        "Mengjiao Ma",
+        "Deheng Zhang",
+        "Xiaoye Wang",
+        "Runyi Yang",
+        "Lei Sun",
+        "Luc Van Gool",
+        "Danda Pani Paudel"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T13:34:30+00:00",
+      "link": "https://arxiv.org/pdf/2612.03828v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "compressed RGB Gaussian representation for sparse semantic fields",
+      "llm_evidence_cn": "压缩彩色高斯表示以构建稀疏语义场",
+      "llm_evidence": "压缩彩色高斯表示以构建稀疏语义场",
+      "canonical_evidence": "压缩彩色高斯表示以构建稀疏语义场",
+      "llm_tldr_en": "EcoLGS compresses dense Gaussian scenes into sparse language-aware semantic fields through importance sampling, position-fixed RGB refinement and feature lifting, prioritizing semantic efficiency over novel-view quality.",
+      "llm_tldr_cn": "语言高斯场为三维场景提供开放词汇交互能力，但给大量高斯基元附加高维语义特征会带来显著存储和计算开销。论文提出从密集高斯表示构建稀疏语义场，依次执行重要性采样、位置固定的彩色表示优化与特征提升，以避免直接删减造成的语义损失。摘要未提供定量压缩率或渲染指标；该方法对高斯模型压缩具有借鉴意义，但主要评测目标是语义理解而非新视角合成。",
+      "llm_tldr": "语言高斯场为三维场景提供开放词汇交互能力，但给大量高斯基元附加高维语义特征会带来显著存储和计算开销。论文提出从密集高斯表示构建稀疏语义场，依次执行重要性采样、位置固定的彩色表示优化与特征提升，以避免直接删减造成的语义损失。摘要未提供定量压缩率或渲染指标；该方法对高斯模型压缩具有借鉴意义，但主要评测目标是语义理解而非新视角合成。",
+      "llm_title_zh": "EcoLGS：面向三维语义理解的经济型语言高斯泼溅",
+      "llm_motivation_cn": "密集高斯场附加高维语义特征代价高，直接稀疏化又容易破坏语义表现。",
+      "llm_method_cn": "依次采用基元重要性采样、固定位置的彩色表示优化和语义特征提升。",
+      "llm_result_cn": "摘要描述了在受控基元预算下构建稀疏语义场，未报告具体压缩或渲染指标。",
+      "llm_conclusion_cn": "高斯压缩策略可迁移借鉴，但论文重心是开放词汇三维理解而非渲染质量。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting for real-time novel view synthesis, anti-aliasing, model compression, and relighting",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.02961v1",
+      "source": "arxiv",
+      "title": "ExRaGS: Explaining Radar Observations with Gaussian Splatting for Scene Reconstruction and Synthesis",
+      "abstract": "Scene reconstruction and novel view synthesis enable realistic sensor simulation for autonomous driving, where radar is particularly valuable for its robustness in adverse weather. However, building a reusable radar scene representation is challenging because raw measurements entangle static scene geometry with imaging effects, including motion distortion and structured artifacts. We introduce ExRaGS, an end-to-end Gaussian splatting framework that explains radar observations through a unified forward model of direct-return formation and structured artifact generation. Our differentiable beamwise Gaussian rasterizer accounts for intra-scan motion and FMCW range shifts, allowing a shared scene geometry to explain direct returns across varying acquisition conditions. Within each beam, we model receiver saturation and repeated echoes from the same projected Gaussians via artifact propensities, linking artifact patterns to persistent scene sources rather than absorbing them into the underlying geometry. On Boreas and Oxford Radar RobotCar, ExRaGS achieves state-of-the-art performance in both held-out view synthesis and geometric reconstruction, and improves PSNR by $2.17$ and $2.28\\,\\text{dB}$ over RadarSplat, respectively, when revisiting scenes without further optimization. Evaluations on our real-world recordings further validate consistent scene-level map reuse across distinct trajectories and driving speeds.",
+      "authors": [
+        "Shuocheng Yang",
+        "Zikun Xu",
+        "Jiahao Wang",
+        "Jianqiang Wang",
+        "Shaobing Xu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T01:17:38+00:00",
+      "link": "https://arxiv.org/pdf/2612.02961v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Gaussian scene reconstruction for autonomous-driving radar synthesis",
+      "llm_evidence_cn": "用于自动驾驶雷达合成的高斯场景重建",
+      "llm_evidence": "用于自动驾驶雷达合成的高斯场景重建",
+      "canonical_evidence": "用于自动驾驶雷达合成的高斯场景重建",
+      "llm_tldr_en": "ExRaGS uses Gaussian splatting and a differentiable beamwise radar rasterizer to jointly model scene returns and sensor artifacts, enabling geometry-aware radar view synthesis for autonomous-driving simulation.",
+      "llm_tldr_cn": "自动驾驶雷达场景重建需要区分真实静态几何与运动畸变、结构化伪影等成像效应，直接拟合原始回波难以获得可复用表示。本文建立端到端高斯泼溅模型，以可微波束级光栅化器模拟直接回波、扫描内运动及调频连续波测距偏移，并统一解释伪影。该框架面向雷达场景重建与传感器视角合成，但其成像模态不同于要求中以图像为主的三维高斯和神经辐射场方法。",
+      "llm_tldr": "自动驾驶雷达场景重建需要区分真实静态几何与运动畸变、结构化伪影等成像效应，直接拟合原始回波难以获得可复用表示。本文建立端到端高斯泼溅模型，以可微波束级光栅化器模拟直接回波、扫描内运动及调频连续波测距偏移，并统一解释伪影。该框架面向雷达场景重建与传感器视角合成，但其成像模态不同于要求中以图像为主的三维高斯和神经辐射场方法。",
+      "llm_title_zh": "ExRaGS：以高斯泼溅解释雷达观测的场景重建与合成",
+      "llm_motivation_cn": "雷达观测将场景几何与扫描运动、结构伪影混合，阻碍自动驾驶场景的可复用重建。",
+      "llm_method_cn": "构建可微波束级高斯光栅化器，联合模拟直接回波、运动畸变和测距偏移。",
+      "llm_result_cn": "模型旨在以共享几何解释雷达直接回波及结构伪影，摘要未提供量化评估数据。",
+      "llm_conclusion_cn": "高斯表示可迁移至自动驾驶传感器场景合成，但雷达成像与光学新视角合成不同。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.06233v1",
+      "source": "arxiv",
+      "title": "CADRoom3D: One Image, Shared Geometry, Structured Rooms",
+      "abstract": "CADRoom3D recovers CAD objects and room structure from a single image in a feed-forward manner. The result is a compact 3D representation of the scene in the image. Using shared scene-wide geometric features, CADRoom3D performs object-normalized pose regression and produces CAD retrieval embeddings and plane sets. Lightweight heads sit on top of a feed-forward geometry transformer that serves as the image-level backbone. To exploit retrieved shape information while accommodating imperfect matches, we combine CAD-free and CAD-conditioned pose hypotheses at little additional cost. On ScanNet, CADRoom3D improves the state of the art from 21.0% to 35.4% in retrieval-aware alignment accuracy and from 50.5% to 69.6% in camera-frustum plane AP. Our CAD alignment generalizes zero-shot, and our pose regression heads outperform state-of-the-art CAD-free and CAD-conditioned pose estimators. CADRoom3D is fast, running in 63 ms (excluding segmentation) for an image containing 8 objects.",
+      "authors": [
+        "Can Gümeli",
+        "Weihang Li",
+        "Luca Collorone",
+        "Benjamin Busam"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.GR",
+        "cs.LG"
+      ],
+      "published": "2026-12-03T18:34:32+00:00",
+      "link": "https://arxiv.org/pdf/2612.06233v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "feed-forward single-image geometric scene reconstruction",
+      "llm_evidence_cn": "单图像前馈式场景几何重建",
+      "llm_evidence": "单图像前馈式场景几何重建",
+      "canonical_evidence": "单图像前馈式场景几何重建",
+      "llm_tldr_en": "CADRoom3D reconstructs CAD objects and room planes from one image using shared geometry features and a feed-forward transformer; ScanNet gains concern object alignment and plane detection rather than Gaussian rendering.",
+      "llm_tldr_cn": "单张图像恢复室内结构与物体布局需要同时处理物体检索、姿态估计及房间平面预测。论文利用共享的场景几何特征和前馈式几何变换器，联合生成物体姿态、检索表示与平面集合，并融合有无检索形状条件的姿态假设。在扫描网络数据集上，检索感知对齐准确率从百分之二十一提升至百分之三十五点四，平面检测指标从百分之五十点五提升至百分之六十九点六；但任务并非多视图高斯重建。",
+      "llm_tldr": "单张图像恢复室内结构与物体布局需要同时处理物体检索、姿态估计及房间平面预测。论文利用共享的场景几何特征和前馈式几何变换器，联合生成物体姿态、检索表示与平面集合，并融合有无检索形状条件的姿态假设。在扫描网络数据集上，检索感知对齐准确率从百分之二十一提升至百分之三十五点四，平面检测指标从百分之五十点五提升至百分之六十九点六；但任务并非多视图高斯重建。",
+      "llm_title_zh": "CADRoom3D：单张图像、共享几何与结构化房间",
+      "llm_motivation_cn": "单视图室内重建需要一致地推断物体姿态、检索形状及房间平面结构。",
+      "llm_method_cn": "采用共享几何特征和前馈式变换器，结合物体姿态回归、形状检索和平面预测。",
+      "llm_result_cn": "扫描网络上的检索感知对齐准确率和视锥内平面检测指标均明显提高。",
+      "llm_conclusion_cn": "该方法有助于前馈式室内几何理解，但与高斯渲染及多视图重建目标存在差异。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "feed-forward pose-free 3D reconstruction generalizable Gaussian splatting DUSt3R",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.03734v1",
+      "source": "arxiv",
+      "title": "Splagent: 3DGS-Guided Agentic Discovery and Reconstruction of Compositional Indoor Scenes",
+      "abstract": "Object-level reconstruction allows individual objects in an indoor scene to be edited and manipulated independently. Yet existing methods often miss objects that are visible in the input images, particularly small objects that appear in only a few views. We present Splagent, an agentic framework that uses a shared 3D Gaussian Splatting (3DGS) scene to reconstruct indoor environments as collections of compositional assets. Its vision-language agents search calibrated images for objects, using full-resolution close-ups to help identify small instances. They use the scene geometry to associate detections across views and reconcile them with a scene-level layout inventory. The resulting inventory links each object to its supporting observations and a measured 3D bounding box, guiding procedural construction and mesh generation. When a generated asset fails verification against the source observations, the framework can revisit the same Gaussian scene to adjust its placement, remeasure its box, or render alternative views for regeneration. On ScanNet++ and our captured indoor scenes, Splagent outperforms the evaluated multi-view baselines in both overall and small-object recovery. The full pipeline also produces more accurate reconstruction geometry. In transfer experiments, replacing native proposals with the measured inventory improves foreground reconstruction for some backends.",
+      "authors": [
+        "Xuqian Ren",
+        "Hao Li",
+        "Yalun Dai",
+        "Fangzhou Hong",
+        "Zhaoxi Chen",
+        "Kim-Hui Yap",
+        "Juho Kannala",
+        "Minye Wu",
+        "Ziwei Liu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T12:29:08+00:00",
+      "link": "https://arxiv.org/pdf/2612.03734v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "3DGS-guided multiview reconstruction of compositional indoor scenes",
+      "llm_evidence_cn": "高斯场引导的多视图组合式室内重建",
+      "llm_evidence": "高斯场引导的多视图组合式室内重建",
+      "canonical_evidence": "高斯场引导的多视图组合式室内重建",
+      "llm_tldr_en": "Splagent uses a shared 3D Gaussian scene and vision-language agents to discover small objects in calibrated indoor images, associate detections across views and organize individually editable reconstructed assets.",
+      "llm_tldr_cn": "室内物体级重建常遗漏只在少量视角中出现的小物体，导致场景虽然可渲染，却难以完整拆分为可编辑资产。论文以共享三维高斯场提供几何支撑，让视觉语言智能体检查已标定图像中的局部高清区域，再跨视图关联检测并整理场景级物体清单。摘要展示了从场景高斯表示组织组合式重建的流程，未给出量化结果；其多视图几何利用方式与主题相关，但核心目标不是表面精度或新视角成像。",
+      "llm_tldr": "室内物体级重建常遗漏只在少量视角中出现的小物体，导致场景虽然可渲染，却难以完整拆分为可编辑资产。论文以共享三维高斯场提供几何支撑，让视觉语言智能体检查已标定图像中的局部高清区域，再跨视图关联检测并整理场景级物体清单。摘要展示了从场景高斯表示组织组合式重建的流程，未给出量化结果；其多视图几何利用方式与主题相关，但核心目标不是表面精度或新视角成像。",
+      "llm_title_zh": "Splagent：三维高斯引导的组合式室内场景智能体发现与重建",
+      "llm_motivation_cn": "传统物体级室内重建容易遗漏仅出现在少量视图中的小型物体。",
+      "llm_method_cn": "利用共享高斯场关联已标定图像中的物体检测，并由视觉语言智能体整理资产清单。",
+      "llm_result_cn": "摘要说明可建立物体及其支持观测之间的联系，但未提供可核实的量化指标。",
+      "llm_conclusion_cn": "共享高斯几何能够支持多视图物体发现和可编辑的组合式场景表示。",
+      "llm_tags": [
+        "query:3dgs-nerf:composite"
+      ],
+      "matched_query_tag": "query:3dgs-nerf:composite",
+      "matched_query_text": "Papers central to 聚焦三维视觉、3D Gaussian Splatting (3DGS)、神经辐射场 (NeRF)、新视角合成、多视图三维表面重建、4D 动态高斯与前馈式三维重建（Feed-forward 3D）。, especially work that connects or combines: 3D Gaussian Splatting radiance field novel view synthesis rendering; Neural Radiance Fields NeRF implicit 3D representation rendering; dynamic 3D Gaussian Splatting 4D scene reconstruction deformable radiance field; 3D surface mesh reconstruction SDF 2D Gaussian Splatting multi-view geometry; feed-forward pose-free 3D reconstruction generalizable Gaussian splatting DUSt3R; 3D Gaussian Splatting for real-time novel view synthesis, anti-aliasing, model compression, and relighting; Accurate 3D surface, mesh, and normal reconstruction from multi-view images using 2D/3D Gaussian Splatting or neural SDF; Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving; Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views; Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF.",
+      "matched_requirement_id": "req-composite-3dgs-nerf",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.04915v1",
+      "source": "arxiv",
+      "title": "Wayfarer: Expanding Explorable 3D Worlds via Consistency-Driven Image Generation",
+      "abstract": "We present Wayfarer, a training-free method that builds and expands 3D Gaussian Splatting (3DGS) worlds from an image or text prompt, supporting all-direction viewing and exploration far from the starting position. Maintaining consistency over such expansion is challenging: video-based methods build 3D worlds from many frames, whose residual inconsistencies accumulate over long routes and blur the reconstruction, while a few wide-coverage panoramas from an image generator reconstruct sharply but can conflict when fused into a shared 3D world. Our key idea is to use the accumulated 3D world as both a condition for image generation and a reference for consistency verification. Given this condition, the image generator creates only unseen regions and missing detail, which avoids new inconsistency in observed content. A vision-language model (VLM) agent system further checks consistency in the generated panoramas and the updated 3D world. Its feedback guides repair and subsequent expansion, helping preserve previously observed content as the world grows. Experiments show that Wayfarer produces sharper and more complete worlds than existing methods over long routes. Wayfarer also supports user interaction, such as editing the world and guiding the direction of exploration.",
+      "authors": [
+        "Zhaorong Wang",
+        "Xingchao Yang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.GR"
+      ],
+      "published": "2026-12-03T03:37:11+00:00",
+      "link": "https://arxiv.org/pdf/2612.04915v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "explorable 3DGS world with all-direction novel viewpoints",
+      "llm_evidence_cn": "可全方位观看的可探索高斯三维世界",
+      "llm_evidence": "可全方位观看的可探索高斯三维世界",
+      "canonical_evidence": "可全方位观看的可探索高斯三维世界",
+      "llm_tldr_en": "Wayfarer expands explorable 3D Gaussian worlds from image or text prompts by generating unseen regions while conditioning on and checking consistency with the accumulated scene; it emphasizes generation rather than reconstruction.",
+      "llm_tldr_cn": "从单张图像或文本扩展可自由探索的三维世界时，多帧生成误差会沿长路径累积，而少量广覆盖全景图之间又可能相互矛盾。论文提出免训练的三维高斯世界扩展方法，以已经建立的场景同时约束新区域图像生成并检验一致性，使视角能够向初始位置之外延伸。摘要没有给出具体评测数值；其成果涉及高斯场的全方向观看，但主要任务是生成式世界扩展而非真实场景多视图重建。",
+      "llm_tldr": "从单张图像或文本扩展可自由探索的三维世界时，多帧生成误差会沿长路径累积，而少量广覆盖全景图之间又可能相互矛盾。论文提出免训练的三维高斯世界扩展方法，以已经建立的场景同时约束新区域图像生成并检验一致性，使视角能够向初始位置之外延伸。摘要没有给出具体评测数值；其成果涉及高斯场的全方向观看，但主要任务是生成式世界扩展而非真实场景多视图重建。",
+      "llm_title_zh": "Wayfarer：通过一致性驱动的图像生成扩展可探索三维世界",
+      "llm_motivation_cn": "生成式三维世界扩展易因连续帧误差累积或多张全景图冲突而失去一致性。",
+      "llm_method_cn": "以已构建的高斯世界作为生成条件与一致性参照，仅针对尚未观察区域扩展图像。",
+      "llm_result_cn": "摘要说明方法支持远离初始位置的全方向探索，但没有列出定量评测数据。",
+      "llm_conclusion_cn": "一致性约束可辅助可探索高斯世界的视角扩展，但生成目标不同于真实场景重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting radiance field novel view synthesis rendering",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.05243v1",
+      "source": "arxiv",
+      "title": "StreamOcc: 4D Gaussian Splatting for Stream Occupancy Forecasting",
+      "abstract": "Vision-based 4D occupancy forecasting provides future scene states for autonomous-driving planning. Existing methods typically predict discrete future frames through latent transition or motion propagation, making them sensitive to accumulated errors and fixed output timestamps. We propose StreamOcc, a direct 4D field modeling framework that represents the forecasting interval using structured 4D Gaussian primitives. Historical multi-view image features and the current ego state are used to iteratively refine Gaussian queries and anchors, forming a unified spatio-temporal field. Semantic occupancy at multiple target timestamps can then be sampled independently and in parallel without autoregressive rollout. The refined ego-state representation also supports future trajectory prediction. Experiments on Occ3D-nuScenes show that StreamOcc achieves the best average semantic mIoU among the compared methods, strong motion planning performance, and an inference speed of 8.0 FPS.",
+      "authors": [
+        "Ye Wu",
+        "Ruiqi Song",
+        "Nanxin Zeng",
+        "Junjie Cheng",
+        "Ximiao Li",
+        "Yunfeng Ai"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-03T08:32:24+00:00",
+      "link": "https://arxiv.org/pdf/2612.05243v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "4D Gaussian field for autonomous-driving occupancy forecasting",
+      "llm_evidence_cn": "面向自动驾驶占据预测的四维高斯时空场",
+      "llm_evidence": "面向自动驾驶占据预测的四维高斯时空场",
+      "canonical_evidence": "面向自动驾驶占据预测的四维高斯时空场",
+      "llm_tldr_en": "StreamOcc models future driving scenes as a structured 4D Gaussian field refined from historical multiview images and ego state, enabling occupancy queries at arbitrary timestamps without autoregressive rollout.",
+      "llm_tldr_cn": "自动驾驶中的未来占据预测通常逐帧推演，容易累积误差，也受固定预测时刻限制。StreamOcc利用历史多视角图像特征和当前自车状态，迭代优化结构化四维高斯，直接表示未来时段的时空场。该表示支持在多个目标时刻独立、并行查询语义占据，无需自回归展开。其任务侧重未来场景预测而非新视角渲染，但为动态高斯场景建模提供了可借鉴的方法。",
+      "llm_tldr": "自动驾驶中的未来占据预测通常逐帧推演，容易累积误差，也受固定预测时刻限制。StreamOcc利用历史多视角图像特征和当前自车状态，迭代优化结构化四维高斯，直接表示未来时段的时空场。该表示支持在多个目标时刻独立、并行查询语义占据，无需自回归展开。其任务侧重未来场景预测而非新视角渲染，但为动态高斯场景建模提供了可借鉴的方法。",
+      "llm_title_zh": "StreamOcc：用于连续占据预测的四维高斯泼溅",
+      "llm_motivation_cn": "逐帧预测未来占据状态容易累积误差，且难以灵活查询任意时刻的驾驶场景。",
+      "llm_method_cn": "结合历史多视角特征与自车状态，迭代优化高斯查询和锚点，构建统一的四维时空场。",
+      "llm_result_cn": "所建时空场支持对多个目标时刻独立并行地查询语义占据，避免自回归推演。",
+      "llm_conclusion_cn": "四维高斯可用于连续时空场建模，但本文主要解决占据预测，而非动态场景渲染。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    }
+  ]
+}

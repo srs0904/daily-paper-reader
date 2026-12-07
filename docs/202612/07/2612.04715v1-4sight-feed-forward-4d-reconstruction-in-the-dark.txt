@@ -1,0 +1,565 @@
+Title: 4Sight: Feed-Forward 4D Reconstruction in the Dark
+
+URL Source: https://arxiv.org/pdf/2612.04715v1
+
+Published Time: Fri, 04 Dec 2026 01:32:50 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# 4Sight: Feed-Forward 4D Reconstruction in the Dark 
+
+## Ruirui Lin Joanne Lin David Bull Nantheera Anantrasirichai 
+
+Visual Information Laboratory, University of Bristol, United Kingdom 
+
+Figure 1. Feed-forward 4D reconstruction on unseen, professionally filmed footage captured under moonlight. A tarsier jumps out of view through the top-left corner. Top: video depth; bottom: reconstructed 3D geometry and tracking. 4RC produces incorrect depth estimates, Any4D produces scattered motion trajectories, and the two-stage pipeline CID-Net + 4RC also fails to track the animal despite enhancement. In contrast, 4Sight produces cleaner geometry, suppresses noise, preserves the relative depth ordering of the tarsier, leaves and tree trunk, and tracks the animal’s motion with only 9.6M trainable parameters (0.63% of 4RC). 
+
+## Abstract 
+
+Feed-forward 4D reconstruction remains vulnerable to low light, particularly in 3D tracking. Although enhancement can improve visibility and depth estimation, it does not con-sistently restore accurate camera poses or 3D trajectories. We therefore introduce 4Sight , a parameter-efficient frame-work that adapts a pretrained 4D reconstruction model (4RC) to low-light videos while keeping its backbone and prediction heads frozen. With only 9.6M trainable parame-ters, 4Sight combines a Degradation-Conditioned Encoder (DCE), integrating low-rank updates with degradation-conditioned feature modulation, and Feature Refinement (FR) that refines the features read by the prediction heads. We further propose Clean-Twin Distillation, which transfers feature relations, camera geometry, and 3D motion from a frozen clean-video teacher, alongside ground-truth depth supervision. Across ten benchmarks, 4Sight reduces 4RC’s tracking error by 28–45% and pose error by 29%. On real low-light data, it reduces pose error by 39%, while a two-stage enhancement-and-reconstruction pipeline worsens it. Code will be released upon acceptance. 
+
+## 1. Introduction 
+
+Recovering scene geometry and motion from video is a fun-damental problem in computer vision, supporting applica-tions in robotics, autonomous navigation, immersive tech-nologies, and dynamic scene understanding. Recent feed-forward models have substantially advanced the joint esti-mation of 3D structure and camera poses directly from im-ages [43, 48]. Building on these advances, methods such as Any4D [20] and 4RC [32] extend reconstruction to dy-namic scenes by jointly estimating geometry and 3D motion to recover point trajectories over time. Reliable 4D recon-struction under low-light conditions is particularly relevant to nighttime autonomous navigation and robotic operation in dim environments, where systems must estimate spatial structure and track moving objects despite limited visibil-ity. However, existing models are primarily developed and evaluated on well-exposed videos, leaving their robustness to low-light conditions largely unexplored. Low-light video presents challenges beyond reduced brightness. Limited photon counts lead to poor signal-to-noise ratios, while sensor noise and image processing fur-ther obscure fine details, weaken local contrast, and dis-tort color information. Motion blur and spatially struc-tured noise can further complicate the recovery of reliable geometric features and temporal correspondences. These degradations affect video depth, camera pose, and 3D track-ing, with particularly severe performance losses in tracking (see Fig. 4). Although low-light enhancement can improve image visibility and recover some geometric information, it does not consistently restore accurate camera estimates 1arXiv:2612.04715v1 [cs.CV] 2 Dec 2026 or 3D trajectories, as shown in Fig. 1. This suggests that improving visual quality alone is insufficient for robust 4D reconstruction. Recent work has begun to address 3D reconstruction un-der low-light conditions. Dark3R [11] adapts pretrained ge-ometric representations to noisy raw images for structure from motion, while DarkVGGT [22] incorporates thermal observations for feed-forward depth and camera estimation. Low-light neural rendering methods, such as Luminance-GS [4] and L 2DGS [21], focus on novel-view synthesis, with the latter extending to dynamic scenes. These ap-proaches advance low-light reconstruction but do not di-rectly address the joint feed-forward recovery of video depth, camera pose, and 3D point trajectories from RGB video alone. These complementary outputs support a co-herent understanding of dynamic scenes, where depth cap-tures spatial structure, camera pose accounts for viewpoint changes, and 3D trajectories describe scene-point motion over time. Recovering them in a feed-forward model avoids per-scene optimization, supporting applications that require rapid perception from standard RGB cameras. However, joint recovery is particularly challenging in low light, where noise and poor visibility obscure both geometric cues and temporal correspondences. To address this problem, we introduce 4Sight , a feed-forward framework for 4D reconstruction from low-light RGB videos. Building on pretrained 4RC [32], we develop two complementary adaptation modules with only 9.6M trainable parameters (0.63% of 4RC). The Degradation-Conditioned Encoder (DCE) combines low-rank attention updates with frame-wise degradation conditioning to adapt intermediate representations to estimated degradation char-acteristics. The Feature Refinement (FR) modules combine degradation profiles with patch features to produce content-dependent, spatially varying modulation across multiple en-coder levels. This allows adaptation both within the en-coder and at the feature levels used for geometry and mo-tion prediction, while keeping the pretrained backbone and prediction-head weights frozen. We further introduce Clean-Twin Distillation to guide low-light adaptation using a frozen clean-video teacher. In-stead of directly matching individual features, we distill pairwise patch relationships between clean and degraded representations. Camera and 3D motion distillation, to-gether with ground-truth depth supervision, provide com-plementary training signals for the reconstruction tasks. We evaluate 4Sight across benchmarks covering video depth, camera pose, and dense and sparse 3D tracking under synthetic low-light degradations, alongside real low-light camera-pose evaluation. Our results demonstrate improve-ments over frozen 4RC across all evaluated task categories, with consistent gains over LoRA-adapted 4RC in dense 3D tracking and camera-pose estimation. We also reveal how reconstruction performance changes with degradation severity. Our contributions are summarized as follows: • To the best of our knowledge, 4Sight is the first feed-forward low-light 4D reconstruction method that jointly recovers video depth, camera pose, and 3D point trajec-tories from low-light RGB video. • We design a parameter-efficient adaptation frame-work that combines a Degradation-Conditioned Encoder (DCE) with Feature Refinement (FR). DCE integrates low-rank attention updates with frame-wise degradation conditioning, while FR enables spatially varying, content-dependent refinement of features. • We introduce Clean-Twin Distillation, which transfers re-lational feature information, camera geometry, and 3D motion from a pretrained clean-video teacher to guide low-light adaptation. 
+
+## 2. Related work 
+
+3D and 4D reconstruction Learning-based reconstruction methods increasingly replace components of traditional, computationally-expensive pipelines such as SfM [38] with direct geometric prediction. DUSt3R [46] predicts pair-wise pointmaps, while VGGT [43] supports multi-view reconstruction. MonST3R [54], π3 [48], DA3 [26] and CUT3R [44] further reconstruct geometry from dynamic scenes. However, per-frame geometry alone does not estab-lish temporal correspondences. Complementary tracking methods follow points over time, either in image space [19] or in 3D using depth priors [49], geometric features [52] or jointly learned geometry [50]. However, they follow sparse points and mostly rely on separate depth estimates or itera-tive refinement. Feed-forward 4D reconstruction methods instead com-bine geometry and motion estimation. St4RTrack [7] uses pairwise pointmap prediction for reconstruction and track-ing, while MoVieS [25] utilizes Gaussian primitives for dy-namic view synthesis and tracking. Any4D [20] and V-DPM [41] predict geometry and scene motion, while Trace Anything [31] represents 3D motion as continuous trajec-tory fields. D4RT [53] and 4RC [32] support querying point positions or motion across time. Point4D [15] extends re-construction to long videos through trajectory chaining with 3D queries. However, these methods are trained and eval-uated almost exclusively on well-exposed videos. Build-ing on these advances, we investigate low-light robustness and parameter-efficient adaptation of a pretrained 4D recon-struction model, focusing on both geometry and tracking. 
+
+Low-light enhancement and reconstruction. Low-light enhancement methods restore visibility with learned mod-els ranging from CNNs and Transformers to diffusion and state-space architectures [2, 16, 24, 33, 51], and video meth-2ViT Encoder  
+
+> LoRA
+> VDP-Net
+> ViT Encoder Head
+> Depth
+> Camera
+> Motion
+> \(\hat{\Phi}\)
+
+4RC 
+
+> \(\mathcal L_{\mathrm{gram}}\)
+> \(\mathcal L_{\mathrm{depth}}\)
+> \(\mathcal L_{\mathrm{cam}}\)
+> \(\mathcal L_{\mathrm{motion}}\)
+> Head
+> \(D^{gt}\)
+
+4Sight    
+
+> 🔥
+> \(\Delta X, \hat{D}, \hat{\theta}\)
+> MLP
+> DCE
+> DCE : Degradation-Conditioned Encoder
+> FR : Feature Refinement
+> FR
+> FR
+> FR
+> FR
+> Clean Clip \( \mathbf{I} \)
+> Degraded Clip
+> MLP
+> \( \tilde{\mathbf{I} }\)
+> \(F_1\)
+> \(F_2\)
+> \(F_3\)
+> \(F_4\)
+> \(F'_1\)
+> \(F'_2\)
+> \(F'_3\)
+> \(F'_4\)
+> \(F_\ell^T\) \(\Delta X^T\) \(\hat\theta^T\)
+
+Figure 2. Overview of 4Sight . A frozen VDP-Net estimates degradation parameters from the low-light input to condition the Degradation-Conditioned Encoder (DCE) and Feature Refinement (FR) modules. DCE incorporates LoRA and degradation-conditioned modulation into the pretrained encoder, while four independently parameterized FR modules refine the exported patch features before reconstruction. During training, a frozen 4RC teacher provides clean-reference supervision through feature-relation, motion, and camera distillation, alongside ground-truth depth supervision. 
+
+ods utilize temporal alignment or recurrent design to reduce flickering [12, 14, 29, 45]. They restore image quality, but do not consistently translate into better geometry or track-ing. Reconstruction in low light has mostly relied on per-scene optimization: NeRF and Gaussian-splatting methods reconstruct static scenes from raw [17, 34] or sRGB [3, 4] images with known camera poses, and L 2DGS [21] further extends this to dynamic scenes, targeting view synthesis rather than feed-forward geometry or tracking predictions. More recently, feed-forward models have been adapted to low light. Dark3R [11] adapts MASt3R [23] to noisy raw images by distilling features from clean-image inputs, and shows that frame-wise denoising breaks multi-view consis-tency. DarkVGGT [22] adapts a frozen VGGT [43] with LoRA and a paired thermal stream to estimate depth and pose. Despite these advances, jointly recovering geome-try, camera motion, and 3D point trajectories from low-light video remains challenging. Noise and reduced visi-bility complicate temporal correspondence, particularly in the presence of scene motion and occlusion. We address this problem by adapting a pretrained feed-forward 4D re-construction model to recover depth, camera pose, and 3D point trajectories from RGB video alone. 
+
+## 3. Methodology 
+
+Given a batch of low-light videos ˜I ∈ RB×T ×3×H×W ,where B denotes the batch size, T the sequence length, and H × W the spatial resolution, we aim to jointly re-cover video depth, camera parameters, and 3D point trajec-tories. We build upon 4RC [32], a feed-forward model for joint geometry and motion reconstruction. However, its per-formance degrades significantly under low-light conditions, where noise and reduced visibility compromise geometric and motion estimation, as shown in Fig. 1. As illustrated in Fig. 2, the proposed 4Sight is aparameter-efficient adaptation framework comprising aDegradation-Conditioned Encoder (DCE) and Feature Re-finement (FR). DCE combines LoRA-based attention adap-tation with frame-wise degradation conditioning, while FR fuses clip-level degradation descriptors with local patch fea-tures to generate spatially varying, content-dependent mod-ulation maps. We train only the inserted adaptation mod-ules, totaling 9.63M trainable parameters while keeping the pretrained backbone and prediction heads frozen. During training, we construct paired clean and degraded videos (I, ˜I) using the degradation synthesis pipeline of ELVIS [27], with parameters sampled from a statistical bank estimated from a set of real low-light videos. Since the type and severity of low-light degradations vary across videos and frames, we explicitly condition the adaptation modules on an estimated degradation profile, enabling fea-ture modulation to adapt to the input conditions. We employ a pretrained, unsupervised frozen VDP-Net [27] to estimate a degradation profile ˆΦ from the degraded video: 
+
+ˆΦ = EVDP (˜I) ∈ [0 , 1] B×T ×9. (1) The first six dimensions, denoted ˆϕc, characterize clip-level degradation properties: exposure, shot noise, read noise, quantization, banding magnitude, and banding angle. The remaining three, ˆϕb, describe frame-dependent blur through two scale parameters and an orientation angle, so that ˆΦ =[ ˆϕc, ˆϕb]. DCE is conditioned on all degradation parameters to adapt encoder features to both clip-level degradations and frame-specific blur. Since FR operates on these already con-ditioned features, we condition it only on ˆϕc, which gives 3it a degradation context that is consistent across frames. Frame-specific blur can still influence refinement through the DCE features, which FR combines with ˆϕc to generate content-dependent spatial modulation. This is further sup-ported in Tab. 4. 
+
+3.1. Degradation-Conditioned Encoder (DCE) 
+
+The DCE combines low-rank adaptation (LoRA) [13] with degradation-conditioned modulation. While LoRA pro-vides weight updates shared across inputs, the modulator enables feature adaptation to the degradation profile of each frame. LoRA is applied to the query-key-value and output projections of each attention block, while a shared condi-tioning MLP mapper combines the nine estimated degra-dation descriptors with learned block embeddings to gen-erate scale, shift, and gate vectors for the attention and feed-forward branches. These parameters are broadcast across tokens within each frame, including camera and time tokens. Following the affine modulation mechanism in PixIE [30], we define the modulation as 
+
+Mod( z; s, b) = (1 + s) ⊙ z + b, (2) where z denotes the features being modulated, and s and b
+
+are the predicted scale offsets and shifts. Let h denote the input tokens to the transformer block and u the intermedi-ate features after attention. With g denoting the predicted residual gates, the adapted block is formulated as 
+
+u = h + (1 + ga) ⊙ LS 1
+
+h
+
+Attn LoRA 
+
+ Mod(LN 1(h); sa, ba)i
+
+,
+
+hout = u + (1 + gf ) ⊙ LS 2
+
+h
+
+FFN  Mod(LN 2(u); sf , bf )i
+
+.
+
+(3) Here, a and f denote the attention and feed-forward branches, respectively. LN and LS are the original frozen LayerNorm and LayerScale operations. We adopt identity-centered modulation with zero-initialized conditioning out-puts and LoRA updates, preserving the pretrained compu-tation at initialization. Following 4RC [32], we adopt the ViT encoder with alternating frame-wise and global attention, incorporating camera and time tokens for geometry and motion decod-ing. As in 4RC, we extract four levels of patch features 
+
+{Fℓ}ℓ∈Λ from encoder blocks {19 , 27 , 33 , 39 }, where Λ = 
+
+{1, 2, 3, 4} indexes the exported feature levels. These fea-tures are further refined, while camera and time tokens by-pass the separate feature adapters. 
+
+3.2. Feature Refinement (FR) 
+
+We refine the four exported feature levels using independent modulation-based adapters, each combining degradation-conditioned modulation with gated residual processing and channel attention. All adapters operate on the same patch-grid resolution, with their outputs fed to the pretrained pre-diction heads. At each level ℓ, the exported features Fℓ are projected into a compact representation xℓ. The six clip-level degra-dation descriptors are broadcast over the patch grid and fused with xℓ to obtain a conditioning feature qℓ. A convo-lutional mapper generates spatially varying scale, shift, and gate maps for the two residual branches. Using the modula-tion operator in Eq. (2), the refinement is given by 
+
+yℓ = xℓ + gaℓ ⊙ Attn ℓ
+
+h
+
+Mod  RN 1(xℓ); saℓ , baℓ
+
+i
+
+,
+
+x′ 
+
+> ℓ
+
+= yℓ + gfℓ ⊙ FFN ℓ
+
+h
+
+Mod  RN 2(yℓ); sfℓ , bfℓ
+
+i
+
+,
+
+(4) where RN denotes RMSNorm, Attn used here employs transposed channel attention for efficient feature refine-ment. Unlike the frame-wise conditioning in DCE, FR gen-erates spatially varying modulation maps over the patch grid, enabling location-dependent feature refinement. The refined features are obtained through a projected residual correction: 
+
+F′ 
+
+> ℓ
+
+= Fℓ + Restore ( Pout ,ℓ (x′ 
+
+> ℓ
+
+− xℓ)) , (5) where Pout ,ℓ projects the correction back to the original channel dimension. We retain the pretrained geometry, camera, and motion heads of 4RC and freeze their weights to preserve their learned mappings from features to geometry and motion. The geometry head predicts depth ˆD and rays from the four refined feature levels, while the camera head estimates cam-era parameters ˆθ from the final camera token. The motion decoder combines the refined features and time tokens to predict 3D displacement ∆X for a selected query frame and target time. Adding these displacements to the query-frame 3D positions yields point trajectories. 
+
+Complementary roles of DCE and FR. The two modules differ in where they act and in the granularity of their mod-ulation. DCE acts inside every encoder block, before the global-attention layers that relate frames, and applies one set of modulation vectors per frame, shared by all tokens including the camera and time tokens. It adapts the encoder to degradation that is uniform within a frame, such as ex-posure, noise level and frame-specific blur. FR acts on the four feature levels read by the heads and predicts a separate modulation at each patch location from the features and the clip-level profile ˆϕc. This is motivated by the characteristics of low-light noise within a frame, such that shot noise grows with the signal, so dark regions have a lower signal-to-noise ratio (SNR) than bright ones, and banding is spatially struc-tured. 43.3. Clean-Twin Distillation 
+
+We train 4Sight using paired clean and degraded videos in a teacher–student framework, where T and S denote teacher and student predictions, respectively. The frozen pretrained 4RC teacher processes the clean video as shown in Fig. 2, while the adapted student receives its degraded counterpart. Clean-Twin Distillation combines feature-relation, 3D mo-tion, and camera supervision from the teacher, alongside ground-truth depth supervision. The overall objective is 
+
+L = Ldepth + λg Lgram + λmLmotion + λcLcam , (6) where λg , λm and λc weight the feature-relation, motion and camera distillation terms. 
+
+Depth supervision. Following the scale-invariant depth formulation [6], we supervise predicted depth using an ℓ1
+
+loss on centered log-depth residuals: 
+
+Ldepth = 1
+
+|V| 
+
+X
+
+> i∈V
+
+|ri − ¯r|, ri = log ˆDi − log Dgt  
+
+> i
+
+, (7) where V contains all valid pixels across the clip and ¯r is their mean residual. Centering over the entire clip removes a single global scale offset shared by all frames. 
+
+Feature-relation distillation. Unlike point-wise feature matching used in Dark3R [11], we distill pairwise patch re-lationships following the Gram anchoring [39]. For each layer ℓ ∈ Λ and frame t, we ℓ2-normalize patch features along the channel dimension and construct a Gram matrix 
+
+Gℓ,t = ¯Fℓ,t ¯F⊤
+
+> ℓ,t
+
+, encoding pairwise cosine similarities. We minimize 
+
+Lgram = 1
+
+|Λ|| Ω|
+
+X
+
+> ℓ∈Λ
+
+X
+
+> t∈Ω
+
+∥GS 
+
+> ℓ,t
+
+− GT
+
+> ℓ,t
+
+∥2
+
+> F
+
+P 2 , (8) where Ω denotes the sampled frames and P is the number of patch tokens. The student Gram matrices are computed from FR-refined features F′
+
+> ℓ
+
+, while the teacher matrices use the corresponding clean encoder features FT 
+
+> ℓ
+
+. This pre-serves within-frame feature relationships without requiring individual feature alignment between clean and degraded representations. 
+
+3D motion distillation. We distill 3D displacement pre-dictions using a shared randomly selected query frame for teacher and student. To account for scale ambiguity, each model’s displacement is normalized by its own me-dian query-frame depth: d∆X mi,t = ∆ Xmi,t / sg( dmq ), where 
+
+m ∈ { S, T}, dmq denotes the median query-frame depth, and sg stops gradients. For dynamic sequences, we select query points with the largest normalized teacher motion and minimize a confidence-weighted 3D endpoint error: 
+
+Lmotion =
+
+P 
+
+> (i,t )∈M
+
+wi,t ∥ d∆XS 
+
+> i,t
+
+− d∆XT
+
+> i,t
+
+∥2
+
+P 
+
+> (i,t )∈M
+
+wi,t 
+
+, (9) where wi,t denotes teacher confidence and M contains the selected point-frame pairs, excluding the query frame and low-confidence predictions. For static-scene datasets, we instead supervise all points toward zero displacement with uniform weights, avoiding the distillation of spurious teacher motion. 
+
+Camera distillation. We distill camera geometry using the teacher’s predicted camera parameters ˆθT
+
+as supervision. The loss combines relative rotation, scale-normalized trans-lation, and field-of-view (FoV) supervision: 
+
+Lcam = 1
+
+T − 1
+
+> T
+
+X
+
+> t=2
+
+∥RS 
+
+> t
+
+− RT 
+
+> t
+
+∥F + pS
+
+> t
+
+dS − pT
+
+> t
+
+dT 2
+
+!
+
++ 1
+
+T
+
+> T
+
+X
+
+> t=1
+
+∥f S 
+
+> t
+
+− f T 
+
+> t
+
+∥1,
+
+(10) where Rmt and pmt denote the rotation and translation rela-tive to the first-frame camera derived from ˆθm
+
+, f mt contains the horizontal and vertical FoVs, and dm is the median clip depth, with m ∈ { S, T}. The depth scales are detached from gradient computation. 
+
+## 4. Experiments 
+
+Low-light synthesis. Given the limited availability of real low-light benchmarks with full 4D ground truth, we use ELVIS [27] to synthesize degradations for both training and evaluation. ELVIS samples exposure, shot, read, quantiza-tion and banding noise, and blur parameters from a bank of 17k degradation profiles estimated from real low-light videos across four datasets: DID [8], SDSD [45], BVI-RLV [28], and LMOT [47]. Degradations are applied to RGB frames at native resolution, preserving all ground truth. We additionally evaluate on the real low-light 3D benchmark of Dark3R [11] (Figure 5 and Tab. 3) and a pro-fessionally filmed real low-light footage (Figure 1). 
+
+Benchmarks and baselines. Following 4RC [32] settings, we evaluate video depth on Sintel [1], Bonn [35], and KITTI [9] (AbsRel, δ < 1.25 ), camera pose on TUM-dynamics [40] and ScanNet [5] (ATE, RPE t, RPE r ), and dense tracking on Kubric [10] and Waymo [42] and sparse tracking on PointOdyssey [55], ADT [36], and PStudio [18] (APD, EPE), using synthetically degraded test inputs. We compare against feed-forward 3D/4D reconstruction mod-els, 3D trackers, and enhancement-then-reconstruction two-stage pipelines. For the latter, we apply the image enhancers Zero-DCE++ [24] (unsupervised) and CID-Net [51], and the video enhancer SDSD-Net [45], before 4RC. CID-Net and SDSD-Net are retrained on the same ELVIS degra-dations as 4Sight, while Zero-DCE++ uses its released weights. For Dark3R, we use its released weights with 5Table 1. Evaluation of 4D reconstruction through dense and sparse 3D point tracking under synthetic low-light degradation. Red, orange, and yellow highlight the best, second-best, and third-best results in each column, respectively. “–” indicates not available.                                                                                                                                    
+
+> Dense Tracking Sparse Tracking Kubric Waymo PO ADT PStudio Method APD ↑EPE ↓APD ↑EPE ↓APD ↑EPE ↓APD ↑EPE ↓APD ↑EPE ↓
+> SpatialTrackerV2 [50] ––––61.27 0.6831 82.44 0.3102 70.72 0.3247 St4RTrack [7] ––––47.57 0.8120 66.59 0.4823 63.39 0.4197 V-DPM [41] 56.33 3.3816 38.70 2.6646 75.62 0.3025 84.10 0.2116 87.02 0.1310 Trace Anything [31] 42.78 3.6875 17.23 7.8319 43.12 1.1390 70.93 0.4312 58.87 0.4522 Any4D [20] 38.39 3.6533 14.07 7.2866 53.08 0.8350 69.68 0.4222 69.59 0.3116 Zero-DCE++ [24] +4RC 59.99 2.4910 43.26 3.5080 60.25 0.7007 80.94 0.2990 73.27 0.2972 CID-Net [51] +4RC 63.01 1.9403 43.03 3.6867 75.77 0.4174 83.26 0.2330 76.72 0.2645 SDSD-Net [45] +4RC 59.42 2.3732 43.32 3.2217 65.31 0.5916 80.52 0.3048 81.86 0.1987 4RC [32] 62.00 2.0525 44.66 2.9897 67.84 0.6056 83.72 0.2495 78.04 0.2359 4RC (LoRA) 73.92 1.2696 47.90 2.2663 78.51 0.3580 89.00 0.1271 84.12 0.1706 4Sight (Ours) 77.75 1.1834 49.26 2.1560 80.24 0.3305 87.84 0.1473 85.41 0.1596
+
+Figure 3. Qualitative 4D reconstruction under low light on DAVIS [37]. All methods receive only the low-light video input (left). Re-constructed geometry at the first and last frames is rendered from a novel viewpoint, alongside dynamic object trajectories shown as rainbow-colored paths. Point clouds are colored using the clean frames for better visibility. 
+
+MASt3R’s dense global alignment. We also include LoRA-adapted 4RC trained on the same data. 
+
+Training. We train on the seven 4RC datasets [32] (PointOdyssey, Dynamic Replica, Kubric, Waymo, DL3DV, ScanNet++, and MVS-Synth) using the original sampling ratios. With the 4RC backbone and heads frozen, DCE and FR in total add only 9.6M trainable parameters (0.63% of 4RC), alongside a frozen 11.2M-parameter VDP-Net. We use LoRA (rank 8, α = 16 ), λg = 3,
+
+λm = 20 , and λc = 0 .1, and train with AdamW (learning rate 10 −4) for 100k iterations on a single NVIDIA GH200. Further implementation details are in Supp. Sec. A. 
+
+4.1. 4D Reconstruction 
+
+3D tracking. Table 1 shows that enhancing the input recov-ers little of the tracking accuracy. Retrained on our degra-dations, CID-Net reduces Kubric EPE only slightly (2.05 to 1.94), and both CID-Net and SDSD-Net increase Waymo EPE compared with 4RC on degraded inputs. 4Sight re-duces the EPE of 4RC by 28–45% across all five datasets and ranks first or second on every metric, with the largest APD gains on Kubric (15.8 points) and PO (12.4 points). V-DPM remains stronger on PO EPE and PStudio, and 4RC with LoRA on ADT, but both fall clearly behind 4Sight on dense tracking. Figure 3 further compares 4D reconstructions qualita-tively on DAVIS videos under our synthetic low-light. Al-though V-DPM and CID-Net + 4RC recover object trajec-tories, their reconstructed geometry is severely distorted. In the top row, both methods stretch the buildings along the viewing rays, and CID-Net + 4RC folds the left build-ing into the street. In the bottom row, both bend the back-ground building towards the crowd into a curved surface. CID-Net brightens the frames but leaves residual noise and color shifts, which propagate into the 4RC reconstruction. In contrast, 4Sight keeps the building planar and behind the crowd, recovers the layout of the roundabout, and pro-duces trajectories close to those of 4RC on clean input (ref-6Table 2. Video depth and camera pose estimation under synthetic low-light degradation. Red, orange, and yellow highlight the best, second-best, and third-best results in each column, respectively.                                                                                                                                                                                                               
+
+> Video Depth Camera Pose Sintel Bonn KITTI TUM-dynamics ScanNet Method AbsRel ↓δ < 1.25 ↑AbsRel ↓δ < 1.25 ↑AbsRel ↓δ < 1.25 ↑ATE ↓RPE t↓RPE r↓ATE ↓RPE t↓RPE r↓
+> VGGT [43] 0.4160 51.33 0.0770 92.75 0.0889 93.74 0.0169 0.0117 0.3333 0.0441 0.0190 0.4279
+> π3[48] 0.2950 65.20 0.0434 97.33 0.0525 97.31 0.0147 0.0100 0.3191 0.0339 0.0140 0.3617 DA3 [26] 0.3239 62.82 0.0960 89.85 0.0744 94.72 0.0175 0.0113 0.3308 0.0348 0.0149 0.4158 Any4D [20] 0.4329 50.71 0.0665 96.43 0.1122 89.80 0.0579 0.0364 0.9250 0.1137 0.0553 1.8526 V-DPM [41] 0.3541 57.89 0.0533 96.95 0.1065 90.35 0.0156 0.0111 0.3548 0.0431 0.0169 0.4864 DUSt3R [46] 0.7039 40.06 0.3336 55.96 0.2293 75.11 0.1759 0.0811 12.0267 0.1541 0.0991 3.4054 MASt3R [23] 0.5981 44.88 0.1877 75.18 0.1238 86.14 0.1220 0.0834 7.7558 0.1226 0.0738 2.0045 Dark3R [11] 0.5799 45.43 0.1988 73.39 0.2001 68.74 0.1240 0.0826 3.9560 0.1102 0.0607 1.4571 Zero-DCE++ [24] +4RC 0.4497 50.87 0.1121 87.45 0.0969 92.22 0.0242 0.0108 0.3486 0.0357 0.0143 0.5640 CID-Net [51] +4RC 0.3017 58.52 0.0514 95.89 0.0842 94.79 0.0209 0.0140 0.3524 0.0326 0.0132 0.6612 SDSD-Net [45] +4RC 0.4253 55.71 0.1146 87.44 0.0906 93.32 0.0144 0.0098 0.3253 0.0339 0.0142 0.4967 4RC [32] 0.4312 58.88 0.0659 94.55 0.0904 93.15 0.0171 0.0101 0.3313 0.0328 0.0136 0.4154 4RC (LoRA) 0.3057 56.28 0.0525 96.95 0.0653 96.30 0.0129 0.0104 0.3291 0.0331 0.0137 0.4108 4Sight (Ours) 0.3485 56.36 0.0537 97.15 0.0661 95.42 0.0121 0.0102 0.3180 0.0315 0.0128 0.3958 510 15 SNR (dB) 11.5 2Relative error
+> Depth (Sintel)
+> 10 15 SNR (dB) 11.5 234
+> Pose (TUM)
+> 10 15 SNR (dB) 11.5 234
+> Dense tracking (Kubric)
+> 510 15 SNR (dB) 11.5 234
+> Sparse tracking (PO)
+> Reference (4RC on clean input) 4RC CID-Net + 4RC 4RC (LoRA) 4Sight (Ours)
+
+Figure 4. Robustness to noise level. Lower and flatter is better. Errors are relative to the reference, frozen 4RC on the clean version of the same clip (1 = clean-input performance). Metrics: AbsRel (Sintel), ATE (TUM), EPE (Kubric, PO). 
+
+erence). Additional quantitative and qualitative results are in Supp. Secs. B and C. 
+
+Depth and camera pose estimation. As shown in Tab. 2, 4Sight reduces depth AbsRel relative to 4RC by 19%, 19%, and 27% on Sintel, Bonn, and KITTI, respectively. While 
+
+π3 achieves the best depth accuracy, it uses more than twice the 3D training data, noted by 4RC [32], whose training datasets we also adopt. Enhancement is most effective for depth. CID-Net achieves lower Sintel AbsRel than 4Sight (0.302 vs. 0.349), but worsens TUM pose estimation rela-tive to 4RC (ATE 0.0209 vs. 0.0171). In contrast, 4Sight achieves the lowest ATE on both TUM-dynamics (0.0121, a 29% reduction over 4RC) and ScanNet. The adaptation modules also transfer beyond 4RC. Applying DCE and FR to a frozen π3 with the same training recipe improves low-light depth and real-world pose by 9% and 20%, respec-tively, over LoRA fine-tuning (Supp. Sec. B). 
+
+Robustness to noise level. Figure 4 reports errors relative to 4RC on the clean version of the same clip, as a function of SNR, measured in the sRGB domain against brightness-matched clean frames. As SNR decreases, the error of 4RC rises steeply for tracking, and enhancement does not prevent this: CID-Net + 4RC degrades sharply in pose and tracking at the lowest SNR. 4Sight stays closest to clean-input per-formance across all four tasks, with the flattest curves on dense and sparse tracking. 
+
+Real low-light evaluation. We further evaluate generaliza-tion on real low-light captures. On professionally filmed footage (Fig. 1), 4Sight suppresses noise in the recon-structed geometry and produces the most coherent depth and trajectories among the compared methods. For quan-titative evaluation, we use Dark3R’s low-light 3D bench-mark [11], unseen during training by all feed-forward mod-els, whereas Dark3R’s released weights are trained on it. Although CID-Net and 4Sight use the same synthetic ELVIS degradations for training, only 4Sight recovers the scene structure in Fig. 5: 4RC and CID-Net + 4RC pro-duce over-smoothed depth that misses the foreground ob-ject, while Dark3R recovers the coarse layout with blocky artifacts. Table 3 further shows that enhancement increases 7Figure 5. Depth on a real low-light capture from the Dark3R [11]. 4RC and CID-Net + 4RC lose the scene structure, and Dark3R re-covers the layout with blocky artifacts. 4Sight, which is trained only on synthetic degradations and sees no Dark3R data, recovers the foreground object and the window structure most clearly. Table 3. Camera pose estimation on the real low-light Dark3R [11]. 
+
+Method Input ATE ↓ RPE t ↓ RPE r ↓
+
+Feed-forward 
+
+VGGT [43] sRGB 0.154 0.150 0.676 DA3 [26] sRGB 0.157 0.153 0.534 
+
+π3 [48] sRGB 0.103 0.097 0.369 V-DPM [41] sRGB 0.170 0.136 0.718 CID-Net [51] + 4RC sRGB 0.125 0.096 0.491 4RC [32] sRGB 0.097 0.079 0.395 4RC (LoRA) sRGB 0.055 0.051 0.315 4Sight (Ours) sRGB 0.059 0.049 0.278 
+
+Per-scene optimisation 
+
+Dark3R sRGB 0.052 0.042 0.226 Dark3R RAW 0.032 0.018 0.106 
+
+4RC’s ATE from 0.097 to 0.125, whereas 4Sight reduces it to 0.059 and achieves the lowest relative pose errors among feed-forward methods. Dark3R remains more accurate, as it takes raw input, is trained on this dataset and optimizes each scene; with sRGB input, its ATE (0.052) is close to that of 4Sight. Further real low-light evaluations and failure cases are in Supp. Secs. B and C. 
+
+4.2. Ablation Studies 
+
+Components. In Tab. 4, adding degradation conditioning to LoRA (DCE) improves tracking on both datasets, rais-ing Kubric APD from 73.92 to 77.23 and reducing PO EPE from 0.358 to 0.334, while adding FR gives the best APD on both. Table 4(b) supports our choice of degradation param-eters. Removing blur parameters from DCE gives the low-est Kubric APD among conditioning variants (75.80), con-ditioning FR on all nine parameters is also worse (76.11), and removing conditioning from FR or both modules low-ers Kubric APD by 1.1–1.4 points. Camera pose on TUM varies little across variants (ATE 0.0116–0.0129), indicat-ing that conditioning mainly benefits tracking. 
+
+Table 4. Ablation under synthetic low-light degradation. In (b), each module receives the clip-level parameters ˆϕc, the blur pa-rameters ˆϕb, both, or none ( ✗); “–” means the module is not used. Conditioning Kubric PO TUM Method DCE FR APD ↑ EPE ↓ APD ↑ EPE ↓ ATE ↓                                                                
+
+> Frozen 4RC ––62.00 2.0525 67.84 0.6056 0.0171
+> (a) Components
+> LoRA ––73.92 1.2696 78.51 0.3580 0.0129 LoRA + FR –ˆϕc76.42 1.2212 80.03 0.3345 0.0122 DCE (LoRA + cond.) ˆϕc,ˆϕb–77.23 1.1783 80.18 0.3341 0.0120
+> (b) Conditioning inputs
+> ✗✗76.69 1.2193 79.88 0.3344 0.0116
+> ˆϕcˆϕc75.80 1.2296 78.85 0.3579 0.0119
+> ˆϕc,ˆϕb✗76.40 1.2347 79.70 0.3221 0.0120
+> ˆϕc,ˆϕbˆϕc,ˆϕb76.11 1.2436 79.57 0.3304 0.0123 Full (DCE + FR) ˆϕc,ˆϕbˆϕc77.75 1.1834 80.24 0.3305 0.0121
+
+Table 5. Loss ablation under synthetic low-light degradation. 
+
+Sintel TUM Kubric PO Training AbsRel ↓ ATE ↓ APD ↑ EPE ↓ APD ↑Ldepth only 0.3078 0.0113 74.39 1.2415 79.26 w/o Ldepth 0.3504 0.0125 76.57 1.2474 77.85 w/o Lgram 0.3427 0.0121 76.12 1.1899 80.01 w/o Lmotion 0.3605 0.0126 75.28 1.2271 79.74 w/o Lcam 0.3488 0.0150 74.18 1.2344 80.36 Full 0.3485 0.0121 77.75 1.1834 80.24 
+
+Losses. Table 5 shows a trade-off between tasks. Train-ing with Ldepth alone gives the best Sintel depth (AbsRel 0.308) and TUM pose but weaker tracking. Among the distillation terms, removing Lcam causes the largest drops, raising TUM ATE from 0.0121 to 0.0150 and lowering Kubric APD from 77.75 to 74.18, followed by Lmotion 
+
+(75.28) and Lgram (76.12). Ground-truth depth supervision remains important for sparse tracking, as removing it lowers PO APD to 77.85. The full objective gives the best Kubric tracking at some cost to depth accuracy, favoring the task that separates 4D reconstruction from per-frame geometry. 
+
+## 5. Conclusion 
+
+We presented 4Sight, a parameter-efficient framework for feed-forward 4D reconstruction from low-light RGB video. Combining a degradation-conditioned encoder, feature re-finement, and Clean-Twin Distillation, it adapts a pretrained model with its backbone and heads frozen. 4Sight reduces 4RC’s tracking error by 28–45% across five benchmarks, improves depth and pose, and generalizes zero-shot to real low-light captures, reducing pose error by 39%. Gains over LoRA remain task-dependent, while real low-light depth and tracking lack quantitative ground truth. Collecting real low-light 4D benchmarks is an important next step. 8Acknowledgments 
+
+This work was supported by the UKRI MyWorld Strength in Places Programme (SIPF00006/1). 
+
+## References 
+
+[1] Daniel J. Butler, Jonas Wulff, Garrett B. Stanley, and Michael J. Black. A naturalistic open source movie for opti-cal flow evaluation. In ECCV , pages 611–625, Berlin, Hei-delberg, 2012. Springer Berlin Heidelberg. 5 [2] Yuanhao Cai, Hao Bian, Jing Lin, Haoqian Wang, Radu Tim-ofte, and Yulun Zhang. Retinexformer: One-stage retinex-based transformer for low-light image enhancement. In 
+
+ICCV , pages 12504–12513, 2023. 2 [3] Ziteng Cui, Lin Gu, Xiao Sun, Xianzheng Ma, Yu Qiao, and Tatsuya Harada. Aleth-nerf: Illumination adaptive nerf with concealing field assumption. In AAAI , 2024. 3 [4] Ziteng Cui, Xuangeng Chu, and Tatsuya Harada. Luminance-gs: Adapting 3d gaussian splatting to chal-lenging lighting conditions with view-adaptive curve adjustment. In CVPR , 2025. 2, 3 [5] Angela Dai, Angel X. Chang, Manolis Savva, Maciej Hal-ber, Thomas Funkhouser, and Matthias Nießner. Scannet: Richly-annotated 3d reconstructions of indoor scenes. In 
+
+CVPR , 2017. 5 [6] David Eigen, Christian Puhrsch, and Rob Fergus. Depth map prediction from a single image using a multi-scale deep net-work. In NeurIPS , page 2366–2374. MIT Press, 2014. 5 [7] Haiwen Feng*, Junyi Zhang*, Qianqian Wang, Yufei Ye, Pengcheng Yu, Michael J. Black, Trevor Darrell, and Angjoo Kanazawa. St4rtrack: Simultaneous 4d reconstruction and tracking in the world. In ICCV , 2025. 2, 6 [8] Huiyuan Fu, Wenkai Zheng, Xicong Wang, Jiaxuan Wang, Heng Zhang, and Huadong Ma. Dancing in the dark: Abenchmark towards general low-light video enhancement. In 
+
+ICCV , pages 12877–12886, 2023. 5 [9] A Geiger, P Lenz, C Stiller, and R Urtasun. Vision meets robotics: The kitti dataset. Int. J. Rob. Res. , page 1231–1237, 2013. 5 [10] Klaus Greff, Francois Belletti, Lucas Beyer, Carl Doersch, Yilun Du, Daniel Duckworth, David J Fleet, Dan Gnanapra-gasam, Florian Golemo, Charles Herrmann, Thomas Kipf, Abhijit Kundu, Dmitry Lagun, Issam Laradji, Hsueh-Ti (Derek) Liu, Henning Meyer, Yishu Miao, Derek Nowrouzezahrai, Cengiz Oztireli, Etienne Pot, Noha Rad-wan, Daniel Rebain, Sara Sabour, Mehdi S. M. Sajjadi, Matan Sela, Vincent Sitzmann, Austin Stone, Deqing Sun, Suhani Vora, Ziyu Wang, Tianhao Wu, Kwang Moo Yi, Fangcheng Zhong, and Andrea Tagliasacchi. Kubric: a scal-able dataset generator. CVPR , 2022. 5 [11] Andrew Y Guo, Anagh Malik, SaiKiran Tedla, Yutong Dai, Yiqian Qin, Zach Salehe, Benjamin Attal, Sotiris Nousias, Kyros Kutulakos, and David B. Lindell. Dark3r: Learning structure from motion in the dark. In CVPR , 2026. 2, 3, 5, 7, 8[12] Jinhong He, Minglong Xue, Wenhai Wang, and Mingliang Zhou. Optimizing a 4d lookup table for low-light video en-hancement via wavelet priori. IEEE TMM , 2026. 3 [13] Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. LoRA: Low-rank adaptation of large language models. In 
+
+ICLR , 2022. 4 [14] Guoxi Huang, Ruirui Lin, et al. BVI-Mamba: Video en-hancement using a visual state-space model for low-light and underwater environments. In Proc. SPIE , 2025. 3 [15] Minsik Jeon, Jay Karhade, Deva Ramanan, and Shubham Tulsiani. Point4d: Long-range 4d motion reconstruction. 
+
+NeurIPS , 2026. 2 [16] Hai Jiang, Ao Luo, Haoqiang Fan, Songchen Han, and Shuaicheng Liu. Low-light image enhancement with wavelet-based diffusion models. ACM TOG , 42(6):1–14, 2023. 2 [17] Xin Jin, Pengyi Jiao, Zheng-Peng Duan, Xingchao Yang, Chong-Yi Li, Chun-Le Guo, and Bo Ren. Lighting every darkness with 3dgs: Fast training and real-time rendering for hdr view synthesis. In NeurIPS , 2024. 3 [18] Hanbyul Joo, Hao Liu, Lei Tan, Lin Gui, Bart Nabbe, Iain Matthews, Takeo Kanade, Shohei Nobuhara, and Yaser Sheikh. Panoptic studio: A massively multiview system for social motion capture. In CVPR , pages 3334–3342, 2015. 5 [19] Nikita Karaev, Yuri Makarov, Jianyuan Wang, Natalia Neverova, Andrea Vedaldi, and Christian Rupprecht. Co-tracker3: Simpler and better point tracking by pseudo-labelling real videos. In ICCV , pages 6013–6022, 2025. 2 [20] Jay Karhade, Nikhil Keetha, Yuchen Zhang, Tanisha Gupta, Akash Sharma, Sebastian Scherer, and Deva Ramanan. Any4d: Unified feed-forward metric 4d reconstruction. 
+
+CVPR , 2026. 1, 2, 6, 7 [21] Ashish Kumar and Rajagopalan N Ambasamduram. L 2DGS: Low-light dynamic gaussian splatting. In CVPR , pages 19096–19106, 2026. 2, 3 [22] Minseong Kweon, Wenyuan Zhao, Nuo Chen, Lu Liu, Hui-Wen Han, Zi-Hao Zhu, Srinivas Shakkottai, Chao Tian, and Zhi-Wen Fan. Darkvggt: Seeing through darkness using thermal geometry without daylight tax. NeurIPS , 2026. 2, 3 [23] Vincent Leroy, Yohann Cabon, and Jerome Revaud. Ground-ing image matching in 3d with mast3r, 2024. 3, 7 [24] Chongyi Li, Chunle Guo, and Chen Change Loy. Learning to enhance low-light image via zero-reference deep curve es-timation. IEEE TPAMI , 2021. 2, 5, 6, 7 [25] Chenguo Lin, Yuchen Lin, Panwang Pan, Yifan Yu, Tao Hu, Honglei Yan, Katerina Fragkiadaki, and Yadong Mu. Movies: Motion-aware 4d dynamic view synthesis in one second. In CVPR , 2026. 2 [26] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen, Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth anything 3: Recovering the visual space from any views. 
+
+ICLR , 2026. 2, 7, 8 [27] Joanne Lin, Ruirui Lin, Yini Li, David Bull, and Nantheera Anantrasirichai. ELVIS: Enhance low-light for video in-stance segmentation in the dark. In CVPR , pages 25011– 25021, 2026. 3, 5 
+
+9[28] Ruirui Lin, Nantheera Anantrasirichai, Guoxi Huang, Joanne Lin, Qi Sun, Alexandra Malyugina, and David R. Bull. BVI-RLV: A fully registered dataset and benchmarks for low-light video enhancement. arXiv preprint , 2024. 5 [29] Ruirui Lin, Guoxi Huang, and Nantheera Anantrasirichai. Dynamic weight-based temporal aggregation for low-light video enhancement under extreme noise. In ICIP , 2026. 3 [30] Ruirui Lin, Guoxi Huang, David Bull, and Nantheera Anantrasirichai. PixIE: Prompted pixel-space low-light im-age enhancement. arXiv preprint , 2026. 4 [31] Xinhang Liu, Yuxi Xiao, Donny Y. Chen, Jiashi Feng, Yu-Wing Tai, Chi-Keung Tang, and Bingyi Kang. Trace any-thing: Representing any video in 4d via trajectory fields. In 
+
+ICLR , 2026. 2, 6 [32] Yihang Luo, Shangchen Zhou, Yushi Lan, Xingang Pan, and Chen Change Loy. 4rc: 4d reconstruction via conditional querying anytime and anywhere. In ICML , 2026. 1, 2, 3, 4, 5, 6, 7, 8 [33] Feifan Lv, Feng Lu, Jianhua Wu, and Chongsoon Lim. Mbllen: Low-light image/video enhancement using cnns. In 
+
+BMVC , page 220, 2018. 2 [34] Ben Mildenhall, Peter Hedman, Ricardo Martin-Brualla, Pratul P. Srinivasan, and Jonathan T. Barron. Nerf in the dark: High dynamic range view synthesis from noisy raw images. In CVPR , 2022. 3 [35] E. Palazzolo, J. Behley, P. Lottes, P. Gigu` ere, and C. Stach-niss. ReFusion: 3D Reconstruction in Dynamic Environ-ments for RGB-D Cameras Exploiting Residuals. arXiv ,2019. 5 [36] Xiaqing Pan, Nicholas Charron, Yongqian Yang, Scott Pe-ters, Thomas Whelan, Chen Kong, Omkar Parkhi, Richard Newcombe, and Yuheng Carl Ren. Aria digital twin: A new benchmark dataset for egocentric 3d machine perception. In 
+
+ICCV , pages 20076–20086. IEEE, 2023. 5 [37] F. Perazzi, J. Pont-Tuset, B. McWilliams, L. Van Gool, M. Gross, and A. Sorkine-Hornung. A benchmark dataset and evaluation methodology for video object segmentation. In 
+
+CVPR , 2016. 6 [38] Johannes L. Schonberger and Jan-Michael Frahm. Structure-from-motion revisited. In CVPR , 2016. 2 [39] Oriane Sim´ eoni, Huy V. Vo, Maximilian Seitzer, Federico Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov, Marc Szafraniec, Seungeun Yi, Micha¨ el Ramamonjisoa, Francisco Massa, Daniel Haziza, Luca Wehrstedt, Jianyuan Wang, Timoth´ ee Darcet, Th´ eo Moutakanni, Leonel Sentana, Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt, Camille Couprie, Julien Mairal, Herv´ e J´ egou, Patrick La-batut, and Piotr Bojanowski. DINOv3, 2025. 5 [40] Jrgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram Bur-gard, and Daniel Cremers. A benchmark for the evaluation of rgb-d slam systems. In Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , pages 573–580, 2012. 5 [41] Edgar Sucar, Eldar Insafutdinov, Zihang Lai, and Andrea Vedaldi. V-DPM: 4d video reconstruction with dynamic point maps. In CVPR , 2026. 2, 6, 7, 8 [42] Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aur´ elien Chouard, Vijaysai Patnaik, Paul Tsui, James Guo, Yin Zhou, Yuning Chai, Benjamin Caine, Vijay Vasudevan, Wei Han, Jiquan Ngiam, Hang Zhao, Aleksei Timofeev, Scott Et-tinger, Maxim Krivokon, Amy Gao, Aditya Joshi, Yu Zhang, Jonathon Shlens, Zhifeng Chen, and Dragomir Anguelov. Scalability in perception for autonomous driving: Waymo open dataset. In CVPR , pages 2443–2451, 2020. 5 [43] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. Vggt: Vi-sual geometry grounded transformer. In CVPR , 2025. 1, 2, 3, 7, 8 [44] Qianqian Wang*, Yifei Zhang*, Aleksander Holynski, Alexei A. Efros, and Angjoo Kanazawa. Continuous 3d per-ception model with persistent state. In CVPR , 2025. 2 [45] Ruixing Wang, Xiaogang Xu, Chi-Wing Fu, Jiangbo Lu, Bei Yu, and Jiaya Jia. Seeing dynamic scene in the dark: High-quality video dataset with mechatronic alignment. In ICCV ,2021. 3, 5, 6, 7 [46] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. Dust3r: Geometric 3d vi-sion made easy. In CVPR , 2024. 2, 7 [47] Xinzhe Wang, Kang Ma, Qiankun Liu, Yunhao Zou, and Ying Fu. Multi-object tracking in the dark. In CVPR , pages 382–392, 2024. 5 [48] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang, Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-hua Shen, and Tong He. π3: Permutation-equivariant visual geometry learning. ICLR , 2026. 1, 2, 7, 8 [49] Yuxi Xiao, Qianqian Wang, Shangzhan Zhang, Nan Xue, Sida Peng, Yujun Shen, and Xiaowei Zhou. Spatialtracker: Tracking any 2d pixels in 3d space. In CVPR , 2024. 2 [50] Yuxi Xiao, Jianyuan Wang, Nan Xue, Nikita Karaev, Iurii Makarov, Bingyi Kang, Xin Zhu, Hujun Bao, Yujun Shen, and Xiaowei Zhou. Spatialtrackerv2: 3d point tracking made easy. In ICCV , 2025. 2, 6 [51] Qingsen Yan, Yixu Feng, Cheng Zhang, Guansong Pang, Kangbiao Shi, Peng Wu, Wei Dong, Jinqiu Sun, and Yan-ning Zhang. HVI: A new color space for low-light image enhancement. In CVPR , pages 5678–5687, 2025. 2, 5, 6, 7, 8[52] Bowei Zhang, Lei Ke, Adam W Harley, and Katerina Fragki-adaki. Tapip3d: Tracking any point in persistent 3d geome-try. NeurIPS , 2025. 2 [53] Chuhan Zhang, Guillaume Le Moing, Skanda Koppula, Ig-nacio Rocco, Liliane Momeni, Junyu Xie, Shuyang Sun, Rahul Sukthankar, Jo¨ elle K. Barral, Raia Hadsell, Zoubin Ghahramani, Andrew Zisserman, Junlin Zhang, and Mehdi S. M. Sajjadi. Efficiently reconstructing dynamic scenes one d4rt at a time. In CVPR , 2026. 2 [54] Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jam-pani, Trevor Darrell, Forrester Cole, Deqing Sun, and Ming-Hsuan Yang. Monst3r: A simple approach for estimating geometry in the presence of motion. ICLR , 2025. 2 [55] Yang Zheng, Adam W. Harley, Bokui Shen, Gordon Wet-zstein, and Leonidas J. Guibas. Pointodyssey: A large-scale synthetic dataset for long-term point tracking. In ICCV ,2023. 5 
+
+10 Supplementary Material 4Sight: Feed-Forward 4D Reconstruction in the Dark 
+
+## Ruirui Lin Joanne Lin David Bull Nantheera Anantrasirichai 
+
+Visual Information Laboratory, University of Bristol, United Kingdom 
+
+## A. Implementation details 
+
+A.1. Architecture Details 
+
+As illustrated in Fig. S1, DCE uses a shared MLP to gener-ate modulation and residual gating parameters from the es-timated degradation profile and learned block embeddings, while LoRA adapts the attention projections. FR combines clip-level degradation descriptors with local features to gen-erate spatially varying modulation fields. The frozen Lay-erScale operations in DCE and the output projection and restoration in FR are omitted from the diagram for clarity. $$ s^a, b^a, g^a, s^f, b^f, g^f $$    
+
+> Modulation Fields
+> MDTA
+> ATTENTION SUBLAYER
+> Gate \( (g^a) \)
+> Mod \( (s^f, b^f) \)
+> FFN
+> Gate \( (g^f) \)
+> \(x_\ell\)
+> RMSNorm
+> RMSNorm
+> Feature Refinement (FR)
+> MLP
+> FFN SUBLAYER
+
++
+
++
+
+-   
+
+> \(x'_\ell\) \(x_\ell\)
+> C
+> \(\delta x_\ell\)
+> \(\hat{\phi_c}\)
+> Mod \( (s^a, b^a) \)
+> LayerNorm
+> Attention
+> + LoRA
+> LayerNorm
+> FFN
+> Mod \( (s^a,b^a)\)
+> Gate \( (g^a)\)
+
++ 
+
+> Mod \( (s^f,b^f)\)
+> Gate \( (g^f)\)
+
++ $$h_{\mathrm{out}}$$ 
+
+> $$h$$
+> MLP
+> \(\hat{\Phi}\)
+> Degradation-Conditioned Encoder (DCE)
+
+Figure S1. Detailed architectures of the Degradation-Conditioned Encoder (DCE) and Feature Refinement (FR). DCE applies degradation-conditioned modulation and gating within the pre-trained encoder, while FR generates spatially varying modulation fields to refine features. 
+
+A.2. Computational Efficiency and Evaluation 
+
+Runtime and parameter efficiency. Our proposed DCE and FR add 9.6M trainable parameters (0.63% of the 1.52B-parameter 4RC), plus the frozen 11.2M-parameter VDP-Net. On a single GH200, 4Sight reconstructs a 120-frame Dark3R test clip in one forward pass in 42.3 s (0.35 s per frame), compared with 42.0 s for 4RC, i.e. only 0.3 s (0.7%) overhead, including VDP-Net. Importantly, Dark3R’s offi-cial pipeline, which combines pairwise inference and per-scene optimization, takes 19–21 min on the same clips with sRGB input (16–19 min with RAW input), making 4Sight about 28 × faster. 
+
+Evaluation setting. In the main paper Tables 1 and 2, all methods receive the same synthetically degraded sRGB frames, including Dark3R in Table 2. Feed-forward recon-struction and tracking baselines use their released weights unless otherwise specified. Among the evaluated meth-ods, Dark3R is explicitly trained on the Dark3R bench-mark’s training split. For the two-stage baselines, Zero-DCE++ uses its released unsupervised weights, while all other image-based and video-based enhancement methods are trained on the same ELVIS-degraded data as 4Sight. The enhanced frames are then passed to frozen 4RC. 4RC (LoRA), π3 (LoRA) and π3 with our DCE and FR are trained with the same data and recipe as 4Sight. 
+
+## B. Additional quantitative results 
+
+B.1. Generalization to Other Backbones 
+
+We integrate our DCE and FR modules into a frozen 
+
+π3 [13]. DCE applies rank-8 LoRA and degradation-conditioned modulation to all 24 encoder and 36 decoder blocks, with cross-frame attention performed in the de-coder. A single FR adapter refines the decoder output to-kens, yielding 6.5M trainable parameters. We use the same training data, ELVIS degradations, VDP-Net estimates ˆΦ,and losses as 4Sight, excluding motion distillation since π3
+
+has no motion head. Table S1 shows reduced AbsRel on Sintel and KITTI and improved ATE on TUM-dynamics and ScanNet over pretrained π3. On Sintel, DCE and FR reduce AbsRel by 9.3% over LoRA fine-tuning (0.2970 to 0.2693). On the real Dark3R benchmark (Tab. S2), they reduce ATE by 20.4% over pretrained π3 (0.103 to 0.082) and 8.9% over LoRA fine-tuning (0.090 to 0.082). Depth estimation on Bonn and ViViD++ remains challeng-ing, with neither adaptation consistently outperforming the pretrained model. 
+
+B.2. Additional Benchmark Evaluation 
+
+Following DarkVGGT [4], we evaluate 4Sight on three dark ViViD++ [5] sequences, indoor aggresive dark , in-
+
+1Table S1. Generalization to other backbones. Our modules (DCE and FR) are attached to a frozen π3 [13], compared with pretrained π3
+
+and π3 fine-tuned with LoRA on the same data. Video depth and camera pose under synthetic low-light degradation. Video Depth Camera Pose Sintel Bonn KITTI TUM-dynamics ScanNet Method AbsRel ↓ δ < 1.25 ↑ AbsRel ↓ δ < 1.25 ↑ AbsRel ↓ δ < 1.25 ↑ ATE ↓ RPE t ↓ RPE r ↓ ATE ↓ RPE t ↓ RPE r ↓                                        
+
+> π3[13] 0.2950 65.20 0.0434 97.33 0.0525 97.31 0.0147 0.0100 0.3191 0.0339 0.0140 0.3617
+> π3(LoRA) 0.2970 68.66 0.0480 97.11 0.0473 97.57 0.0156 0.0108 0.3289 0.0335 0.0138 0.3812
+> π3+(Our DCE and FR) 0.2693 68.01 0.0481 97.14 0.0469 97.51 0.0146 0.0103 0.3132 0.0325 0.0139 0.3678
+
+Table S2. Video depth and camera pose estimation on ViViD++ [5] and Dark3R [1] datasets. All methods use the same 8-bit sRGB inputs. Red, orange, and yellow highlight the best, second-best, and third-best feed-forward results, respectively. Dark3R uses per-scene optimization and is trained on its benchmark’s training split and therefore is excluded from ranking. 
+
+ViViD++ Dark3R Video Depth Camera Pose Video Depth Camera Pose Method AbsRel ↓ δ < 1.25 ↑ ATE ↓ RPE t ↓ RPE r ↓ AbsRel ↓ δ < 1.25 ↑ ATE ↓ RPE t ↓ RPE r ↓
+
+VGGT [11] 0.4596 58.01 0.1463 0.1811 5.9333 0.1415 81.59 0.154 0.150 0.676 DA3 [8] 0.4487 62.08 0.0991 0.1161 8.0075 0.1102 88.22 0.157 0.153 0.534 Any4D [3] 0.4920 56.88 0.2277 0.2378 6.3527 0.2040 71.25 1.043 0.914 9.872 V-DPM [10] 0.4357 64.03 0.1267 0.1398 5.2301 0.1269 83.57 0.170 0.136 0.718 SDSD-Net [12] + 4RC 0.4508 58.29 0.1178 0.1307 4.9549 0.1188 86.51 0.119 0.112 0.559 BVI-Mamba [2] + 4RC 0.4530 57.60 0.1362 0.1494 5.1595 0.1433 83.41 0.306 0.205 0.980 CID-Net [14] + 4RC 0.4379 58.85 0.1132 0.1312 4.9131 0.1087 90.71 0.125 0.096 0.491 Zero-DCE++ [6] + 4RC 0.4499 59.09 0.1194 0.1350 5.1221 0.1260 85.55 0.130 0.098 0.509 
+
+π3 [13] 0.4907 54.08 0.1336 0.1638 6.0872 0.0990 86.93 0.103 0.097 0.369 
+
+π3 (LoRA) 0.4818 58.03 0.1171 0.1535 6.1991 0.0577 96.68 0.090 0.101 0.421 
+
+π3 + (Our DCE and FR) 0.5000 55.12 0.1163 0.1507 6.0844 0.0541 96.55 0.082 0.091 0.366 4RC [9] 0.4370 59.77 0.1164 0.1293 5.1343 0.1122 85.05 0.097 0.079 0.395 4RC (LoRA) 0.4366 63.21 0.1118 0.1360 5.7014 0.0741 90.54 0.055 0.051 0.315 4Sight (Ours) 0.4379 63.10 0.1135 0.1234 5.1425 0.0699 91.20 0.059 0.049 0.278 
+
+Per-scene optimization 
+
+Dark3R [1] 0.4498 57.46 0.2486 0.2447 9.0237 0.1364 85.37 0.052 0.042 0.226 
+
+door unstable dark , and outdoor robust night2 . The in-door sequences are extremely dark (over 99% of RGB pix-els are zero), limiting the information available to RGB-only methods (see Fig. S7), whereas DarkVGGT addition-ally uses thermal input. Thus, ViViD++ results should be interpreted with care. All methods in Tab. S2 use the same 8-bit sRGB inputs, without RAW data. On ViViD++, 4Sight improves 4RC’s depth accuracy ( δ < 1.25 : 59.77 to 63.10) and reduces its relative translation error (0.1293 to 0.1234), while other metrics remain comparable. On Dark3R, it re-duces 4RC’s AbsRel from 0.1122 to 0.0699 and ATE from 0.097 to 0.059, achieving the lowest relative pose errors among feed-forward methods. 
+
+## C. Additional Qualitative Results 
+
+C.1. Real Low-light Reconstruction 
+
+3D Reconstruction and Tracking. In addition to Fig. 1 of the main paper, we visualize the predicted 3D point maps from rotated side viewpoints in Fig. S2. Unlike synthesized novel views, these renderings directly show predicted 3D point maps and trajectories. From these viewpoints, parts of the animal and its trajectories may be occluded by the tree trunk. 
+
+Depth Estimation. We also evaluate depth estimation on unseen, professionally filmed real low-light footage (Fig. S3). The bottom three sequences were captured at high sensor gain, where noise rather than insufficient bright-ness is the primary challenge. 4Sight produces cleaner and more coherent depth maps, with sharper object bound-aries and better foreground-background separation, partic-2Figure S2. Additional 3D reconstruction and tracking visualizations under low-light conditions, viewed from rotated side perspectives. 4Sight produces more coherent geometry and smoother trajectories than competing methods. 
+
+> Figure S3. Qualitative depth estimation on real low-light footage.
+
+ularly around the tarsier and tree branches. In contrast, two-stage enhancement-then-reconstruction pipelines and Dark3R exhibit noticeable artifacts and spatially inconsis-tent depth predictions. In the horse scene (second row), BVI-Mamba + 4RC incorrectly places the distant trees and sky in front of the horses, reversing the depth ordering. CID-Net + 4RC also exhibits similar incorrect depth. These results suggest that improving image visibility alone does not necessarily recover reliable geometric representations under low-light noise. Although thin structures such as the flower stalk (bottom row) remain challenging for all meth-ods, 4Sight better preserves the fine foreground leaf struc-tures and their separation from the background (middle-bottom region of the figure). 
+
+Camera Pose Estimation. We compare camera trajecto-ries on the Dark3R statue sequence (Fig. S4). Each predic-tion is Sim(3)-aligned to the reference trajectory obtained from the long-exposure capture. Under severe low-light noise, DA3 and V-DPM exhibit noticeable deviations from the reference trajectory, accompanied by larger fluctuations in frame-wise position errors. In contrast, 4Sight better preserves the overall trajectory shape and maintains rela-tively stable position errors throughout the sequence. Al-though Dark3R is trained on the benchmark’s training split, 4Sight has not seen Dark3R-specific noise during training and achieves comparable trajectory accuracy. These results further support the generalization of 4Sight under unseen real-world noise without benchmark-specific adaptation. 3Figure S4. Camera pose estimation on the Dark3R sequence (first 120 frames). Top right: Per-frame camera position error (lower is better). Bottom: Top-down camera trajectories, with the black dashed line indicating the long-exposure reference. 
+
+Figure S5. Qualitative 4D reconstruction and tracking under synthetic low-light degradation. The second row highlights long-range tracking performance. In this figure only, predicted trajectories are colored by per-frame 3D error relative to the reference (green: on track; red: error ≥ 0.15 ), while reference trajectories (4RC on clean input) are colored by time. 
+
+4Figure S6. Qualitative 4D reconstruction and tracking failure cases on the outdoor OLiVES benchmark [7], involving fast motion, blur, and severe occlusion.     
+
+> Figure S7. Failure case on the extremely dark ViViD++ sequence.
+> Figure S8. Close-ups of challenging OLiVES scenes. Left: A rapidly moving gelada exhibiting motion blur. Right: Distant pedestrians and a car partially occluded by railings, with colored masks for visualization.
+
+C.2. Synthetic Low-light Reconstruction 
+
+As shown in Fig. S5, 4Sight produces more coherent 3D geometry and trajectories under synthetic low-light degra-dation, closer to the clean-input reference than competing methods. While CID-Net improves the visibility of de-graded inputs, the subsequent reconstruction still exhibits geometric distortions and inaccurate motion trajectories in several sequences. In contrast, 4Sight better preserves scene structure and the spatial organization of trajectories across different dynamic scenes. The second row further high-lights its improved long-range tracking performance, with predicted trajectories more closely resembling those ob-tained from the clean input. 
+
+C.3. Failure Cases and Limitations 
+
+On the outdoor LLVE OLiVES benchmark [7], challenging motion (Fig. S6 top) and occlusion (Fig. S6 bottom) can still lead to tracking failures. As illustrated in Fig. S8, rapid ani-mal motion introduces substantial motion blur, while small objects such as people and cars are heavily occluded by rail-ings, limiting the visual information available for reliable reconstruction and tracking. Although 4Sight improves ro-bustness to low-light degradation, maintaining reliable tem-poral correspondences remains challenging when object ap-pearance changes rapidly or is only partially observable. As shown in Fig. S7, extremely dark ViViD++ sequences remain challenging for all evaluated methods, including 4Sight. With most scene details obscured by severe under-exposure, the predicted depth maps capture only coarse spa-tial variations and lack accurate object boundaries and geo-metric structure. Unlike noise-dominated scenarios, where useful scene information may still be recoverable, extreme underexposure can result in substantial loss of visual infor-mation. This highlights an inherent limitation of RGB-only reconstruction under extreme low-light conditions. 5References 
+
+[1] Andrew Y Guo, Anagh Malik, SaiKiran Tedla, Yutong Dai, Yiqian Qin, Zach Salehe, Benjamin Attal, Sotiris Nousias, Kyros Kutulakos, and David B. Lindell. Dark3r: Learning structure from motion in the dark. In CVPR , 2026. 2 [2] Guoxi Huang, Ruirui Lin, et al. BVI-Mamba: Video en-hancement using a visual state-space model for low-light and underwater environments. In Proc. SPIE , 2025. 2 [3] Jay Karhade, Nikhil Keetha, Yuchen Zhang, Tanisha Gupta, Akash Sharma, Sebastian Scherer, and Deva Ramanan. Any4d: Unified feed-forward metric 4d reconstruction. 
+
+CVPR , 2026. 2 [4] Minseong Kweon, Wenyuan Zhao, Nuo Chen, Lu Liu, Hui-Wen Han, Zi-Hao Zhu, Srinivas Shakkottai, Chao Tian, and Zhi-Wen Fan. Darkvggt: Seeing through darkness using thermal geometry without daylight tax. NeurIPS , 2026. 1 [5] Alex Junho Lee, Younggun Cho, Young-sik Shin, Ayoung Kim, and Hyun Myung. Vivid++: Vision for visibility dataset. IEEE Robotics and Automation Letters , 7(3):6282– 6289, 2022. 1, 2 [6] Chongyi Li, Chunle Guo, and Chen Change Loy. Learning to enhance low-light image via zero-reference deep curve es-timation. IEEE TPAMI , 2021. 2 [7] Yini Li, Joanne Lin, David Blackham, David Bull, and Nantheera Anantrasirichai. Olives: An outdoor low-light video benchmark for enhancement and segmentation. arXiv preprint arXiv:2610.20501 , 2026. 5 [8] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen, Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth anything 3: Recovering the visual space from any views. 
+
+ICLR , 2026. 2 [9] Yihang Luo, Shangchen Zhou, Yushi Lan, Xingang Pan, and Chen Change Loy. 4rc: 4d reconstruction via conditional querying anytime and anywhere. In ICML , 2026. 2 [10] Edgar Sucar, Eldar Insafutdinov, Zihang Lai, and Andrea Vedaldi. V-DPM: 4d video reconstruction with dynamic point maps. In CVPR , 2026. 2 [11] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. Vggt: Vi-sual geometry grounded transformer. In CVPR , 2025. 2 [12] Ruixing Wang, Xiaogang Xu, Chi-Wing Fu, Jiangbo Lu, Bei Yu, and Jiaya Jia. Seeing dynamic scene in the dark: High-quality video dataset with mechatronic alignment. In ICCV ,2021. 2 [13] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang, Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-hua Shen, and Tong He. π3: Permutation-equivariant visual geometry learning. ICLR , 2026. 1, 2 [14] Qingsen Yan, Yixu Feng, Cheng Zhang, Guansong Pang, Kangbiao Shi, Peng Wu, Wei Dong, Jinqiu Sun, and Yan-ning Zhang. HVI: A new color space for low-light image enhancement. In CVPR , pages 5678–5687, 2025. 2 
+
+6

@@ -1,0 +1,442 @@
+Title: Complete3D: Unified 3D Scene Reconstruction and Completion
+
+URL Source: https://arxiv.org/pdf/2612.03578v1
+
+Published Time: Thu, 03 Dec 2026 02:52:25 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# Complete3D: Unified 3D Scene Reconstruction and Completion 
+
+Zirui Wang 1 Weikai Huang 2 Jieyu Zhang 2
+
+Xiang Li 1 James M. Rehg 1 Zhongzheng Ren 3
+
+> 1
+
+University of Illinois at Urbana-Champaign 2University of Washington 
+
+> 3
+
+University of North Carolina at Chapel Hill 
+
+https://complete-3d.github.io/ Partial Observations  Complete3D 
+
+> Points
+> Layout
+
+Navigation          
+
+> Required
+> Optional
+> Optional
+> +
+> +
+> Images
+> Mesh
+> Geometry Normal Depth
+> SStart Goal
+> S1
+> S2
+> S1
+> S2
+> ✕✕
+> Partial Scene
+> Complete Scene
+> ✕Fail: agent blocked by missing geometry
+> ✓Success: agent reaches both goals
+
+Figure 1. We introduce Complete3D , a unified model for 3D scene reconstruction and completion from posed images, partial point clouds, and layouts. Given captured or image-predicted point clouds, our model faithfully reconstructs observed scene structure while plausibly completing unobserved regions to produce textured scenes. Such reconstructions support applications such as robot navigation, where missing surfaces can disrupt traversable paths and altered geometry can misrepresent obstacles in simulation. 
+
+Abstract 
+
+Robot simulation and embodied AI require complete, faith-ful 3D environments, yet occlusions and limited viewpoint coverage leave real-world captures incomplete. Recon-struction methods recover observed surfaces but offer lim-ited completion, while completion methods risk altering ob-served geometry. We present Complete3D, a unified frame-work for reconstruction and completion from captured or image-predicted point clouds, with optional posed images and layout guidance. Complete3D combines three innova-tions. First, it integrates spatially aligned multimodal evi-dence to distinguish observed surfaces, observed free space, and unknown regions. Second, decoded-space preserva-tion objectives constrain structure, geometry, and appear-ance generation in observation-supported regions while al-lowing learned priors to complete unknown space, with-out additional inference-time optimization. Third, priv-ileged teacher–student adaptation uses predictions from richer observations to train on sparse real captures with-out treating incomplete scans as complete ground truth. Using image-predicted point clouds, Complete3D reduces observed-region Chamfer distance relative to GenRecon by 22.6% on ScanNet++ and 44.4% on Replica, while increas-ing unobserved-region recall by 7.1 and 7.2 percentage points, respectively. By enabling point-goal navigation in completed scenes, Complete3D turns incomplete captures into functional simulation environments for embodied AI. 
+
+1arXiv:2612.03578v1 [cs.CV] 2 Dec 2026 1. Introduction 
+
+Recovering complete and faithful 3D representations of real environments from partial captures is a fundamental challenge in computer vision, with applications in AR/VR, robotics, and embodied AI. Posed images, depth measure-ments, and laser scans provide complementary evidence about a scene, but occlusions and limited viewpoint cov-erage leave substantial regions unobserved. The central challenge is to infer plausible missing content while pre-serving the geometry, spatial relationships, and free space established by the observations. Achieving this balance is essential for turning incomplete captures into usable simu-lation environments in which embodied agents can navigate and interact. Existing reconstruction and completion methods address complementary aspects of this challenge. Multi-view ge-ometry and depth fusion recover surfaces supported by im-age correspondences or direct measurements [5, 31, 53], while feed-forward models estimate geometry directly from sparse images [38, 39]. However, the available obser-vations alone cannot determine the content of unseen re-gions. Generative completion methods address this ambi-guity through 3D priors learned from large-scale synthetic datasets. For example, GenRecon [30] extends TREL-LIS.2 [49] to scenes through overlapping chunks condi-tioned on projected multi-view features, while patch-based approaches [16, 18, 44] generate coherent scene extensions from existing spatial context. These generative approaches extend reconstruction beyond directly observed surfaces by using learned priors to infer missing scene content. However, plausible completion does not necessarily im-ply fidelity to a particular capture. Conditioning on par-tial observations alone may still allow generated geome-try to alter observed surfaces or occupy known free space, motivating explicit mechanisms for preserving observation-supported regions during completion. Partial point clouds and their observation rays provide geometric evidence for identifying these regions, complementing their role in an-choring generation to a captured scene [11, 48]. Point end-points indicate observed surfaces, while observation rays establish free space, leaving the remaining regions un-known [8, 19]. The challenge is therefore to use this evi-dence both to guide generation and to constrain its predic-tions in observed regions, while allowing plausible comple-tion in unknown space. To this end, we present Complete3D , a generative scene reconstruction and completion framework that combines spatial evidence conditioning with observation-preserving supervision. To guide completion while identifying where observations should be preserved, we introduce a spatially aligned conditioning pathway that integrates partial point observations with optional posed multi-view images and scene layout boxes. Point endpoints and observation rays encode observed surfaces and free space, while image fea-tures and layout boxes provide visual context and coarse spatial guidance. The resulting evidence conditions both structure and geometry generation, enabling the model to combine the available inputs while distinguishing observed regions from unknown space to be completed. To encourage observation consistency beyond condition-ing, we introduce preservation objectives that supervise decoded structure and geometry predictions in observed regions. These objectives penalize surface disagreement and geometry introduced into observed free space, while leaving unknown regions to the learned generative prior. This encourages faithful reconstruction without additional inference-time optimization. We further introduce privileged teacher–student adapta-tion to bridge the gap between synthetic training scenes and real captures. The teacher uses richer observations to gener-ate scene predictions, which are filtered for consistency with real scans and used to supervise a student receiving sparser inputs. Combined with complete synthetic supervision, this strategy adapts the model to real capture conditions without treating incomplete scans as complete scene targets. We evaluate on held-out ScanNet++ scenes [54] and Replica [35], separating observed-region fidelity from unobserved-region completion under a common visibility mask. With estimated point clouds, Complete3D reduces overall Chamfer distance by 17.7% and 39.2% relative to GenRecon [30] on the two datasets, respectively. Evalua-tion under a common visibility mask further shows lower observed-region Chamfer distance and higher unobserved-region precision and recall on both datasets. Together, these results demonstrate that Complete3D achieves more faith-ful scene completion, better reconstructing observed geom-etry while completing missing content more accurately and comprehensively. Furthermore, we demonstrate the utility of the recon-structed scenes as simulation environments for robot navi-gation, enabling embodied agents to operate in virtual coun-terparts of real spaces reconstructed from incomplete cap-tures. 
+
+2. Related work 
+
+3D scene reconstruction. Scene reconstruction recovers 3D environments from images, depth measurements, or their combination. Classical pipelines rely on multi-view geometry [31, 32] and RGB-D fusion [6, 22]. Learning-based approaches predict scene geometry from posed im-ages [21, 28, 36], optimize neural scene representations [12, 20, 57], or directly estimate geometry and cameras through feed-forward inference [38, 39, 41]. However, unseen re-gions remain underconstrained by the capture. Generative methods address this ambiguity using learned 3D priors: SCube [26] and GenRecon [30] condition scene genera-2Multimodal Conditioning      
+
+> Training
+> Flow
+> Transformer
+> Images
+> Voxel latent
+> Cond. latent
+> Points
+> Encoder
+> DINO
+> Aggregator
+> Layout
+> Encoder
+> Linear Projection
+> Points
+> Layout
+> Inference
+> Flow
+> Transformer
+> Pred. latent GT latent
+> ℒ_flow
+> Decoder
+> Trainable Fixed
+> ℒ_pres
+> Noisy latent
+> +
+> Noise
+> Decoder
+> +
+> +Filling
+> Partial scene Completed Chunk
+> Pred. Chunk GT Chunk
+> Completed Scene
+
+Figure 2. Overview of Complete3D. Partial point clouds, posed images, and layout boxes are encoded into spatially aligned features and fused to condition scene generation. During training, the flow transformer learns from complete scenes through flow matching. We addi-tionally decode its predicted clean latent using a frozen decoder and apply preservation supervision within observation-supported regions, encouraging agreement with captured geometry and appearance while leaving unknown regions free for completion. At inference, the learned conditioning guides generation from noise to produce completed, textured scene chunks without additional preservation optimiza-tion or decoder evaluations during sampling. 
+
+tion on posed images, while concurrent WorldRecon [55] additionally uses a predicted point scaffold. Our work combines multi-modal geometric guidance with decoded-space preservation supervision to improve completion while maintaining fidelity to observed geometry. 
+
+Observation-conditioned 3D completion. Early scene completion methods predict missing geometry from depth images or partial scans using volumetric representations [7, 34]. Learning from incomplete real captures further re-quires distinguishing unknown regions from observed free space, so that missing observations are not treated as empty geometry [8]. Generative approaches model the ambigu-ity of unseen content through conditional sampling, us-ing partial geometry and visual cues to guide comple-tion [3, 4, 29]. Recent multi-modal methods extend this guidance to visibility, camera information, and spatial con-trols such as bounding boxes [11, 37]. These conditions provide complementary constraints, while preserving exist-ing content motivates latent inpainting and editing strategies that retain observed structure during generation [15, 48]. At scene scale, sparse voxel hierarchies enable generation and completion over larger spatial extents [25]. Visibility-aware training further supports learning from incomplete real scans: Seen2Scene [19] distinguishes observed sur-faces, observed free space, and unknown regions, and uses visibility-masked flow matching to learn scene geometry completion. 
+
+Simulation data. Embodied learning and evaluation re-quire diverse 3D environments with usable geometry and realistic appearance. Artist-authored resources provide cu-rated indoor scenes [13, 14], while procedural and learned generation scale environment creation through automated layouts, asset placement, and task-conditioned synthesis [9, 47, 51]. These approaches expand the diversity of simula-tion data, but do not necessarily reproduce a particular real environment. Capture-based datasets such as Replica [35] and HM3D [24] instead provide textured environments re-constructed from real spaces. Extending this route to partial captures requires addressing missing surfaces and incom-plete objects, which can affect traversability and obstacle representation in simulation. Recent work combines recon-struction, object completion, and scene assembly to con-struct environments from observations [45, 52]. Our work explores faithful scene completion as a means of turning incomplete captures into simulation environments, using robot navigation to assess their downstream utility. 
+
+Robot navigation. Point-goal navigation evaluates an agent’s ability to reach a specified location in an unseen environment, commonly using success rate and success weighted by path length [1]. Habitat [27] provides a stan-dard simulation platform for this task, and DD-PPO [43] establishes a strong learning-based baseline. Depth-based policies also demonstrate cross-dataset generalization [27], motivating our use of a frozen DD-PPO agent trained on Gibson [46]. Evaluating the same policy on matched episodes in scans and reconstructed scenes allows us to as-sess their navigation utility without confounding the com-parison with policy adaptation. 33. Complete3D 
+
+We address 3D scene reconstruction and completion from heterogeneous partial observations, including posed RGB images, partial point clouds, and layout boxes. Our goal is to generate a complete scene mesh with physically based materials that faithfully reconstructs observed geometry and appearance, leaving observed free space unoccupied and re-specting the supplied spatial guidance. For unobserved re-gions, the learned generative prior infers plausible geometry and appearance consistent with the available evidence. Figure 2 provides an overview of Complete3D. We first describe how spatially aligned multi-modal evidence guides scene generation (Sec. 3.1). We then introduce decoded-space preservation objectives to encourage consis-tency with the observations (Sec. 3.2). Finally, we present privileged teacher–student adaptation to bridge the gap be-tween synthetic training scenes and incomplete real cap-tures (Sec. 3.3). 
+
+3.1. Multi-modal guidance for scene generation 
+
+Images provide visual context, points supply geometric and visibility evidence, and layouts describe coarse spatial or-ganization. We encode these complementary inputs in a shared scene coordinate system to guide generation. 
+
+Feature encoding. We represent partial point observations using an occupancy mask o(x), a free-space mask f (x) ob-tained by ray carving, and a reliability field w(x) derived from observation support and confidence. Together, these fields distinguish three spatial states: 
+
+e(x) = 
+
+
+
+observed surface , o(x) = 1 ,
+
+observed free , o(x) = 0 , f (x) = 1 ,
+
+unknown , o(x) = 0 , f (x) = 0 .
+
+(1) The observed domain is Ω = {x | o(x) = 1 ∨ f (x) = 1 }.This representation distinguishes missing observations from evidence of empty space. A structure encoder maps occu-pancy into geometric features, accompanied by free-space and reliability channels. For visual features, we extract im-age features using a frozen DINOv3 backbone [33] and ag-gregate their projections across posed views into a spatial feature grid G using an IBRNet-style module [23, 30, 40]. The module accepts a variable number of views and does not depend on their ordering. Furthermore, layout boxes are rasterized as box-face occupancy b(x) and encoded jointly with point occupancy. Images thus provide visual context, while layouts supply coarse spatial guidance without being treated as measured surfaces. 
+
+Multi-modal condition injection. We represent the avail-able modalities as spatially aligned visual features FDINO ,geometric evidence Fgeo , and layout evidence Flayout . Ge-ometric evidence comprises surface occupancy, free space, and observation reliability, while layout evidence encodes rasterized box faces. At the structure stage, we combine them as 
+
+c = FDINO + Φ( Fgeo , F layout ), (2) where Φ jointly encodes point and layout occupancy, in-corporates free-space and reliability channels, and projects the resulting features to the visual feature dimension. The fused condition is injected into the structure transformer through per-block projections. For geometry and material generation, we gather higher-resolution encoder features and occupancy/free-space evidence at active latent coordi-nates. Missing modalities are handled by zeroing their in-puts, with unavailable branches contributing no features. 
+
+3.2. Observation-preserving learning 
+
+Multi-modal conditioning guides scene generation, but the generative prior may still alter observed surfaces or intro-duce geometry in observed free space. We therefore intro-duce a unified preservation objective for structure, geom-etry, and material generation, supervising decoded predic-tions wherever observations provide reliable evidence. Un-known regions receive no preservation penalty. Applying supervision in decoded space avoids requiring partial and complete inputs to share latent features, which may differ even when their geometry agrees [50]. For each stage, let ˆy = D(ˆ z0) denote the predicted clean latent de-coded through its frozen decoder, and let y denote the cor-responding supervision target. We define 
+
+Lpres = X
+
+> x∈Ωobs
+
+w(x) ℓ ˆy(x), y (x), (3) where Ωobs denotes the stage-specific observation-supported domain, w(x) weights supervision by reliability, and ℓ measures disagreement in the decoded representation. Partial evidence determines where preservation applies, while target values come from complete references or available real observations. Gradients propagate through the frozen decoders to train the generators. The overall training objective combines flow matching and preservation: 
+
+L = LFM + λ Lpres , (4) with each term evaluated on the data for which its supervi-sion is available. Preservation is applied only at low noise levels, where decoded clean estimates are more reliable. This encourages observation consistency while retaining the learned completion prior, without additional inference-time optimization. Stage-specific targets, losses, masks, and noise gating are detailed in the supplements. 
+
+3.3. Real-capture adaptation 
+
+Complete synthetic scenes provide supervision for both re-construction and completion, but differ from real captures 4(a) Scene reconstruction and completion from 8 views                                                                                                     
+
+> Method CD ↓F@10 ↑NC ↑Compl. ↑D-RMSE ↓N-Ang. ↓
+> ScanNet++
+> DA3 [17] 0.1197 0.679 0.661 0.833 0.332 29.05 VGGT-Ω[39] 0.1192 0.688 0.673 0.835 0.347 28.76 LingBot-Map [2] 0.1462 0.572 0.614 0.838 0.385 31.29 Murre [10] 0.1905 0.615 0.594 0.735 0.536 35.69 GenRecon [30] 0.0916 0.793 0.761 0.978 0.277 17.64
+> Complete3D (Esti.) 0.0754 0.856 0.777 0.980 0.231 16.62
+> Complete3D (P.C. Prior) 0.0626 0.886 0.817 0.986 0.171 12.97
+> Replica
+> DA3 0.0925 0.850 0.760 0.922 0.289 20.12 VGGT-Ω0.0999 0.822 0.726 0.917 0.282 23.18 LingBot-Map 0.1225 0.737 0.687 0.924 0.349 26.32 Murre 0.2454 0.606 0.591 0.885 0.739 34.87 GenRecon 0.1065 0.753 0.757 0.971 0.339 12.94
+> Complete3D (Esti.) 0.0648 0.839 0.813 0.991 0.273 11.68
+> Complete3D (P.C. Prior) 0.0516 0.875 0.857 0.994 0.148 8.48
+> (b) Input coverage robustness
+> 4816 32
+> 0.06 0.08 0.10 0.12 0.14 0.16 0.18 0.20
+> Number of input views Chamfer distance (m)  ↓
+> Complete3D (Esti.) Complete3D (P.C. Prior) GenRecon VGGT-Ω
+
+Table 1. Scene reconstruction and completion under partial observations. (a) Results from 8 input views on ScanNet++ and Replica. Complete3D uses point clouds estimated with VGGT-Ω (Esti.) or sensor-derived point cloud priors (P.C. Prior). Best results are bold and second-best underlined. (b) Effect of input coverage on ScanNet++, measured by CD with 4, 8, 16, and 32 input views. CD is in meters. 
+
+in geometry and observation quality. We bridge this gap through privileged teacher–student learning, without treat-ing incomplete real scans as complete scene targets. 
+
+Privileged teacher targets. Real captures differ from syn-thetic training scenes, but their incompleteness prevents di-rect use as complete scene targets. We therefore use a synthetic-trained teacher to generate latent pseudo-targets from richer evidence than is available to the student, in-cluding additional views, denser scan observations, and lay-out guidance. We retain predictions that agree with the ob-served scan geometry. Real scans thus provide conditioning and consistency checks, while accepted teacher predictions supply completion targets. 
+
+Student adaptation. Initialized from the synthetic-trained model, the student learns from weaker, test-like observa-tions using an equal mixture of synthetic and real chunks. Synthetic chunks retain complete supervision, while real chunks provide teacher-generated latent targets and avail-able observation-preserving supervision under Eq. (4). This transfers the teacher’s predictions under richer evidence to sparse-input generation while retaining the completion prior learned from synthetic scenes. The stage-specific super-vision, evidence configurations, filtering criteria, and opti-mization settings are detailed in supplements. 
+
+4. Experiments 
+
+4.1. Experimental setup 
+
+Datasets. We train Complete3D on synthetic indoor scenes from SAGE-10k [47] and HSSD [13], constructing par-tial observations as described in supplements. We evalu-ate on all 50 scenes from the official ScanNet++ valida-tion split [54] and all 17 scenes from Replica [35]. We use only the ScanNet++ training split for real-capture adapta-tion, hold out all ScanNet++ validation scenes throughout training, and use Replica exclusively for evaluation. Scan-Net++ provides posed images and laser-scanned reference geometry, while Replica provides scene meshes from which views are rendered along navigation trajectories. For both datasets, we use 32 posed input views per scene for recon-struction and 8 views for completion. For Replica, we addi-tionally render 16 held-out views per scene for image-space evaluation. Where layout conditioning is evaluated, boxes are derived from ground-truth instance annotations and ex-plicitly identified as oracle inputs. 
+
+Baselines. We compare against feed-forward reconstruc-tion methods Depth Anything 3 [17], VGGT-Ω [39] and LingBot-Map [2]. For these methods, depth predictions from all feed-forward reconstruction methods are integrated into TSDF meshes using the provided camera poses. We also include Murre [10], which uses SfM-guided diffusion to predict multi-view depths before TSDF fusion. For native generative reconstruction, we compare against our back-bone GenRecon [30], conditioned on images alone. All baselines follow the input-view budget of the correspond-ing task. 
+
+Metrics. For reconstruction, we evaluate both 2D fidelity and 3D geometric quality of the 3D mesh results, following [30]. For geometry quality, we report the Chamfer Distance (CD) and F-score at 10 cm, and normal consistency (NC) to quantify the overall shape quality. In 2D, we report ge-ometric errors (MAE, RMSE, AbsRel, SqRel, angular nor-mal error), perceptual/semantic metrics (LPIPS, CLIP), and completeness over valid pixels only. For completion, we additionally evaluate observed and unobserved regions separately using a common visibility mask constructed from the eight input views. A reference surface sample is observed if it is visible as the first surface 5Input  VGGT-Ω GenRecon  Complete3D (Esti.)  Complete3D (P.C. Prior)  GT Figure 3. Qualitative comparison. We show identical views of the input, baseline outputs, Complete3D, and reference geometry. 
+
+along a ray from at least one input view; otherwise, it is un-observed. Each predicted sample inherits the region label of its nearest reference sample. We report CD, precision, and recall within each region to distinguish reconstruction of observed surfaces from completion beyond the input cov-erage. 
+
+Implementation details. We initialize Complete3D from GenRecon[30]’s checkpoints at 512 3 output resolution and optimize rank-8 LoRA adapters and conditioning mod-ules, keeping the remaining backbone and VAE decoders frozen. Training uses AdamW with a global batch size of 16 across four GPUs. The structure and geometry genera-tors are trained for 20k steps each, followed by 10k steps of structure-stage adaptation using teacher-generated tar-gets from real training captures. Inference uses 12 flow-matching steps per stage and takes approximately three minutes per scene on a single GPU. Architecture, data aug-mentation, optimization, and post-processing settings are detailed in supplements. 
+
+4.2. Main results 
+
+Overall geometric quality. We first present the results of scene reconstruction and completion on ScanNet++ and Replica with 8 posed input views. Based on Table 1(a), both Complete3D variants improve over GenRecon on all six reported metrics on both datasets. Table 1(b) exam-ines how geometric quality changes with input coverage on ScanNet++. Reducing the number of input views from 32 to 8 increases Chamfer Distance by 14.6% for Complete3D (Esti.) and 6.5% for Complete3D (P.C. Prior), compared with 18.7% for GenRecon and 53.8% for VGGT-Ω. Fur-thermore, Fig. 3 shows that Complete3D produces scenes that more closely match the ground-truth meshes in overall geometry. The close-ups highlight differences in the ob-served regions, where Complete3D preserves local struc-tures that GenRecon reshapes in these examples. Together, these results suggest that explicit geometric evidence and the learned completion prior complement each other un-der sparse observations, helping Complete3D preserve ob-served geometry while completing the scene. 
+
+Observed and unobserved regions. To separate recon-struction fidelity from completion beyond the input cov-erage, we evaluate observed and unobserved reference re-gions under a common visibility mask computed from the eight input views. As shown in Table 2, feed-forward re-construction methods with TSDF fusion [17, 39] achieve unobserved recall of only around 0.35 on both datasets, re-flecting the limited ability of depth fusion to recover geom-etry beyond the input coverage. [30] substantially improves completion through its generative prior, but image condi-6Table 2. Observed-region fidelity vs. unobserved-region completion. Results from 8 input views on ScanNet++ and Replica under a common visibility mask. CD is in meters; precision and recall use a 10 cm threshold.                                                                                                                    
+
+> Overall Observed Unobserved Method CD ↓CD ↓Precision ↑Recall ↑CD ↓Precision ↑Recall ↑
+> ScanNet++
+> DA3 [17] 0.1197 0.0846 0.775 0.712 0.1890 0.792 0.346 VGGT-Ω[39] 0.1192 0.0851 0.768 0.732 0.1850 0.789 0.342 LingBot-Map [2] 0.1462 0.1142 0.678 0.578 0.2060 0.726 0.321 Murre [10] 0.1905 0.1696 0.794 0.603 0.2591 0.725 0.278 GenRecon [30] 0.0916 0.0730 0.799 0.830 0.1070 0.751 0.797
+> Complete3D (Esti.) 0.0754 0.0565 0.833 0.925 0.0934 0.787 0.868
+> Complete3D (P.C. Prior) 0.0626 0.0427 0.840 0.980 0.0831 0.800 0.918
+> Replica
+> DA3 0.0923 0.0311 0.986 0.966 0.1951 0.954 0.355 VGGT-Ω0.0999 0.0403 0.949 0.931 0.1972 0.925 0.361 LingBot-Map 0.1226 0.0640 0.854 0.832 0.2158 0.858 0.328 Murre 0.2454 0.1868 0.815 0.608 0.3447 0.813 0.288 GenRecon 0.1065 0.0987 0.800 0.759 0.1046 0.802 0.699
+> Complete3D (Esti.) 0.0648 0.0549 0.834 0.909 0.0806 0.817 0.771
+> Complete3D (P.C. Prior) 0.0516 0.0389 0.834 0.983 0.0706 0.834 0.833
+
+tioning alone does not explicitly enforce agreement with ob-served geometry. Both Complete3D variants achieve lower observed CD and higher unobserved precision and recall than GenRecon on both datasets, indicating that improved completion does not come at the expense of reconstruction fidelity. These joint improvements are consistent with ex-plicit geometric evidence and preservation supervision an-choring generation to observed regions while allowing the learned prior to complete unknown space. 
+
+Real-world scene completion. We additionally evaluate scene completion from real partial laser scans without im-age conditioning. We assess raw generated meshes sepa-rately from an observation-preserving assembly that retains the input scan and adds generated geometry only in un-known regions. Figure 4 shows assembled results for three scenes, illustrating completion of missing geometry from partial scan inputs alone. 
+
+4.3. Ablation studies 
+
+Effect of multi-modal guidance. Table 3(a) shows that combining images and points improves all metrics over either modality alone, supporting the complementary roles of visual context and explicit geometric constraints. Adding oracle layouts further improves both observed-and unobserved-region F-scores, with all three modalities achieving the best results. Their larger benefit without im-ages suggests that coarse spatial guidance helps compensate for missing visual context. 
+
+Effect of observation-preserving learning. With down-stream geometry and material generators fixed, structure preservation reduces CD from 0.0854 to 0.0830 and im-proves both regional F-scores (Table 3(b)). These results suggest that decoded-space supervision preserves observed structure without compromising completion: a more faith-
+
+> Partial scan input
+> Completed scene
+
+Figure 4. Completion from partial scans. Input scans (top) and completed assemblies (bottom), without image conditioning. Gray denotes retained scan geometry; orange denotes generated addi-tions in unknown regions. 
+
+ful structural scaffold may also provide better context for inferring missing geometry. 
+
+Effect of teacher–student adaptation. Teacher–student adaptation further reduces structure CD from 0.0830 to 0.0760 and improves both regional F-scores, suggesting that richer teacher observations provide useful comple-tion targets for sparse real captures. With cached struc-ture outputs fixed, adapting the geometry and material stages yields further geometric improvements, while the fully adapted pipeline achieves the best reported appearance scores. These results support real-capture adaptation as a complement to preservation learning. 7(a) Multi-modal guidance 
+
+Images Points Layouts CD ↓ F@10 ↑ Obs. F ↑ Unobs. F ↑
+
+✓ × × 0.0789 0.847 0.868 0.801 
+
+× ✓ × 0.0931 0.795 0.812 0.756 
+
+✓ ✓ × 0.0754 0.856 0.874 0.818 
+
+× ✓ ✓ 0.0831 0.829 0.843 0.797 
+
+✓ ✓ ✓ 0.0731 0.866 0.882 0.830 (b) Preservation learning and adaptation 
+
+Configuration Geometry Appearance Stage Pres. Adapt. CD ↓ F@10 ↑ Obs. F ↑ Unobs. F ↑ PSNR ↑ SSIM ↑ LPIPS ↓
+
+Structure 
+
+× × 0.0854 0.819 0.841 0.794 – – –
+
+✓ × 0.0830 0.827 0.846 0.806 – – –
+
+✓ ✓ 0.0760 0.852 0.872 0.822 12.16 0.695 0.532 Geo. & Mat. ✓ × 0.0762 0.852 0.872 0.822 – – –
+
+✓ ✓ 0.0754 0.856 0.876 0.825 16.80 0.759 0.516 
+
+Table 3. Ablation studies. (a) Effect of multi-modal guidance with fixed model and sampling settings; layout boxes are oracle inputs. (b) Effects of preservation learning (Pres.) and teacher–student adaptation (Adapt.). Structure variants share the same downstream geometry and material generators; geometry and material variants share identical cached structure outputs. CD is in meters; all F-scores use a 10 cm threshold. Table 4. PointNav in reconstructed scenes. Results with a frozen depth agent. Unpl. denotes unplaceable episodes; IoU measures navigable-area overlap with the scan. World SR ↑ SPL ↑ Unpl. ↓ IoU ↑
+
+Laser scan 93.2 87.7 – –Complete3D, 8 views 89.2 86.2 7.4% 0.764 Complete3D, 32 views 95.4 91.8 2.9% 0.801 
+
+Laser scan Complete3D, 32 views S ScanNet++ laser scan                     
+
+> 1 m
+> RComplete3D-v2 (ours), 32 frames
+> 1 m
+> fb05e13ad1 · office · depth DD-PPO: R > S the scan's holes are filled
+> R Complete3D-v2 (ours), 32 frames: unplaceable on R 0/50 · depth DD-PPO SR 60 100 % · SPL 40 99 · navigable-area IoU 0.73 · phantom free space hole-filled 85 % · lost 0.09 m² · shortest-path ratio 0.73
+> depth DD-PPO path success
+> depth DD-PPO path failure
+> oracle shortest path (navmesh) start start of a failed episode goal episode unplaceable on this R (S start shown) free space lost on this R (navigable on S only) phantom free space on R: scan hole filled phantom free space on R: hallucinated SScanNet++ laser scan
+> 1 m
+> RComplete3D-v2 (ours), 32 frames
+> 1 m
+> f248c2bcdc · lab · depth DD-PPO: R > S the scan's holes are filled
+> R Complete3D-v2 (ours), 32 frames: unplaceable on R 0/50 · depth DD-PPO SR 60 100 % · SPL 49 91 · navigable-area IoU 0.85 · phantom free space hole-filled 92 % · lost 0.32 m² · shortest-path ratio 0.99
+> depth DD-PPO path success
+> depth DD-PPO path failure
+> oracle shortest path (navmesh) start start of a failed episode goal episode unplaceable on this R (S start shown) free space lost on this R (navigable on S only) phantom free space on R: scan hole filled phantom free space on R: hallucinated SScanNet++ laser scan
+> 1 m
+> RComplete3D-v2 (ours), 32 frames
+> 1 m
+> f6659a3107 · conference room · depth DD-PPO: R > S the scan's holes are filled
+> R Complete3D-v2 (ours), 32 frames: unplaceable on R 0/50 · depth DD-PPO SR 54 100 % · SPL 50 95 · navigable-area IoU 0.85 · phantom free space hole-filled 95 % · lost 0.35 m² · shortest-path ratio 0.87
+> depth DD-PPO path success
+> depth DD-PPO path failure
+> oracle shortest path (navmesh) start start of a failed episode goal episode unplaceable on this R (S start shown) free space lost on this R (navigable on S only) phantom free space on R: scan hole filled phantom free space on R: hallucinated
+
+Figure 5. Navigation examples. The same episodes on reference scans and reconstructed scenes. Blue and orange trajectories indi-cate success and failure; circles and stars mark starts and goals. 
+
+5. Downstream applications 
+
+We evaluate whether the reconstructed scenes support point-goal navigation [1, 56] in Habitat [27] using a frozen DD-PPO depth agent [42]. We sample 50 episodes per scene on the reference scans and transfer their endpoints to each reconstruction within a 0.25 m tolerance. Evaluation covers 120 scenes and 6,000 episodes, with unplaceable or disconnected episodes counted as failures. All worlds use identical export and navmesh settings; further details are provided in the supplementary material. As shown in Table 4, reconstructions from eight views support navigation with an SR of 89.2% and SPL of 86.2, compared with 93.2% and 87.7 on the scans. With 32 views, SR and SPL reach 95.4% and 91.8, while the unplaceable rate falls from 7.4% to 2.9%. These results demonstrate the utility of the reconstructed scenes as navigation envi-ronments. Figure 5 illustrates representative episodes. 
+
+6. Conclusion 
+
+We presented Complete3D, a multi-modal framework for reconstructing and completing indoor scenes from partial observations. Our method combines spatial evidence con-ditioning with decoded-space preservation objectives to en-courage agreement with observed surfaces and free space while completing unknown regions. Privileged teacher– student learning further adapts the model to real cap-tures without treating incomplete scans as complete tar-gets. Experiments on synthetic and real-world datasets demonstrate improvements in both observed-region fidelity and unobserved-region completion, while navigation exper-iments illustrate the utility of the reconstructed environ-ments. Preserving fine geometric details and appearance under noisy, sparse observations remains an important di-rection for future work. 
+
+7. LLM usage statement 
+
+We used Anthropic’s Claude Code to assist with method implementation, data processing, and visualization. Ope-nAI’s ChatGPT was used for grammar checking, language polishing, and improving the clarity and readability of the manuscript. The authors reviewed all AI-assisted content and take full responsibility for the scientific content, code, experimental results, references, and conclusions. 8References 
+
+[1] Peter Anderson, Angel Chang, Devendra Singh Chaplot, Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva, and Amir R. Zamir. On Evaluation of Embodied Navigation Agents, 2018. 3, 8, 4 [2] Lin-Zhuo Chen, Jian Gao, Shangzhan Zhang, Yihang Chen, Nan Xue, Jianyuan Wang, Christian Rupprecht, Xun Cao, Xing Zhu, Yujun Shen, Yao Yao, and Yinghao Xu. Geo-metric Context Transformer for Streaming 3D Reconstruc-tion. In ECCV , 2026. System name LingBot-Map; extended technical report arXiv:2604.14141 (v3, 2026-09-08) with a differing author list. 5, 7 [3] Yen-Chi Cheng, Hsin-Ying Lee, Sergey Tulyakov, Alexan-der G. Schwing, and Liang-Yan Gui. SDFusion: Multimodal 3D shape completion, reconstruction, and generation. In 
+
+CVPR , 2023. 3 [4] Ruihang Chu, Enze Xie, Shentong Mo, Zhenguo Li, Matthias Nießner, Chi-Wing Fu, and Jiaya Jia. DiffCom-plete: Diffusion-based Generative 3D Shape Completion. In 
+
+NeurIPS , 2023. 3 [5] Brian Curless and Marc Levoy. A Volumetric Method for Building Complex Models from Range Images. In SIG-GRAPH , 1996. 2 [6] Angela Dai, Matthias Nießner, Michael Zollh¨ ofer, Shahram Izadi, and Christian Theobalt. BundleFusion: Real-time globally consistent 3D reconstruction using on-the-fly sur-face reintegration. ACM Transactions on Graphics , 36(4), 2017. 2 [7] Angela Dai, Daniel Ritchie, Martin Bokeloh, Scott Reed, J¨ urgen Sturm, and Matthias Nießner. ScanComplete: Large-Scale Scene Completion and Semantic Segmentation for 3D Scans. In CVPR , 2018. 3 [8] Angela Dai, Christian Diller, and Matthias Nießner. SG-NN: Sparse Generative Neural Networks for Self-Supervised Scene Completion of RGB-D Scans. In CVPR , 2020. 2, 3 [9] Matt Deitke, Eli VanderBilt, Alvaro Herrasti, Luca Weihs, Jordi Salvador, Kiana Ehsani, Winson Han, Eric Kolve, Ali Farhadi, Aniruddha Kembhavi, and Roozbeh Mottaghi. ProcTHOR: Large-Scale Embodied AI Using Procedural Generation. In NeurIPS , 2022. 3 [10] Haoyu Guo, He Zhu, Sida Peng, Haotong Lin, Yunzhi Yan, Tao Xie, Wenguan Wang, Xiaowei Zhou, and Hujun Bao. Multi-view Reconstruction via SfM-guided Monocular Depth Estimation. In CVPR , 2025. 5, 7 [11] Anita Hu and Maria Shugrina. Axolotl3D: a Unified Frame-work for Faithful 3D Shape Completion. In ECCV , 2026. 2, 3[12] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM TOG , 42(4), 2023. 2 [13] Mukul Khanna, Yongsen Mao, Hanxiao Jiang, Sanjay Haresh, Brennan Shacklett, Dhruv Batra, Alexander Clegg, Eric Undersander, Angel X. Chang, and Manolis Savva. Habitat Synthetic Scenes Dataset (HSSD-200): An Analy-sis of 3D Scene Scale and Realism Tradeoffs for ObjectGoal Navigation. In CVPR , 2024. 3, 5, 1 [14] Eric Kolve, Roozbeh Mottaghi, Winson Han, Eli VanderBilt, Luca Weihs, Alvaro Herrasti, Matt Deitke, Kiana Ehsani, Daniel Gordon, Yuke Zhu, Aniruddha Kembhavi, Abhinav Gupta, and Ali Farhadi. AI2-THOR: An interactive 3D en-vironment for visual AI, 2017. 3 [15] Lin Li, Zehuan Huang, Haoran Feng, Gengxiong Zhuang, Rui Chen, Chunchao Guo, and Lu Sheng. VoxHammer: Training-free precise and coherent 3D editing in native 3D space. In International Conference on 3D Vision , 2026. 3 [16] Sikuang Li, Chen Yang, Jiemin Fang, Taoran Yi, Jia Lu, Ji-azhong Cen, Lingxi Xie, Wei Shen, and Qi Tian. World-Grow: Generating Infinite 3D World. In AAAI , 2026. 2 [17] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen, Zhenyu Li, Yang Zhao, Sida Peng, Hengkai Guo, Xiaowei Zhou, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth Any-thing 3: Recovering the Visual Space from Any Views. In 
+
+ICLR , 2026. 5, 6, 7 [18] Quan Meng, Lei Li, Matthias Nießner, and Angela Dai. LT3SD: Latent Trees for 3D Scene Diffusion. In CVPR ,2025. 2 [19] Quan Meng, Yujin Chen, Lei Li, Matthias Nießner, and An-gela Dai. Seen2Scene: Completing Realistic 3D Scenes with Visibility-Guided Flow, 2026. arXiv preprint. 2, 3 [20] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis. In ECCV , 2020. 2 [21] Zak Murez, Tarrence van As, James Bartolozzi, Ayan Sinha, Vijay Badrinarayanan, and Andrew Rabinovich. Atlas: End-to-end 3D scene reconstruction from posed images. In 
+
+ECCV , 2020. 2 [22] Richard A. Newcombe, Shahram Izadi, Otmar Hilliges, David Molyneaux, David Kim, Andrew J. Davison, Push-meet Kohli, Jamie Shotton, Steve Hodges, and Andrew Fitzgibbon. KinectFusion: Real-Time Dense Surface Map-ping and Tracking. In ISMAR , 2011. 2 [23] Muyao Niu, Jixuan He, Ruihan Yu, Lian Fu, Yonghao Yu, Zheng-Hui Huang, Yifan Zhan, Fengbo Lan, Yong-tao Ge, Yinqiang Zheng, Kaipeng Zhang, and Zhixiang Wang. WorldSculpt: Generating Compositional Worlds from Grounded Videos, 2026. arXiv preprint. 4 [24] Santhosh Kumar Ramakrishnan, Aaron Gokaslan, Erik Wi-jmans, Oleksandr Maksymets, Alexander Clegg, John M. Turner, Eric Undersander, Wojciech Galuba, Andrew West-bury, Angel X. Chang, Manolis Savva, Yili Zhao, and Dhruv Batra. Habitat-Matterport 3D dataset (HM3D): 1000 large-scale 3D environments for embodied AI. In NeurIPS Datasets and Benchmarks , 2021. 3 [25] Xuanchi Ren, Jiahui Huang, Xiaohui Zeng, Ken Museth, Sanja Fidler, and Francis Williams. XCube: Large-Scale 3D Generative Modeling using Sparse Voxel Hierarchies. In 
+
+CVPR , 2024. 3 [26] Xuanchi Ren, Yifan Lu, Hanxue Liang, Zhangjie Wu, Huan Ling, Mike Chen, Sanja Fidler, Francis Williams, and Jiahui Huang. SCube: Instant Large-Scale Scene Reconstruction using VoxSplats. In NeurIPS , 2024. 2 [27] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets, Yili Zhao, Erik Wijmans, Bhavana Jain, Julian Straub, Jia 
+
+9Liu, Vladlen Koltun, Jitendra Malik, Devi Parikh, and Dhruv Batra. Habitat: A Platform for Embodied AI Research. In 
+
+ICCV , 2019. 3, 8, 1 [28] Mohamed Sayed, John Gibson, Jamie Watson, Victor Prisacariu, Michael Firman, and Cl´ ement Godard. Sim-pleRecon: 3D Reconstruction Without 3D Convolutions. In 
+
+ECCV , 2022. 2 [29] Simon Schaefer, Juan D. Galvis, Xingxing Zuo, and Stefan Leutenegger. SC-Diff: 3D shape completion with latent dif-fusion models, 2025. 3 [30] Katharina Schmid, Nicolas von L¨ utzow, Jozef Hladk´ y, An-gela Dai, and Matthias Nießner. GenRecon: Bridging Gener-ative Priors for Multi-View 3D Scene Reconstruction, 2026. arXiv preprint. 2, 4, 5, 6, 7, 1 [31] Johannes L. Sch¨ onberger and Jan-Michael Frahm. Structure-from-Motion Revisited. In CVPR , 2016. 2 [32] Johannes L. Sch¨ onberger, Enliang Zheng, Marc Pollefeys, and Jan-Michael Frahm. Pixelwise View Selection for Un-structured Multi-View Stereo. In ECCV , 2016. 2 [33] Oriane Sim´ eoni, Huy V Vo, Maximilian Seitzer, Federico Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov, Marc Szafraniec, Seungeun Yi, Micha¨ el Ramamonjisoa, et al. Dinov3. arXiv preprint arXiv:2508.10104 , 2025. 4, 1[34] Shuran Song, Fisher Yu, Andy Zeng, Angel X. Chang, Manolis Savva, and Thomas Funkhouser. Semantic Scene Completion from a Single Depth Image. In CVPR , 2017. 3 [35] Julian Straub, Thomas Whelan, Lingni Ma, Yufan Chen, Erik Wijmans, Simon Green, Jakob J. Engel, Raul Mur-Artal, Carl Ren, Shobhit Verma, Anton Clarkson, Mingfei Yan, Brian Budge, Yajie Yan, Xiaqing Pan, June Yon, Yuyang Zou, Kimberly Leon, Nigel Carter, Jesus Briales, Tyler Gillingham, Elias Mueggler, Luis Pesqueira, Manolis Savva, Dhruv Batra, Hauke M. Strasdat, Renzo De Nardi, Michael Goesele, Steven Lovegrove, and Richard Newcombe. The Replica dataset: A digital replica of indoor spaces, 2019. 2, 3, 5, 1 [36] Jiaming Sun, Yiming Xie, Linghao Chen, Xiaowei Zhou, and Hujun Bao. NeuralRecon: Real-Time Coherent 3D Recon-struction from Monocular Video. In CVPR , 2021. 2 [37] Team Hunyuan3D, Bowen Zhang, Chunchao Guo, Haolin Liu, Hongyu Yan, Huiwen Shi, Jingwei Huang, Junlin Yu, Kunhong Li, Linus, Penghao Wang, Qingxiang Lin, Sicong Liu, Xianghui Yang, Yixuan Tang, Yunfei Zhao, Zeqiang Lai, Zhihao Liang, and Zibo Zhao. Hunyuan3D-Omni: A Unified Framework for Controllable Generation of 3D As-sets, 2025. arXiv preprint. 3 [38] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. VGGT: Visual Geometry Grounded Transformer. In CVPR , 2025. 2 [39] Jianyuan Wang, Minghao Chen, Shangzhan Zhang, Nikita Karaev, Johannes Sch¨ onberger, Patrick Labatut, Piotr Bo-janowski, David Novotny, Andrea Vedaldi, and Christian Rupprecht. VGGT-Ω. In CVPR , 2026. 2, 5, 6, 7, 1 [40] Qianqian Wang, Zhicheng Wang, Kyle Genova, Pratul P Srinivasan, Howard Zhou, Jonathan T Barron, Ricardo Martin-Brualla, Noah Snavely, and Thomas Funkhouser. Ibr-net: Learning multi-view image-based rendering. In CVPR ,2021. 4 [41] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. DUSt3R: Geometric 3D Vision Made Easy. In CVPR , 2024. 2 [42] Erik Wijmans, Abhishek Kadian, Ari Morcos, Stefan Lee, Irfan Essa, Devi Parikh, Manolis Savva, and Dhruv Batra. Dd-ppo: Learning near-perfect pointgoal navigators from 2.5 billion frames. arXiv preprint arXiv:1911.00357 , 2019. 8 [43] Erik Wijmans, Abhishek Kadian, Ari Morcos, Stefan Lee, Irfan Essa, Devi Parikh, Manolis Savva, and Dhruv Batra. DD-PPO: Learning near-perfect PointGoal navigators from 2.5 billion frames. In ICLR , 2020. 3, 4 [44] Zhennan Wu, Yang Li, Han Yan, Taizhang Shang, Weix-uan Sun, Senbo Wang, Ruikai Cui, Weizhe Liu, Hiroyuki Sato, Hongdong Li, and Pan Ji. BlockFusion: Expandable 3D Scene Generation using Latent Tri-plane Extrapolation. 
+
+ACM TOG , 43(4), 2024. 2 [45] Chong Xia, Kai Zhu, Zizhuo Wang, Fangfu Liu, Zhizheng Zhang, and Yueqi Duan. SimRecon: SimReady Composi-tional Scene Reconstruction from Real Videos. In CVPR ,2026. 3 [46] Fei Xia, Amir R. Zamir, Zhiyang He, Alexander Sax, Jiten-dra Malik, and Silvio Savarese. Gibson Env: Real-world perception for embodied agents. In CVPR , 2018. 3, 4 [47] Hongchi Xia, Xuan Li, Zhaoshuo Li, Qianli Ma, Jiashu Xu, Ming-Yu Liu, Yin Cui, Tsung-Yi Lin, Wei-Chiu Ma, Shen-long Wang, Shuran Song, and Fangyin Wei. SAGE: Scalable Agentic 3D Scene Generation for Embodied AI. In CVPR ,2026. 3, 5, 1 [48] Jiatong Xia, Zicheng Duan, Anton van den Hengel, and Lingqiao Liu. Points-to-3D: Structure-Aware 3D Generation with Point Cloud Priors. In CVPR , 2026. 2, 3 [49] Jianfeng Xiang, Xiaoxue Chen, Sicheng Xu, Ruicheng Wang, Zelong Lv, Yu Deng, Hongyuan Zhu, Yue Dong, Hao Zhao, Nicholas Jing Yuan, and Jiaolong Yang. Native and Compact Structured Latents for 3D Generation. In CVPR ,2026. 2 [50] Weilong Yan, Haipeng Li, Hao Xu, Nianjin Ye, Yihao Ai, Shuaicheng Liu, and Jingyu Hu. LaS-Comp: Zero-shot 3D Completion with Latent-Spatial Consistency. In CVPR ,2026. 4 [51] Yue Yang, Fan-Yun Sun, Luca Weihs, Eli VanderBilt, Al-varo Herrasti, Winson Han, Jiajun Wu, Nick Haber, Ranjay Krishna, Lingjie Liu, Chris Callison-Burch, Mark Yatskar, Aniruddha Kembhavi, and Christopher Clark. Holodeck: Language guided generation of 3D embodied AI environ-ments. In CVPR , 2024. 3 [52] Zesong Yang, Bangbang Yang, Wenqi Dong, Chenxuan Cao, Liyuan Cui, Yuewen Ma, Zhaopeng Cui, and Hujun Bao. In-staScene: Towards complete 3D instance decomposition and reconstruction from cluttered scenes. In ICCV , 2025. 3 [53] Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long Quan. MVSNet: Depth Inference for Unstructured Multi-view Stereo. In ECCV , 2018. 2 [54] Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner, and Angela Dai. Scannet++: A high-fidelity dataset of 3d indoor scenes. In ICCV , 2023. 2, 5, 1 
+
+10 [55] Mengchen Zhang, Yang Li, Chunshi Wang, Tong Wu, and Chunchao Guo. WorldRecon: Generative Multi-View Mesh Reconstruction for Large-Scale 3D World, 2026. arXiv preprint. 3 [56] Xiaoming Zhao, Harsh Agrawal, Dhruv Batra, and Alexan-der Schwing. The Surprising Effectiveness of Visual Odom-etry Techniques for Embodied PointGoal Navigation. In 
+
+ICCV , 2021. 8 [57] Zihan Zhu, Songyou Peng, Viktor Larsson, Weiwei Xu, Hu-jun Bao, Zhaopeng Cui, Martin R. Oswald, and Marc Polle-feys. NICE-SLAM: Neural implicit scalable encoding for SLAM. In CVPR , 2022. 2 
+
+11 Complete3D: Unified 3D Scene Reconstruction and Completion 
+
+# Supplementary Material 
+
+We provide additional details on the datasets, implemen-tation, and evaluation protocol in Sec. A, visualizations and quantitative results in Sec. B, and a discussion of limitations and failure cases in Sec. C. 
+
+A. Experimental Details 
+
+A.1. Datasets and Input Preparation 
+
+We sample three randomly rotated chunks per room from 5,000 SAGE-10k rooms [47], retaining 14,621 chunks with complete geometry and materials. The HSSD training split [13] contains 125 houses, which we yield 1,180 rooms and 3,501 chunks under the same sampling procedure. For real-capture adaptation, we use 654 ScanNet++ training scenes [54]. After filtering, 5,261 chunks provide structure targets and 3,587 provide geometry targets. Projected pho-tographs provide colour supervision for 3,942 real chunks. All ScanNet++ validation scenes are held out during train-ing. We evaluate on the official 50-scene ScanNet++ vali-dation split and 17 single-storey Replica scenes [35]. On ScanNet++, we sample evenly spaced DSLR frames from the ordered training views that see the scene chunks and reserve the official test frames for rendering metrics. On Replica, we render views along a Habitat trajectory [27]. The eight-view setting takes every third frame from 24 cam-era stations. The 32-view setting adds 24 input stations and uses the same 16 held-out views. For estimated points clouds, we unproject VGGT-Ω
+
+depth [39], align predicted camera centres to the provided poses with a similarity transform, and retain points with confidence at least 1.5. For point cloud priors, we render noiseless depth from the reference mesh at the same cam-eras. This gives an idealized depth input with the same view coverage. The scan-only experiment in Sec. B.2 uses actual laser returns. In layout-conditioned experiments, we use annotated oriented object boxes with footprints of at least 0.05 m 2, excluding walls, floors, ceilings, and doors. 
+
+A.2. Implementation Details 
+
+Multimodal conditioning. Complete3D uses a dense 16 3
+
+latent grid for structure and sparse 32 3 grids for geometry and material. A frozen DINOv3 encoder [33] provides im-age features, which we project into each chunk and aggre-gate across posed views following [30]. For each point, its endpoint marks an occupied cell on a 64 3 grid. The ray from its camera or scanner origin marks free space up to half a cell before the hit. We carve rays across chunk boundaries and give occupied cells precedence. Reliability is min( n/ 4, 1) for a cell containing n points, one for a free cell, and zero for an unknown cell. We encode point occupancy and rasterized box faces through separate input convolutions followed by a shared structure encoder. A zero-initialized projection combines these features with reliability and free space and adds them to the image grid at the structure stage. The geometry stage gathers the corresponding features at active latent cells. The released material stage uses projected image features. The color-preservation variant also receives projected color and its visibility mask. 
+
+Observation-preserving learning. We decode the pre-dicted clean latent through the frozen decoder. For struc-ture, we supervise occupancy in cells marked as surface or free by the input rays. For geometry, we supervise edge crossings in observed cells and vertex positions at reference crossings. A predicted voxel with no corresponding refer-ence voxel receives a no-crossing target. Both stages use complete synthetic scenes as references and weight samples in proportion to max(0 , 1−t/t max ). The geometry loss also weights sensor and estimated points by 1.0 and 0.3, respec-tively. For material, real photographs supervise base colour at observed surface cells more than two voxels from a hole boundary. We apply this term below the noise cutoff and learn the full material latent by flow matching on synthetic scenes. Table 5 gives the stage-specific settings.                        
+
+> Table 5. Preservation terms. Decoded quantity, target, and set-tings of Eq. (3) at each stage. Syn.: synthetic chunks; Real: real chunks.
+> Structure Geometry Material Decoded occupancy crossings, vertex base colour Target reference decode reference decode captured colour
+> ℓBCE BCE + L1L1
+> λ1.0 0.1 1.0
+> tmax 0.75 0.5 0.75 Applied on Syn. + Real Syn. + Real Real
+
+Real-capture adaptation. For each real training chunk, the synthetic-trained teacher predicts structure and geome-try latents from 32 DSLR views, the full laser scan, and ora-cle layouts. We retain structure targets with at least 500 oc-cupied scan cells and one-cell precision and recall of at least 0.90 and 0.85. Geometry targets must additionally reach 0.75 precision and 0.85 recall at 5 cm and an F-score of 0.40 at 2 cm, with at least 5,000 scan points and at most 8% of the predicted surface in observed free space. Each student starts from its teacher and trains on equal proportions of synthetic and accepted real chunks. On real chunks, the student re-1ceives sparser observations and learns the accepted teacher latent by flow matching. On synthetic chunks, it retains both flow matching and preservation supervision. 
+
+Optimization and sampling. Starting from the released GenRecon checkpoints, we train rank-8 attention adapters, the multi-view aggregation and projection layers, and the evidence encoders. We use AdamW with a global batch size of 16 over four GPUs, learning rates of 3 × 10 −5 for the adapters and structure evidence encoder and 10 −4 for the remaining trainable layers. Each stage trains for 20k updates. Structure and geometry adaptation adds 10k up-dates. During training, we sample one to 16 views and vary the available modalities per chunk. We perturb estimated points along their viewing rays and vary layout box posi-tion, extent, and yaw. At inference, each cubic chunk spans 1.11 times the room height and overlaps its neighbours by at least one quarter of its width. We share noise and average latents in overlapping cells after each of 12 Euler steps per stage. Structure and geometry use guidance scale 7.5 over t ∈
+
+[0 .6, 1] . Reconstruction takes 2.6–2.7 minutes per scene on one NVIDIA L40S, excluding model loading and point es-timation. 
+
+A.3. Evaluation Protocol 
+
+All methods receive the same input frames and camera poses. We fuse the depth predictions of DA3, VGGT-Ω,LingBot-Map, and Murre with a TSDF using 1 cm voxels, a 4 cm truncation distance, and a 10 m depth limit. GenRecon uses its released checkpoints and the same sampler settings as Complete3D. 
+
+3D metrics. We cull predicted faces to a 15 cm envelope around the reference and sample 200k points by surface area from each mesh. Chamfer distance (CD) averages the two directional mean nearest-neighbour distances. F@10 is the harmonic mean of precision and recall at 10 cm. Normal consistency averages the absolute cosine between matched normals in both directions, assigning zero to pairs farther than 20 cm apart. We compute metrics in the scene coordi-nate frame and average over scenes. A reference sample is observed if it projects into an in-put view and its depth is within 2 cm of the first surface along that ray. Each predicted sample inherits the label of its nearest reference sample. This gives every method the same visibility partition, including those that receive addi-tional point or layout inputs. At eight views, 74.9% of the ScanNet++ reference surface and 66.9% of the Replica ref-erence surface are observed. Within each region, precision uses predicted samples and recall uses reference samples. 
+
+2D metrics. We render the predicted and reference meshes from held-out views at half the native resolution. Complete-ness is the fraction of valid reference pixels covered by the prediction. On pixels valid in both renders, we report depth RMSE, absolute relative depth error (AbsRel), and mean angular error between surface normals. We additionally re-port LPIPS and CLIP similarity on the rendered depth and normal maps. For the material ablation, we hold geometry fixed and compare rendered colour with held-out photographs. We report PSNR and SSIM on observed pixels, LPIPS and FID in generated regions, and PSNR within an eight-pixel band on either side of the visibility boundary. Table 6 reports observed-region PSNR and SSIM both before and after per-scene colour calibration. The main reconstruction bench-marks use the released material stage.                                      
+
+> Table 6. Material-stage preservation at fixed geometry. Scan-Net++, 8 views. Obs.: observed pixels, without colour calibration (calibrated values in parentheses); Seam: boundary band; Gen.: generated pixels. Cond.: observed-colour conditioning; Pres.: preservation term.
+> Obs. Seam Gen. Cond. Pres. PSNR ↑SSIM ↑PSNR ↑LPIPS ↓FID ↓××12.02 (15.75) 0.687 (0.745) 10.38 0.573 96.8
+> ✓×11.95 (15.86) 0.690 (0.748) 10.42 0.570 96.2
+> ✓✓16.57 (18.29 )0.761 (0.777 )13.99 0.514 96.5
+
+B. Additional Results 
+
+B.1. Effect of Input Coverage and Point Cloud Source 
+
+Table 7 compares reconstruction quality on ScanNet++ with 4, 8, 16, and 32 input views. Both Complete3D variants achieve lower Chamfer distance (CD) than GenRecon and VGGT-Ω at every view count.                       
+
+> Table 7. Effect of input coverage on ScanNet++. Chamfer dis-tance in meters for reconstructions from 4, 8, 16, and 32 input views. Lower is better.
+> Method 4 views 8 views 16 views 32 views VGGT-Ω0.1935 0.1192 0.0831 0.0775 GenRecon 0.1149 0.0916 0.0822 0.0772
+> Complete3D (Esti.) 0.1020 0.0754 0.0740 0.0686
+> Complete3D (P.C. Prior) 0.0842 0.0626 0.0617 0.0604
+
+24 views  8 views  16 views  32 views 
+
+> Input
+> Complete3D
+> Detail
+> GT
+> Input
+> Complete3D
+> Detail
+
+Figure 6. Effect of input coverage on scene completion. For each scene, the first four columns show the input observations and Com-plete3D reconstructions from 4, 8, 16, and 32 views. The rightmost column shows the reference mesh from the same viewpoint. The detail rows enlarge the regions outlined in red, highlighting the tables and chairs in the first scene and the basin in the second. Table 8. Scene reconstruction from 32 views. We follow the protocol of Table 1(a) and compare methods on the scenes that all methods reconstruct within each dataset. Best results are bold and second-best results are underlined.                                                                                                              
+
+> ScanNet++ Replica Method CD ↓F@10 ↑NC ↑Compl. ↑D-RMSE ↓N-Ang. ↓CD ↓F@10 ↑NC ↑Compl. ↑D-RMSE ↓N-Ang. ↓
+> DA3 0.1002 0.666 0.671 0.969 0.377 30.28 0.0610 0.908 0.818 0.991 0.262 15.04 VGGT-Ω0.0781 0.769 0.721 0.968 0.336 29.25 0.0684 0.887 0.772 0.989 0.299 19.34 LingBot-Map 0.1158 0.577 0.630 0.965 0.423 33.30 0.0900 0.777 0.707 0.984 0.359 26.33 Murre 0.0666 0.838 0.695 0.956 0.448 33.91 0.0781 0.847 0.717 0.982 0.386 27.21 GenRecon 0.0784 0.851 0.803 0.988 0.215 14.58 0.0891 0.800 0.799 0.981 0.240 11.06
+> Complete3D (Esti.) 0.0686 0.888 0.804 0.985 0.188 14.09 0.0523 0.875 0.844 0.992 0.162 9.37
+> Complete3D (P.C. Prior) 0.0604 0.897 0.826 0.987 0.144 11.52 0.0452 0.886 0.868 0.995 0.127 8.00
+
+Figure 6 illustrates how additional views help resolve lo-cal geometry. With four views, Complete3D already recov-ers the overall layout of both rooms. As coverage increases, the arrangement of tables and chairs in the first scene more closely matches the reference, and the curved rim of the basin in the second scene becomes more distinct. In the full 32-view comparison, both variants also achieve lower CD, depth RMSE, and normal angular error than GenRecon on ScanNet++ and Replica (Table 8). At each view count, replacing image-estimated points with points obtained from reference depth lowers CD. The reduction is largest at four views (1.78 cm) and smallest at 32 views (0.82 cm), suggesting that accurate point observa-tions are particularly valuable under sparse coverage. The regional metrics show how the point source affects both reconstruction and completion. On ScanNet++ with eight 3Table 9. Additional metrics on ScanNet++ with 8 input views. We report overall 3D precision and recall at 10 cm, 2D metrics on rendered depth (D) and normals (N), and regional precision and recall at the indicated thresholds (in cm). Murre is evaluated on the 36 scenes it reconstructs. Dashes indicate unavailable results on the paired region split. Best results are bold and second-best results are underlined.                                                                                                                
+
+> 3D 2D Observed Unobserved Method P↑R↑AbsRel ↓LPIPS-D ↓CLIP-D ↑LPIPS-N ↓CLIP-N ↑P@2 ↑P@5 ↑P@10 ↑R@5 ↑R@10 ↑
+> DA3 0.780 0.614 0.2145 0.513 0.891 0.666 0.886 0.242 0.509 0.775 0.178 0.346 VGGT-Ω0.773 0.633 0.2132 0.524 0.876 0.675 0.873 0.201 0.468 0.768 0.171 0.342 LingBot-Map 0.689 0.507 0.2950 0.550 0.885 0.695 0.873 0.141 0.350 0.678 0.155 0.321 Murre 0.788 0.531 0.3158 0.600 0.857 0.763 0.856 –––––GenRecon 0.784 0.814 0.1509 0.350 0.923 0.406 0.927 0.213 0.533 0.799 0.576 0.797
+> Complete3D (Esti.) 0.821 0.905 0.1137 0.345 0.928 0.390 0.928 0.295 0.617 0.833 0.669 0.868
+> Complete3D (P.C. Prior) 0.829 0.958 0.0600 0.300 0.930 0.339 0.932 0.493 0.733 0.840 0.796 0.918
+
+views, the depth prior raises observed-region precision at 2 cm from 0.295 to 0.493 and unobserved-region recall at 5 cm from 0.669 to 0.796 (Table 9). More accurate point observations thus help Complete3D preserve captured sur-faces while recovering more of the geometry beyond the input coverage. 
+
+B.2. Completion from Real Partial Scans 
+
+We also test completion from laser measurements alone. For each ScanNet++ scene, we keep the first half of its scan-ner stations, subsample their returns on a 1.1 cm grid, and use the station positions as ray origins. This leaves gaps de-termined by where the scanner was placed and which sur-faces it could see. The generator receives the partial point cloud without RGB images. Figure 4 shows the partial scan and the observation-preserving assembly for three rooms. To construct the as-sembly, we retain the measured surface and add selected faces from the raw generated mesh. We discard a generated vertex if it falls in a ray-carved free-space cell of width 2 cm or lies within 3 cm of a scan point. A face is added only if all three vertices survive. In the figure, gray shows the re-tained scan and orange shows the generated additions. The gray regions therefore reflect preservation by the assembly step. The eight-view benchmark in Table 9 measures the regional fidelity of the raw generated meshes. 
+
+B.3. Navigation in Reconstructed Scenes 
+
+Evaluation protocol. We evaluate the same frozen Gibson-trained DD-PPO depth agent [43, 46] in Habitat on each ScanNet++ laser scan and its Complete3D reconstruc-tion. We remove ceilings and build both navigation meshes with the same settings. For this experiment, Complete3D uses estimated point clouds, the structure checkpoint trained on synthetic scenes, and the released geometry and material generators. Of 137 candidate scenes, 120 support paired evaluation. Sixteen scans yield no floor-level episodes, and one scene lacks an eight-view reconstruction. We sample 50 same-floor point-goal episodes per scan and transfer their start and goal positions to the recon-structed navigation mesh. An episode is runnable if both endpoints snap to locations within 0.25 m horizontally and 0.5 m vertically and a navigable path connects them. The agent succeeds if it stops within 0.2 m of the goal within 500 steps. Episodes that cannot be transferred receive zero success and SPL [1]. We compute SPL using the shortest path in the environment where the agent runs. 
+
+Effect of input coverage. Table 10 separates two effects of input coverage: whether the reconstruction supports the original start–goal pair and whether the agent reaches the goal. Increasing the input from eight to 32 views reduces the number of episodes with invalid or disconnected end-points from 445 to 172 out of 6,000. Success on runnable episodes also rises from 95.9% to 98.3%, bringing overall success from 89.2% to 95.4%. At 32 views, Complete3D and GenRecon both achieve an overall SPL of 91.8%. 
+
+Table 10. Point-goal navigation on ScanNet++. Scores are per-centages. All includes all 6,000 episodes, with failed transfers scored as zero. Runnable includes only episodes whose endpoints can be placed and connected on the reconstruction. Oracle reports the success rate of a shortest-path follower over all episodes.                       
+
+> All Runnable Oracle World SR SPL SR SPL SR Laser scan 93.2 87.7 –––Complete3D, 8 views 89.2 86.2 95.9 92.5 92.6 Complete3D, 32 views 95.4 91.8 98.3 94.5 97.1
+
+4ScanNet++  Failure                        
+
+> Depth
+> t = 0 t = 16 t = 500
+> Complete3D Success
+> Depth
+> t = 0 t = 16 t = 31
+> ScanNet++ Failure
+> Depth
+> t = 0 t = 14 t = 500
+> Complete3D Success
+> Depth
+> t = 0 t = 14 t = 29
+> ScanNet++ Failure
+> Depth
+> t = 0 t = 26 t = 500
+> Complete3D Success
+> Depth
+> t = 0 t = 26 t = 51
+> ScanNet++ Failure
+> Depth
+> t = 0 t = 19 t = 500
+> Complete3D Success
+> Depth
+> t = 0 t = 19 t = 38
+
+Figure 7. Point-goal navigation on matched episodes. Each panel shows one episode on the ScanNet++ laser scan (top) and its Com-plete3D reconstruction (bottom). The top-down views show the agent’s trajectory and goal. The depth images show the agent’s first-person observation at the start, an intermediate step, and the end of each rollout. After the trajectories diverge, images at the same step can show different viewpoints. 
+
+Paired trajectories. Figure 7 shows four episodes in which the agent reaches the 500-step limit on the scan but succeeds in the reconstruction in 29–51 steps. In the upper-left example, the agent makes little progress on the scan after step 16, and its depth observation at step 500 is nearly identical to that at step 16. In the reconstruction, it crosses the room and reaches the goal at step 31. In the lower-right example, the scan trajectory repeatedly doubles back beside the conference table. In the reconstruction, the agent fol-lows the aisle around the table and reaches the goal at step 38. 
+
+C. Limitations and Failure Cases 
+
+Complete3D relies on the spatial accuracy of its inputs. A depth or pose error can place a point on the wrong surface or carve free space through an object. Such errors mat-ter most for thin structures, where a small displacement changes which cells contain the surface. The teacher can also produce doubled surfaces that survive scan-consistency filtering. Even with accurate observations, several room layouts may agree with the visible geometry, so a plausi-ble completion can differ from the room that was captured. Photographs constrain visible colour under the captured lighting, leaving material properties such as roughness and metallicity ambiguous. Our real-capture adaptation exper-iments use ScanNet++ training scenes. The navigation ex-periments test a frozen depth policy in simulation and leave transfer to physical robots open. 5

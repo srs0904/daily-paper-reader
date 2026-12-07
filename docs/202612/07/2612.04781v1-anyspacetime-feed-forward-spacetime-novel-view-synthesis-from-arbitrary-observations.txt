@@ -1,0 +1,2628 @@
+Colab
+AnySpaceTime: Feed-Forward Spacetime Novel View
+Synthesis from Arbitrary Observations
+Qingshan Li1,∗
+Wenbo Li2,∗
+King Man Tam3
+Bohao Zhang1
+Mingde Yao2
+Wenge Rong1
+Si Liu1,†
+Linjiang Huang1,†
+1Beihang University
+2The Chinese University of Hong Kong
+3Institute of Science Tokyo
+∗Equal contribution.
+†Corresponding authors: Linjiang Huang and Si Liu.
+{castlepeak, ljhuang}@buaa.edu.cn, wenboli@link.cuhk.edu.hk
+Time
+View
+（Time Ti, View Vj）
+Feed-Forward Pass
+Reference
+Target
+T1
+Ti
+Ti+1
+T0
+…
+Time Query
+View Query
+V0
+V1
+Vj
+Vj+1
+…
+SpaceTime Grid
+Figure 1. AnySpaceTime provides a unified framework for spacetime novel view synthesis from arbitrary observations. Given reference
+observations arbitrarily distributed across time and viewpoint, together with their timestamps and camera parameters, AnySpaceTime
+synthesizes a queried target image in a single feed-forward pass. The target time and viewpoint are specified independently, as illustrated
+by the query at (𝑇𝑖, 𝑉𝑗).
+Space-time novel view synthesis (NVS) aims to render dynamic scenes at arbitrary viewpoints and timestamps.
+However, existing feed-forward dynamic NVS methods predominantly rely on explicit 4D representations
+and are often tailored to specific capture setups (e.g., monocular videos or synchronized rigs), whereas
+latent-based method remains largely confined to static scenes. In this paper, we propose AnySpaceTime, a
+unified latent-based feed-forward framework jointly trained across diverse capture interfaces to synthesize
+novel views from arbitrary posed, timestamped observations. Our design stems from a key observation:
+under mixed-time inputs, a pretrained static NVS latent space preserves static scene structure and source-
+anchored dynamic states while exhibiting low-rank temporal variations. Retaining this pretrained backbone
+for strong 3D priors, we introduce a lightweight motion branch that factorizes target-time latent residuals
+into scene-shared motion bases and source-local coefficients, and render the updated latents from the target
+pose via a LoRA-adapted decoder. Trained solely with RGB supervision, AnySpaceTime requires no fixed
+camera layouts, synchronized or contiguous frames, or auxiliary annotations (e.g., depth, optical flow, or
+1
+arXiv:2612.04781v1  [cs.CV]  3 Dec 2026
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+3D motion). Across monocular, synchronous, and asynchronous multi-view benchmarks, a single unified
+model generalizes to unseen scenes and irregular observations, outperforming dynamic NVS baselines while
+preserving static NVS quality.
+https://robotpeak.github.io/AnySpaceTime/
+https://github.com/RobotPeak/AnySpaceTime
+https://huggingface.co/CastlePeak/AnySpaceTime
+1 Introduction
+Feed-forward novel view synthesis (NVS) renders unseen scenes from new viewpoints without per-scene optimization.
+Existing methods generally follow two paradigms: predicting explicit 3D primitives (Charatan et al., 2024; Chen
+et al., 2024) or rendering target views directly from latent scene representations (Jin et al., 2025; Szymanowicz et al.,
+2026). In the dynamic domain, existing feed-forward methods predominantly build upon explicit 3D Gaussian
+representations (Liang et al., 2024; Lin et al., 2026a; Yang et al., 2025; Shi et al., 2026). These methods typically require
+specialized architectures and explicitmotion or deformation models, and are often designed for a particular capture
+setup, such as monocular video or synchronized multi-camera input. By contrast, latent-based feed-forward models
+encode scenes as unstructured sets of visual tokens and use attention to render new views directly (Sajjadi et al., 2022;
+Szymanowicz et al., 2026). This design offers compelling advantages in architectural simplicity, data scalability, and
+native flexibility (Jin et al., 2025). Despite these strengths, latent-based feed-forward methods have remained largely
+confined to static scenes (Kulhánek et al., 2022; Jiang et al., 2025a; Prestel et al., 2026), leaving a unified paradigm for
+dynamic scenes cross different capture setups unexplored.
+To bridge this gap, we ask whether a single latent-based feed-forward model can leverage its representational flexibility
+Cam A
+Cam B
+Cam C
+t0
+t1
+t2
+t0
+(a) Static Multi-View
+(b) Monocular Dynamic Sequence
+t0
+t1
+t2
+(c) Synchronous Multi-View
+(d) Asynchronous Multi-View
+Reference Observation
+Cam A
+Cam B
+Cam C
+Static Scene
+Dynamic Scene
+Dynamic Scene
+Dynamic Scene
+t0
+t1
+t2
+Cam A
+Figure 2. Representative space-time sampling patterns of reference observations. The four panels illustrate static multi-view observations,
+monocular dynamic sequences, synchronized multi-view observations, and asynchronous multi-view observations. Each reference image
+is associated with a timestamp and camera parameters, allowing all four settings to share the same reference-set representation. The
+illustrated patterns are representative rather than exhaustive.
+2
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Reference
+GT
+LagerNVS
+(View 0, Time 0)
+(View 1, Time 1)
+(View 2, Time 2)
+(View 3, Time 3)
+(View 4, Time 4)
+(View 5, Time 5)
+(View 2, Time 2)
+(View 6, Time 6)
+(a) Temporal ghosting at novel viewpoints 
+(b) Source state recovery at a matched viewpoint
+Query = View 4
+Query = View 5
+Query = View 2
+Query = View 6
+Figure 3. Pretrained NVS method on temporally inconsistent observations. (a) LagerNVS (Szymanowicz et al., 2026) preserves sharp
+backgrounds but produces temporal ghosting on moving subjects at novel viewpoints. (b) When applied to mixed-time references,
+LagerNVS still exhibits ghosting at novel viewpoints (Views 4–6), whereas at a matched source viewpoint (View 2,highlighted by the red
+dashed box) it sharply recovers the corresponding source-time state observed at View 2.
+to unify static and dynamic view synthesis across arbitrary capture setups (Fig. 1 and Fig. 2). We formulate this task
+as Space-Time Novel View Synthesis. Given a set of posed, timestamped reference images from a monocular video or a
+synchronous or asynchronous multi-camera sequence, the goal is to synthesize an image at a queried camera pose
+and timestamp. However, realizing this formulation poses two fundamental challenges. First, mixed-time inputs
+in the dynamic scene create a sharp tension between spatial complementarity and temporal discrepancy: views
+captured across different viewpoints and timestamps provide vital geometric cues for occluded regions (Wang et al.,
+2021; Liu et al., 2022; Johari et al., 2022; Li et al., 2023), yet depict conflicting dynamic states (Kim et al., 2024; Lee et al.,
+2026) that naive cross-view aggregation blends into severe ghosting (Liang et al., 2024; Choi et al., 2025; Xu et al.,
+2026). Second, lacking explicit 3D geometric inductive biases, training a latent model from scratch to disentangle
+camera motion from scene dynamics (Yoon et al., 2020; Li et al., 2021; Xian et al., 2021; Gao et al., 2022) demands
+massive multi-view 4D datasets that remain far scarcer than static 3D data (Ling et al., 2024; Watson et al., 2025; Wu
+et al., 2025; Huang et al., 2026).
+In order to overcome these challenges, a paradigm is required that can resolve cross-time conflicts in the dynamic
+scenes, without learning 3D spatial rendering from scratch. We investigated how a pretrained static latent NVS
+model behaves when given mixed-time dynamic inputs (Fig. 3). Remarkably, the frozen model renders sharp static
+geometry at novel viewpoints, confines ghosting to moving subjects, and reconstructs each source view faithfully
+from its native camera. Controlled probes and spectral analyses (Appendices A, B, and C) further uncover three
+structural properties of this frozen latent space: (i) dynamic states captured at each source timestamp remain locally
+intact around their source cameras without representational collapse, (ii) cross-time token residuals occupy a low-
+dimensional directional subspace, and (iii) intermediate encoder layers already retain accessible correspondence and
+motion cues. Together, these findings reveal that space-time synthesis need not relearn 3D spatial rendering from
+scratch, and can instead be formulated as target-time residual adaptation within a frozen static latent space.
+Based on these observations, we propose AnySpaceTime, to our knowledge the first unified latent-based feed-forward
+framework for space-time novel view synthesis that generalizes seamlessly across static, monocular, synchronous,
+and asynchronous dynamic observations with pure RGB supervision. Specifically, we cast arbitrary camera cap-
+ture configurations into a Unified Reference Set of posed, timestamped views, allowing a single model to handle
+heterogeneous camera rigs. To preserve strong 3D geometric priors without disentangling camera and scene motion
+from scratch, we keep both the pretrained spatial encoder and viewpoint-conditioned decoder frozen as backbone,
+feeding intermediate encoder features into a lightweight motion branch. Inspired by low-rank motion factorizations
+in 3D (Kratimenos et al., 2024; Wang et al., 2025) and exploiting the low-rank structure of cross-time latent residuals,
+this branch predicts scene-shared latent motion bases alongside source-anchored token coefficients conditioned on
+3
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+the target timestamp, assembling a compact temporal residual that shifts reference tokens smoothly to the query
+time while suppressing drift in static regions. We then adapt the frozen decoder via LoRA (Hu et al., 2022) to render
+the modulated tokens without forgetting static priors. Crucially, because temporal adaptation operates on reference
+tokens prior to view decoding, spatial tokens and motion bases are computed once per scene and amortized across
+arbitrary query viewpoints. Trained end-to-end purely with RGB supervision, requiring neither 3D/flow annotations
+nor test-time optimization, a single unified model spans all capture patterns in Fig. 2, outperforming setup-specific
+dynamic baselines across monocular and multi-view benchmarks while preserving static NVS fidelity.
+In summary, this work makes the following contributions:
+∙We propose AnySpaceTime, to our knowledge the first unified latent-based feed-forward framework that handles
+static and dynamic observations within a single model, trained end-to-end with pure RGB supervision.
+∙We study Space-Time NVS that formulates static and dynamic rendering across heterogeneous camera layouts
+under a Unified Reference Set, enabling joint training and standardized evaluation across static multi-view,
+monocular dynamic, and synchronous or asynchronous multi-view setups within a single model.
+∙We introduce a factorized temporal representation for modeling dynamic object motion, combining scene-dependent
+shared motion bases with source-local, token-wise coefficients conditioned on the target time. This design enables
+a single model to handle diverse static and dynamic observation patterns without setting-specific fine-tuning.
+2 Related Work
+Feed-forward novel view synthesis. Feed-forward NVS synthesizes novel views of unseen scenes without per-scene
+optimization, using either explicit 3D representations (Charatan et al., 2024; Chen et al., 2024) or learned renderable
+features (Jin et al., 2025; Jiang et al., 2025a; Szymanowicz et al., 2026), but typically assumes static scenes. Recent
+works extend this paradigm to dynamic scenes via time-varying Gaussians (Shen et al., 2025; Lin et al., 2026a, 2025;
+Liang et al., 2024) or image-space refinement (Kim et al., 2026), often tailored to specific capture setups. In contrast,
+AnySpaceTime unifies static and dynamic NVS across diverse capture regimes by adapting pretrained renderable
+latent features to the target timestamp under pure RGB supervision.
+Dynamic and feed-forward 4D representations. Dynamic scene representations often model temporal variation
+via canonical deformation or shared motion bases (Pumarola et al., 2020; Wu et al., 2024; Kratimenos et al., 2024;
+Wang et al., 2025), but require per-scene optimization. Recent feed-forward 4D methods instead predict geometry
+and motion directly, including queried 3D points or relative motion (Zhang et al., 2026; Luo et al., 2026), dense
+trajectories (Jiang et al., 2026), and structured motion bases (Lin et al., 2026b). Their primary outputs are geometric
+quantities rather than directly renderable appearance representations. In contrast, AnySpaceTime learns shared
+latent motion bases that directly adapt renderable features without explicit 4D geometry or trajectory prediction.
+Diffusion-based space-time synthesis. Recent diffusion models condition view synthesis on both camera pose
+and time, including cascaded space-time diffusion in 4DiM (Watson et al., 2025) and multi-view video diffusion
+in CAT4D (Wu et al., 2025), which further reconstructs 4D Gaussians via per-scene optimization. Unlike iterative
+diffusion sampling, AnySpaceTime synthesizes target views in a single feed-forward pass by adapting pretrained
+spatial representations without test-time optimization.
+3 Method
+We propose AnySpaceTime, a feed-forward framework for synthesizing a target image from posed, timestamped
+references at a specified time and viewpoint. As shown in Fig. 4, a frozen pretrained NVS encoder extracts spatial
+tokens and intermediate features from the reference set. A lightweight motion branch aggregates the intermediate
+features and factorizes temporal variation into scene-shared motion bases and reference-anchored coefficients condi-
+tioned on the target time. Their weighted combination produces a motion residual that adapts the spatial tokens to
+the target-time scene state. A LoRA-adapted render decoder (Hu et al., 2022), conditioned on the target camera then
+synthesizes the image from the adapted tokens.
+4
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+View
+Time
+Spatial Tokens
+Reference Images
+Intermediate Features
+Motion Encoder
+Motion Tokens
+Motion Basis Queries
+Coefficient 
+Decoder
+Motion Basis
+Decoder
+Target Time 
+Time
+View
+Target Images
+Spatial 
+Encoder
+Motion Residual
+…
+LoRA
+Render 
+Decoder
+…
+Target Camera 
+Motion Branch
+𝑡∗
+Δ𝐙𝑠
+spa 𝑡∗= 𝑔𝐀𝑠𝑡∗
+…
+Motion Basis B
+…
+Coefficientsα(t*)
+𝒃1 𝒃2
+𝒃K−1𝒃K
+Gain 𝑔
+Reference Time 
+Reference Camera 
+Π∗
+𝑡s
+Πs
+Figure 4. AnySpaceTime model architecture. A frozen spatial encoder extracts spatial tokens and intermediate features from the
+reference images and cameras. The motion encoder combines the intermediate features with reference-ray and time embeddings to
+produce motion tokens. Learnable queries extract shared motion bases 𝐁, while a target-time-conditioned coefficient decoder predicts
+reference-anchored coefficients 𝐀𝑠(𝑡∗). Their product forms a motion residual 𝑔𝐀𝑠(𝑡∗)𝐁, which updates the spatial tokens. Conditioned
+on the target camera Π∗, the LoRA-adapted render decoder synthesizes the target image.
+3.1 Problem Formulation
+We formulate static multi-view, dynamic monocular, and synchronous or asynchronous multi-view NVS under a
+common observation interface, the Unified Reference Set (Fig. 2):
+= {(𝐈𝑠, 𝑡𝑠, Π𝑠)}𝑆
+𝑠=1 ,
+(1)
+where 𝐈𝑠𝑡𝑠, and Π𝑠denote the RGB image, timestamp, and camera parameters of observation 𝑠respectively. Given 
+and a target query specifying time 𝑡∗and camera parameters Π∗, our model 𝜃with trainable parameters 𝜃predictŝ
+𝐼∗= 𝜃(, 𝑡∗, Π∗),
+(2)
+where 𝐼∗denotes the corresponding ground-truth target image. For dynamic scenes with a nonzero reference time
+span, we map the reference timestamps to [0, 1] using their min/max values and specify 𝑡∗∈[0, 1] on the same scale;
+otherwise, we set 𝑡𝑠= 𝑡∗= 0.
+3.2 Spatial and Motion Encoding
+Spatial Encoder. To obtain spatial priors, we encode the reference observations with a frozen spatial encoder
+Encoderspa pretrained on diverse static-scene NVS datasets (Szymanowicz et al., 2026). Given the posed reference
+images, it extracts spatial tokens and intermediate features. Formally,
+(𝐳spa, 𝐳int) = Encoderspa(𝐈, Π).
+(3)
+Motion Encoder. We extract intermediate features from layers [12, 16, 24] of the frozen spatial encoder, selected
+empirically (Appendix B). The multi-layer features are concatenated along the channel dimension, fused by an
+MLP into 𝐳int, then augmented with reference-ray and timestamp embeddings before being processed by a trainable
+Transformer-based motion encoder with alternating attention:
+𝐳mot = Encodermot(𝐳int + Φray(Π) + Φtime(𝑡)) .
+(4)
+Here Φray embeds the reference ray at each token location (see Appendix D.1), while Φtime embeds the timestamp
+5
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Basis 0
+Basis 1
+Basis 2
+Basis 19
+Basis 20
+Basis 21
+Basis 23
+Basis 22
+…
+…
+…
+…
+0
+4
+8
+12
+Ref. Observations
+ࢻ௦,௡,ℓݐ∗
+Basis 18
+ݐ଴
+ݐଵ
+ݐଶ
+ݐଷ
+Figure 5. Motion coefficient maps across reference observations. The left column shows reference images at 𝑡0–𝑡3; the remaining
+columns show coefficient magnitudes |𝛼𝑠,𝑚(𝑡∗)| for selected motion bases at 𝑡∗= 𝑡0. Responses are weak for the time-aligned reference
+at 𝑡0 and strongest around the moving person in the other references, with varying strengths across bases.
+and broadcasts it across tokens from the same reference image. The motion encoder alternates attention within and
+across reference images to produce motion tokens 𝐳mot.
+3.3 Factorized Temporal Adaptation and Rendering
+Dynamic NVS is highly under-constrained, and motion changes across spatial locations are often correlated. Existing
+trajectory-based and factorized 4D representations therefore model temporal variation using shared bases and local
+coefficients (Akhter et al., 2008; Fridovich-Keil et al., 2023; Cao and Johnson, 2023; Shao et al., 2023; Kratimenos et al.,
+2024). Following this principle, we model temporal variation as a low-rank residual in the latent spatial-token space
+rather than explicitly deforming 3D geometry.
+In our setting, the pretrained static NVS backbone already encodes source-view geometry and appearance. We
+therefore preserve the source spatial tokens and adapt them through a residual, allowing the temporal branch to
+capture source-to-target changes while maintaining spatial alignment. The residual is factorized into shared motion
+bases, which describe scene-conditioned directions of feature change, and reference- and time-dependent coefficients,
+which determine their contribution to each token at the target time 𝑡∗.
+Motion Basis Decoder. The motion basis decoder learns a reference-dependent basis from the extracted motion
+tokens. We train a set of learnable queries 𝐪basis ∈ℝ𝐾×𝑑to aggregate motion tokens through cross-attention:
+𝐁= RowNorm(Decoderbasis(𝐪basis, Concat(𝐳mot))) ,
+(5)
+where 𝐁= [𝑏1, 𝑏2, ⋯, 𝑏𝐾] ∈ℝ𝐾×𝑑is specific to the unified reference set and independent of 𝑡∗.
+Coefficient Decoder. For each reference 𝑠, we form target-time-conditioned queries from its spatial and motion
+tokens:
+𝐪coeff,𝑠(𝑡∗) = LayerNorm(𝐳spa,𝑠+ 𝐳mot,𝑠+ Φcoeff(𝐫𝑠, 𝐩𝑠, 𝑡∗, 𝑡∗−𝑡𝑠)) .
+(6)
+Here 𝐫𝑠and 𝐩𝑠are the reference ray and patch position at each token location. Φcoeff combines them with the target
+time 𝑡∗and relative time 𝑡∗−𝑡𝑠, which are shared across tokens of reference 𝑠, to produce an 𝑁× 𝑑embedding. Thus,
+𝐪coeff,𝑠(𝑡∗) ∈ℝ𝑁×𝑑, where 𝑁is the number of tokens per reference. Using these queries and the motion tokens of
+reference 𝑠as keys and values, the coefficient decoder predicts
+𝐀𝑠(𝑡∗) = Decodercoeff(𝐪coeff,𝑠(𝑡∗), 𝐳mot,𝑠) ∈ℝ𝑁×𝐾,
+(7)
+with 𝐾coefficients for each reference token.
+6
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+V1
+V2
+4DGT
+MoVieS
+NoPo4D
+Ours
+GT
+View
+V1
+V2
+Figure 6. Qualitative comparison of spatial queries at a fixed target time. Given the same reference observations and target time, we
+synthesize different target viewpoints (V1 and V2). Red boxes highlight enlarged regions for detailed comparison.
+Motion Residual. The basis and coefficients combine into a motion residual, which updates the source spatial tokens:
+Δ𝐳spa,𝑠(𝑡∗) = 𝑔𝐀𝑠(𝑡∗)𝐁,
+(8)̃
+𝐳spa,𝑠(𝑡∗) = 𝐳spa,𝑠+ Δ𝐳spa,𝑠(𝑡∗),
+(9)
+where 𝑔is a learnable scalar gain. At a fixed target time, the adapted tokens can be reused across target viewpoints;
+the target camera enters the subsequent render decoder.
+Fig. 5 visualizes the coefficient magnitudes |𝛼𝑠,𝑛,𝑘(𝑡∗)| at their corresponding reference-image locations. The responses
+concentrate on the moving subject and remain weak over largely static regions, indicating that temporal adaptation is
+spatially localized. Moreover, the time-aligned reference exhibits substantially weaker responses, suggesting that
+smaller updates are required when the source state already matches the target time. The basis-dependent response
+patterns further show that local temporal changes are expressed through different combinations of the shared motion
+bases.
+Render Decoder. We initialize the render decoder from pretrained LagerNVS (Szymanowicz et al., 2026), freeze its
+original weights, and fine-tune it with LoRA (Hu et al., 2022). For a fixed reference set, the spatial tokens, motion
+tokens, and motion basis matrix are computed once. Each target time 𝑡∗determines new coefficients and hence
+updated spatial tokens. Conditioned on the target camera Π∗, the render decoder directly synthesizes the target
+image from these updated tokens.
+3.4 Losses
+Reconstruction Loss. We optimize the motion branch and the renderer’s LoRA parameters, while keeping the
+spatial encoder and the original renderer parameters frozen. Given a unified reference set , we sample eight
+target timestamps with eight target views at each timestamp, yielding 𝐽= 64 target observations. For each target,
+AnySpaceTime predictŝ 𝐼𝑗= 𝜃(, 𝑡∗
+𝑗, Π∗
+𝑗), with 𝐼∗
+𝑗denoting the corresponding ground-truth target image. To optimize
+7
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+T1
+T2
+4DGT
+MoVieS
+NoPo4D
+Ours
+GT
+Time
+T1
+T2
+Figure 7. Qualitative comparison of temporal queries at a fixed target viewpoint. Given the same reference observations and target
+viewpoint, we synthesize different target times (T1 and T2). Red boxes highlight enlarged regions for detailed comparison.
+AnySpaceTime, we use a combined loss function consisting of the MSE Loss and LPIPS loss (Zhang et al., 2018) as
+recon = 1
+𝐽
+𝐽
+∑
+𝑗=1
+[𝜆MSEMSE(̂𝐼𝑗, 𝐼∗
+𝑗) + 𝜆LPIPSLPIPS(̂𝐼𝑗, 𝐼∗
+𝑗)] .
+(10)
+where 𝜆(⋅) are the coefficients.
+Orthogonality Loss. To discourage redundant motion-basis directions, we regularize the row-normalized basis
+matrix 𝐁∈ℝ𝐾×𝑑defined in Sec. 3.3, where 𝐾is the number of motion bases and 𝑑is their feature dimension:
+ortho(𝐁) =
+2
+𝐾(𝐾−1)
+𝐾−1
+∑
+𝑘=1
+𝐾
+∑
+𝑘′=𝑘+1
+(𝐛⊤
+𝑘𝐛𝑘′)
+2 ,
+𝐾> 1.
+(11)
+This loss penalizes correlations between distinct motion bases, encouraging them to capture complementary directions
+of temporal variation.
+Total Loss. The overall training objective combines the reconstruction loss with the motion-basis regularization:
+total = recon + 𝜆orthoortho(𝐁),
+(12)
+where 𝜆ortho controls the strength of the orthogonality regularization.
+4 Experiments
+AnySpaceTime is trained under the Unified Reference Set of different observation patterns defined in Sec. 3.1. We
+evaluate a single model across three representative settings: monocular-video observations (Fig. 2(b)), synchronous
+and asynchronous multi-view observations (Fig. 2(c) and (d)), and static multi-view observations (Fig. 2(a)). We
+further conduct ablation studies to assess the contribution of each component of AnySpaceTime.
+8
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 1. Quantitative comparison for Space-Time NVS with monocular-video observations. Results on three dynamic-scene benchmarks,
+Neural 3D Video (Li et al., 2022), Immersive (Broxton et al., 2020), and PKU-DyMVHumans (Zheng et al., 2024), using the monocular-
+video observation pattern illustrated in Fig. 2(b). ★denotes C4G without VDM, and ✩denotes NeoVerse without refinement. The best and
+second-best results are highlighted in bold and underlined, respectively.
+Neural 3D Video
+Immersive
+PKU-DyMVHumans
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+4DGT (Xu et al., 2025b)
+12.30
+0.415
+0.549
+11.21
+0.348
+0.623
+17.32
+0.715
+0.373
+C4G★(Kim et al., 2026)
+14.55
+0.465
+0.554
+14.09
+0.505
+0.772
+16.72
+0.531
+0.406
+MoVieS (Lin et al., 2026a)
+18.12
+0.652
+0.211
+13.46
+0.435
+0.439
+20.55
+0.571
+0.210
+NeoVerse✩(Yang et al., 2026)
+12.40
+0.360
+0.522
+10.49
+0.233
+0.771
+16.17
+0.616
+0.461
+NoPo4D (Balice et al., 2026)
+13.20
+0.508
+0.339
+7.51
+0.400
+0.658
+10.41
+0.448
+0.528
+AnySpaceTime (Monocular-only)
+21.33
+0.682
+0.179
+19.85
+0.597
+0.339
+22.18
+0.821
+0.161
+AnySpaceTime
+22.04
+0.707
+0.155
+20.43
+0.622
+0.311
+22.93
+0.842
+0.139
+Table 2. Quantitative comparison for Space-Time NVS with synchronous and asynchronous multi-view observations. Results on
+Neural 3D Video (Li et al., 2022) using the synchronous and asynchronous multi-view observation patterns illustrated in Fig. 2(c) and (d),
+respectively. The best and second-best results are highlighted in bold and underlined, respectively.
+Synchronous Multi-view
+Asynchronous Multi-view
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+4DGT (Xu et al., 2025b)
+18.15
+0.579
+0.393
+18.11
+0.586
+0.383
+MoVieS (Lin et al., 2026a)
+21.81
+0.740
+0.151
+21.74
+0.742
+0.153
+NoPo4D (Balice et al., 2026)
+17.39
+0.540
+0.240
+17.10
+0.541
+0.241
+AnySpaceTime (Monocular-only)
+22.25
+0.701
+0.138
+22.11
+0.700
+0.140
+AnySpaceTime
+22.87
+0.713
+0.117
+22.94
+0.714
+0.116
+4.1 Experimental Setup
+Training datasets. Following the Unified Reference Set introduced in Sec. 3.1, we train our method on ARK-
+itScenes (Baruch et al., 2021), SynCamVideo (Bai et al., 2025), Ego-Exo4D (Grauman et al., 2024), and the table- and
+room-scale subsets of ACE-Data-0 (Cao et al., 2026).
+Evaluation protocol. A single jointly trained model is applied to all settings without setting-specific fine-tuning or
+test-time optimization, allowing us to evaluate its ability to handle diverse spatial and temporal sampling patterns
+within a unified framework. On all quantitative tasks we use standard metrics: Peak Signal-to-Noise Ratio (PSNR),
+Structural Image Similarity (SSIM (Wang et al., 2004)), and Perceptual Similarity (LPIPS (Zhang et al., 2018)).
+Implementation details. We initialize AnySpaceTime from LagerNVS (Szymanowicz et al., 2026) and freeze the
+spatial encoder. The motion branch and rank-8 renderer LoRA (Hu et al., 2022) are trained for 16,000 iterations at
+512 × 512 resolution with eight reference images per example and 24 motion bases. Temporal adaptation uses target
+RGB supervision and basis orthogonality regularization. More details are provided in Appendix D.
+4.2 Monocular Dynamic Novel View Synthesis
+For the monocular dynamic sequence setting in Fig. 2(b), we use eight frames from a monocular video of a dynamic
+scene as reference observations. We then evaluate target queries at both observed reference times and unobserved in-
+termediate times within the reference interval, with detailed protocols provided in Appendix D.2. Table 1 reports quan-
+titative results on Neural 3D Video (Li et al., 2022), Immersive (Broxton et al., 2020), and PKU-DyMVHumans (Zheng
+et al., 2024). AnySpaceTime achieves the best performance across all metrics and datasets, with PSNR improvements
+of 3.92, 6.34, and 2.38 dB over the strongest baseline, respectively. Qualitative comparisons are shown in Figs. 6
+and 7, which evaluate viewpoint variation at a fixed target time and temporal variation at a fixed target viewpoint,
+respectively.
+4.3 Multi-View Spacetime Novel View Synthesis
+We further evaluate AnySpaceTime on Neural 3D Video (Li et al., 2022) under the synchronous and asynchronous
+multi-view settings illustrated in Fig. 2(c) and (d). The synchronous references share timestamps across cameras,
+while the asynchronous references are temporally misaligned; both settings use the same 64 target queries. As
+9
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 3. Quantitative comparison for Space-Time NVS with static multi-view observations. Results on the static-scene benchmarks
+RealEstate10K (Zhou et al., 2018), DL3DV (Ling et al., 2024), and ACID (Liu et al., 2021), using the static multi-view observation pattern
+illustrated in Fig. 2(a). LVSM (Jin et al., 2025) and LagerNVS (Szymanowicz et al., 2026) are trained specifically for static-scene NVS and
+do not model temporal scene dynamics. The best and second-best results are highlighted in bold and underlined, respectively.
+RealEstate10K
+DL3DV
+ACID
+Method
+PSNR↑
+SSIM↑LPIPS↓
+PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓
+pixelSplat (Charatan et al., 2024)
+19.78
+0.718
+0.315
+11.02
+0.357
+0.777
+23.45
+0.745
+0.345
+DepthSplat (Xu et al., 2025a)
+22.18
+0.780
+0.279
+12.08
+0.391
+0.696
+24.72
+0.775
+0.307
+AnySplat (Jiang et al., 2025b)
+21.95
+0.740
+0.152
+13.34
+0.419
+0.485
+24.43
+0.727
+0.184
+LVSM (Jin et al., 2025)
+30.81
+0.910
+0.062
+15.86
+0.496
+0.473
+31.69
+0.878
+0.089
+LagerNVS (Szymanowicz et al., 2026)
+29.85
+0.899
+0.075
+19.65
+0.601
+0.321
+30.89
+0.860
+0.122
+4DGT (Xu et al., 2025b)
+14.09
+0.590
+0.371
+15.47
+0.568
+0.388
+8.68
+0.218
+0.688
+MoVieS (Lin et al., 2026a)
+24.19
+0.833
+0.126
+14.41
+0.427
+0.431
+24.27
+0.774
+0.180
+NoPo4D (Balice et al., 2026)
+12.10
+0.541
+0.466
+9.85
+0.517
+0.598
+12.29
+0.400
+0.470
+AnySpaceTime (Monocular-only)
+28.86
+0.883
+0.076
+18.51
+0.562
+0.334
+29.62
+0.841
+0.115
+AnySpaceTime
+29.51
+0.894
+0.068
+19.18
+0.581
+0.313
+30.59
+0.856
+0.102
+Table 4. Component ablation. PSNR↑, equally averaged over
+seen/unseen times. Full results: Table 20.
+Variant
+Neural3DV
+Immersive
+PKU
+w/o Unified Ref. Set
+21.33
+19.85
+22.18
+w/o Motion Basis
+20.94
+19.50
+21.83
+w/o Renderer LoRA
+21.77
+20.17
+22.62
+w/o ortho
+21.81
+20.23
+22.68
+Ours
+22.04
+20.43
+22.93
+Table 5. Motion-basis capacity. PSNR↑, equally averaged over
+seen/unseen times. Full results: Table 21.
+Setting
+Neural3DV
+Immersive
+PKU
+𝐾= 8
+21.74
+20.11
+22.55
+𝐾= 16
+21.85
+20.27
+22.73
+𝐾= 32
+21.94
+20.36
+22.85
+𝐾= 24 (Ours)
+22.04
+20.43
+22.93
+shown in Table 2, AnySpaceTime outperforms the strongest baseline by 1.06 and 1.20 dB in PSNR, respectively, while
+maintaining nearly unchanged performance across the two settings.
+4.4 Static Novel-View Synthesis
+We further evaluate AnySpaceTime on static multi-view NVS using the observation pattern in Fig. 2(a), examining
+whether the added temporal modeling preserves the spatial capability inherited from LagerNVS (Szymanowicz et al.,
+2026). As shown in Table 3, AnySpaceTime remains close to its backbone across three datasets. It also consistently
+outperforms three specialized feed-forward 3DGS baselines (pixelSplat (Charatan et al., 2024), DepthSplat (Xu et al.,
+2025a), and AnySplat (Jiang et al., 2025b)) across all datasets. Notably, the full temporal branch remains active during
+evaluation, indicating that temporal modeling can be introduced without substantially compromising the pretrained
+static NVS capability.
+4.5 Ablation Studies and Analysis
+Tables 4 and 5 summarize component and capacity ablations on Neural 3D Video (Neural3DV), Immersive, and
+PKU-DyMVHumans (PKU), using the same equal-weight average over seen and unseen target times as Table 1. Full
+PSNR, SSIM, and LPIPS results for each temporal group are provided in Appendix D.3.
+Unified Reference Set. The Unified Reference Set (Sec. 3.1) provides a common representation for the four observation
+patterns shown in Fig. 2. To evaluate its benefit during training, we train a variant using only the conventional
+monocular-video observation pattern. The resulting performance drop relative to the full model demonstrates that
+training with the Unified Reference Set improves model performance.
+Motion basis. We replace the factorized residual 𝑔𝐀𝑠(𝑡∗)𝐁with a direct token-wise residual predictor while retaining
+the same temporal conditioning and motion features (implementation details in Appendix D.3). This variant
+consistently underperforms the full model, supporting the benefit of constraining temporal updates through a shared
+low-dimensional basis. To examine basis capacity, we vary 𝐾in Table 5 with all other model and training settings
+10
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+fixed. PSNR peaks at 𝐾= 24 on all three datasets, with 𝐾= 32 ranking second; we therefore use 𝐾= 24 by default.
+Renderer LoRA adaptation. Removing the renderer LoRA causes a performance drop, indicating that lightweight
+adaptation helps the pretrained renderer decode temporally updated features. The LoRA update enables it to
+accommodate these features while retaining its learned spatial prior.
+Motion-basis orthogonality loss. Removing the orthogonality loss leads to a performance drop, indicating that
+encouraging the learned motion bases to capture complementary directions improves the shared motion representa-
+tion.
+5 Conclusion
+We presented AnySpaceTime, a unified feed-forward framework that synthesizes novel views at arbitrary query
+viewpoints and timestamps from static multi-view, monocular dynamic, and synchronous or asynchronous multi-
+view observations via a Unified Reference Set. By preserving a frozen spatial encoder and modeling dynamics
+through factorized latent temporal adaptation (combining scene-shared motion bases, target-time token coefficients,
+and LoRA-adapted decoding), a single jointly trained model achieves high-fidelity dynamic synthesis under pure
+RGB supervision while retaining its pretrained static rendering capability. These results demonstrate that temporal
+dynamics can be effectively modeled directly within a renderable latent space in a single feed-forward pass, without
+explicit 4D geometry reconstruction, motion supervision, or test-time optimization.
+AnySpaceTime currently assumes known camera parameters and relies primarily on temporal interpolation within
+the observed interval. Its performance may degrade when input observations provide insufficient visual evidence due
+to heavy occlusion, rapid non-rigid motion, or large temporal extrapolation. Future work could relax the known-pose
+assumption, incorporate generative or uncertainty-aware priors for ambiguous regions, and extend the framework to
+longer-horizon scene dynamics.
+11
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+References
+Ijaz Akhter, Yaser Sheikh, Sohaib Khan, and Takeo Kanade. Nonrigid structure from motion in trajectory space.
+In D. Koller, D. Schuurmans, Y. Bengio, and L. Bottou, editors, Advances in Neural Information Processing Systems,
+volume 21. Curran Associates, Inc., 2008. URL https://proceedings.neurips.cc/paper_files/paper/
+2008/file/dc82d632c9fcecb0778afbc7924494a6-Paper.pdf.
+Jianhong Bai, Menghan Xia, Xintao Wang, Ziyang Yuan, Xiao Fu, Zuozhu Liu, Haoji Hu, Pengfei Wan, and Di Zhang.
+SynCamMaster: Synchronizing multi-camera video generation from diverse viewpoints. In International Conference
+on Learning Representations, 2025. URL https://arxiv.org/abs/2412.07760.
+Matteo Balice, Yanik Künzi, Chenyangguang Zhang, Matteo Matteucci, Marc Pollefeys, and Sunghwan Hong.
+No pose, no problem in 4D: Feed-forward dynamic gaussians from unposed multi-view videos. arXiv preprint
+arXiv:2605.22190, 2026. URL https://arxiv.org/abs/2605.22190.
+Gilad Baruch, Zhuoyuan Chen, Afshin Dehghan, Tal Dimry, Yuri Feigin, Peter Fu, Thomas Gebauer, Brandon Joffe,
+Daniel Kurz, Arik Schwartz, et al. Arkitscenes: A diverse real-world dataset for 3d indoor scene understanding
+using mobile rgb-d data. arXiv preprint arXiv:2111.08897, 2021.
+Michael Broxton, John Flynn, Ryan Overbeck, Daniel Erickson, Peter Hedman, Matthew DuVall, Jason Dourgarian,
+Jay Busch, Matt Whalen, and Paul Debevec. Immersive light field video with a layered mesh representation. ACM
+Transactions on Graphics, 39(4):86:1–86:15, 2020. doi: 10.1145/3386569.3392485.
+Ang Cao and Justin Johnson. Hexplane: A fast representation for dynamic scenes. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, pages 130–141, 2023. doi: 10.1109/CVPR52729.2023.00021.
+Yukang Cao, Haozhe Xie, Beichen Wen, Runmao Yao, Yinghao Liu, Yue Huang, Zhichao Liao, Yunxiang Wang,
+Haiheng Liu, Xingshun Tian, Dawei Su, Long Zhuo, Dacheng Tao, Xiaogang Wang, Liang Pan, and Ziwei Liu.
+ACE-Data-0: Human-centric ambient capture as embodied data engine, 2026. URL https://arxiv.org/abs/
+2607.28625.
+David Charatan, Sizhe Li, Andrea Tagliasacchi, and Vincent Sitzmann. pixelSplat: 3D Gaussian Splats from Image
+Pairs for Scalable Generalizable 3D Reconstruction. In Proceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 2024. URL https://arxiv.org/abs/2312.12337.
+Xuweiyi Chen, Wentao Zhou, and Zezhou Cheng. Wildrayzer: Self-supervised large view synthesis in dynamic
+environments. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2026.
+Highlight.
+Yuedong Chen, Haofei Xu, Chuanxia Zheng, Bohan Zhuang, Marc Pollefeys, Andreas Geiger, Tat-Jen Cham, and
+Jianfei Cai. MVSplat: Efficient 3D Gaussian Splatting from Sparse Multi-View Images. In European Conference on
+Computer Vision, 2024. URL https://arxiv.org/abs/2403.14627.
+Changwoon Choi, Jeongjun Kim, Geonho Cha, Minkwan Kim, Dongyoon Wee, and Young Min Kim.
+Hu-
+mans as a calibration pattern: Dynamic 3D scene reconstruction from unsynchronized and uncalibrated
+videos.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), pages 6598–
+6608, 2025.
+URL https://openaccess.thecvf.com/content/ICCV2025/html/Choi_Humans_as_a_
+Calibration_Pattern_Dynamic_3D_Scene_Reconstruction_from_ICCV_2025_paper.html.
+Sara Fridovich-Keil, Giacomo Meanti, Frederik Rahbæk Warburg, Benjamin Recht, and Angjoo Kanazawa. K-planes:
+Explicit radiance fields in space, time, and appearance. In Proceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, pages 12479–12488, 2023. doi: 10.1109/CVPR52729.2023.01201.
+Hang Gao, Ruilong Li, Shubham Tulsiani, Bryan Russell, and Angjoo Kanazawa. Monocular dynamic view syn-
+thesis: A reality check. In Advances in Neural Information Processing Systems, volume 35, pages 33768–33780, 2022.
+doi: 10.52202/068431-2447. URL https://proceedings.neurips.cc/paper_files/paper/2022/hash/
+dab5a29f6614ec47ea0ca85c140226fd-Abstract-Conference.html.
+12
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Kristen Grauman, Andrew Westbury, Lorenzo Torresani, Kris Kitani, Jitendra Malik, et al. Ego-Exo4D: Understanding
+skilled human activity from first- and third-person perspectives. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2024. URL https://arxiv.org/abs/2311.18259.
+Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen.
+LoRA: Low-rank adaptation of large language models. In International Conference on Learning Representations, 2022.
+URL https://arxiv.org/abs/2106.09685.
+Jiahui Huang, Qunjie Zhou, Hesam Rabeti, Aleksandr Korovko, Huan Ling, Xuanchi Ren, Tianchang Shen, Jun
+Gao, Dmitry Slepichev, Chen-Hsuan Lin, Jiawei Ren, Kevin Xie, Joydeep Biswas, Laura Leal-Taixe, and Sanja
+Fidler. ViPE: Video pose engine for 3D geometric perception. arXiv preprint arXiv:2508.10934, 2025. URL https:
+//arxiv.org/abs/2508.10934.
+Zhening Huang, Hyeonho Jeong, Xuelin Chen, Yulia Gryaditskaya, Tuanfeng Y. Wang, Joan Lasenby, and
+Chun-Hao Huang.
+SpaceTimePilot: Generative rendering of dynamic scenes across space and time.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 11218–
+11228, 2026. URL https://openaccess.thecvf.com/content/CVPR2026/html/Huang_SpaceTimePilot_
+Generative_Rendering_of_Dynamic_Scenes_Across_Space_and_Time_CVPR_2026_paper.html.
+Hanwen Jiang, Hao Tan, Peng Wang, Haian Jin, Yue Zhao, Sai Bi, Kai Zhang, Fujun Luan, Kalyan Sunkavalli,
+Qixing Huang, and Georgios Pavlakos. RayZer: A Self-supervised Large View Synthesis Model. arXiv preprint
+arXiv:2505.00702, 2025a. URL https://arxiv.org/abs/2505.00702.
+Lihan Jiang, Yucheng Mao, Linning Xu, Tao Lu, Kerui Ren, Yichen Jin, Xudong Xu, Mulin Yu, Jiangmiao Pang, Feng
+Zhao, et al. Anysplat: Feed-forward 3d gaussian splatting from unconstrained views. ACM Transactions on Graphics
+(TOG), 44(6):1–16, 2025b.
+Yanqin Jiang, Tengfei Wang, Zhengwei Wang, Chenjie Cao, Junta Wu, Wenhan Luo, Weiming Hu, Jin Gao, and
+Chunchao Guo. OmniX: Any-view and Any-time 4D Reconstruction via Feed-forward Trajectory Fields. arXiv
+preprint arXiv:2607.10840, 2026. URL https://arxiv.org/abs/2607.10840.
+Haian Jin, Hanwen Jiang, Hao Tan, Kai Zhang, Sai Bi, Tianyuan Zhang, Fujun Luan, Noah Snavely, and Zexiang
+Xu. LVSM: A large view synthesis model with minimal 3D inductive bias. In International Conference on Learning
+Representations, 2025. URL https://arxiv.org/abs/2410.17242.
+Mohammad Mahdi Johari, Yann Lepoittevin, and François Fleuret. GeoNeRF: Generalizing NeRF with geome-
+try priors. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages
+18365–18375, 2022. URL https://openaccess.thecvf.com/content/CVPR2022/html/Johari_GeoNeRF_
+Generalizing_NeRF_With_Geometry_Priors_CVPR_2022_paper.html.
+Mungyeom Kim, Minkyeong Jeon, Honggyu An, Jaewoo Jung, Hyuna Ko, Jisang Han, Hyeonseo Yu, Donghwan Shin,
+Sunghwan Hong, Takuya Narihira, Kazumi Fukuda, Yuki Mitsufuji, and Seungryong Kim. Learning global motion
+with compact gaussians for feed-forward 4D reconstruction, 2026. URL https://arxiv.org/abs/2605.31595.
+Seoha Kim, Jeongmin Bae, Youngsik Yun, Hahyun Lee, Gun Bang, and Youngjung Uh. Sync-NeRF: Generalizing
+dynamic NeRFs to unsynchronized videos. In Proceedings of the AAAI Conference on Artificial Intelligence, vol-
+ume 38, pages 2777–2785, 2024. doi: 10.1609/aaai.v38i3.28057. URL https://ojs.aaai.org/index.php/
+AAAI/article/view/28057.
+Agelos Kratimenos, Jiahui Lei, and Kostas Daniilidis. DynMF: Neural motion factorization for real-time dynamic
+view synthesis with 3D gaussian splatting. In European Conference on Computer Vision, 2024.
+Jonáš Kulhánek, Erik Derner, Torsten Sattler, and Robert Babuška. ViewFormer: NeRF-free neural rendering from few
+images using transformers. In Computer Vision – ECCV 2022, pages 198–216, 2022. doi: 10.1007/978-3-031-19784-0_
+12.
+13
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Yonghan Lee, Tsung-Wei Huang, Shiv Gehlot, Jaehoon Choi, Guan-Ming Su, and Dinesh Manocha. SyncTrack4D:
+Cross-video motion alignment and video synchronization with multi-video 4D gaussian splatting. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Findings, pages 77–87, 2026.
+URL https://openaccess.thecvf.com/content/CVPR2026F/html/Lee_SyncTrack4D_Cross-Video_
+Motion_Alignment_and_Video_Synchronization_with_Multi-Video_4D_CVPRF_2026_paper.html.
+Tianye Li, Mira Slavcheva, Michael Zollhoefer, Simon Green, Christoph Lassner, Changil Kim, Tanner Schmidt,
+Steven Lovegrove, Michael Goesele, Richard Newcombe, and Zhaoyang Lv. Neural 3D video synthesis from
+multi-view video. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2022. URL
+https://neural-3d-video.github.io/.
+Zhengqi Li, Simon Niklaus, Noah Snavely, and Oliver Wang. Neural scene flow fields for space-time view synthesis of
+dynamic scenes. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages
+6498–6508, 2021. URL https://openaccess.thecvf.com/content/CVPR2021/html/Li_Neural_Scene_
+Flow_Fields_for_Space-Time_View_Synthesis_of_Dynamic_CVPR_2021_paper.html.
+Zhengqi Li, Qianqian Wang, Forrester Cole, Richard Tucker, and Noah Snavely. DynIBaR: Neural dynamic image-
+based rendering. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pages 4273–4284, 2023. URL https://openaccess.thecvf.com/content/CVPR2023/html/Li_DynIBaR_
+Neural_Dynamic_Image-Based_Rendering_CVPR_2023_paper.html.
+Hanxue Liang, Jiawei Ren, Ashkan Mirzaei, Antonio Torralba, Ziwei Liu, Igor Gilitschenski, Sanja Fidler, Cengiz
+Oztireli, Huan Ling, Zan Gojcic, and Jiahui Huang. Feed-Forward Bullet-Time Reconstruction of Dynamic Scenes
+from Monocular Videos. arXiv preprint arXiv:2412.03526, 2024. URL https://arxiv.org/abs/2412.03526.
+Chenguo Lin, Yuchen Lin, Panwang Pan, Yifan Yu, Tao Hu, Honglei Yan, Katerina Fragkiadaki, and Yadong Mu.
+MoVieS: Motion-aware 4D dynamic view synthesis in one second. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2026a. URL https://arxiv.org/abs/2507.10065.
+Chieh Hubert Lin, Zhaoyang Lv, Songyin Wu, Zhen Xu, Thu Nguyen-Phuoc, Hung-Yu Tseng, Julian Straub, Numair
+Khan, Lei Xiao, Ming-Hsuan Yang, Yuheng Ren, Richard Newcombe, Zhao Dong, and Zhengqin Li. DGS-LRM:
+Real-Time Deformable 3D Gaussian Reconstruction From Monocular Videos. arXiv preprint arXiv:2506.09997, 2025.
+URL https://arxiv.org/abs/2506.09997.
+Shing Ho J. Lin, Wenzhao Zheng, Dong Zhuo, Yuqi Wu, Jie Zhou, and Jiwen Lu. SM4RT: Learning Structured Motion
+Geometry for 4D Reconstruction. arXiv preprint arXiv:2607.22534, 2026b. URL https://arxiv.org/abs/2607.
+22534.
+Lu Ling, Yichen Sheng, Zhi Tu, Wentian Zhao, Cheng Xin, Kun Wan, Lantao Yu, Qianyu Guo, Zixun Yu, Yawen Lu, et al.
+DL3DV-10K: A large-scale scene dataset for deep learning-based 3D vision. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 22160–22169, 2024. URL https://dl3dv-10k.github.io/
+DL3DV-10K/.
+Andrew Liu, Richard Tucker, Varun Jampani, Ameesh Makadia, Noah Snavely, and Angjoo Kanazawa. Infinite
+nature: Perpetual view generation of natural scenes from a single image. In Proceedings of the IEEE/CVF International
+Conference on Computer Vision, 2021. URL https://infinite-nature.github.io/.
+Yuan Liu, Sida Peng, Lingjie Liu, Qianqian Wang, Peng Wang, Christian Theobalt, Xiaowei Zhou, and Wen-
+ping Wang.
+Neural rays for occlusion-aware image-based rendering.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), pages 7824–7833, 2022.
+URL https:
+//openaccess.thecvf.com/content/CVPR2022/html/Liu_Neural_Rays_for_Occlusion-Aware_
+Image-Based_Rendering_CVPR_2022_paper.html.
+Yihang Luo, Shangchen Zhou, Yushi Lan, Xingang Pan, and Chen Change Loy. 4RC: 4D Reconstruction via Conditional
+Querying Anytime and Anywhere. In International Conference on Machine Learning, 2026. URL https://yihangluo.
+com/projects/4RC/.
+14
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Federico Perazzi, Jordi Pont-Tuset, Brian McWilliams, Luc Van Gool, Markus Gross, and Alexander Sorkine-Hornung.
+A benchmark dataset and evaluation methodology for video object segmentation. In Proceedings of the IEEE
+Conference on Computer Vision and Pattern Recognition, 2016. URL https://davischallenge.org/.
+Ulrich Prestel, Stefan Andreas Baumann, Nick Stracke, and Björn Ommer. RayDer: Scalable self-supervised novel
+view synthesis from real-world video. In Computer Vision – ECCV 2026, pages 558–578. Springer, 2026. doi:
+10.1007/978-3-032-37044-0_31.
+Albert Pumarola, Enric Corona, Gerard Pons-Moll, and Francesc Moreno-Noguer. D-nerf: Neural radiance fields for
+dynamic scenes. arXiv preprint arXiv:2011.13961, 2020.
+Chris Rockwell, Joseph Tung, Tsung-Yi Lin, Ming-Yu Liu, David F. Fouhey, and Chen-Hsuan Lin. Dynamic camera
+poses and where to find them. In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2025.
+Mehdi S. M. Sajjadi, Henning Meyer, Etienne Pot, Urs Bergmann, Klaus Greff, Noha Radwan, Suhani Vora, Mario
+Lučić, Daniel Duckworth, Alexey Dosovitskiy, Jakob Uszkoreit, Thomas Funkhouser, and Andrea Tagliasacchi.
+Scene representation transformer: Geometry-free novel view synthesis through set-latent scene representations. In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 6229–6238, 2022.
+URL https://arxiv.org/abs/2111.13152.
+Ruizhi Shao, Zerong Zheng, Hanzhang Tu, Boning Liu, Hongwen Zhang, and Yebin Liu. Tensor4d: Efficient neural 4d
+decomposition for high-fidelity dynamic reconstruction and rendering. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 16632–16642, 2023. doi: 10.1109/CVPR52729.2023.01596.
+Qiuhong Shen, Xuanyu Yi, Mingbao Lin, Hanwang Zhang, Shuicheng Yan, and Xinchao Wang. Seeing World
+Dynamics in a Nutshell. arXiv preprint arXiv:2502.03465, 2025. URL https://arxiv.org/abs/2502.03465.
+Chen Shi, Shaoshuai Shi, Xiaoyang Lyu, Chunyang Liu, Kehua Sheng, Bo Zhang, and Li Jiang. Unisplat: Unified spatio-
+temporal fusion via 3d latent scaffolds for dynamic driving scene reconstruction. In The Fourteenth International
+Conference on Learning Representations, 2026. URL https://openreview.net/forum?id=Ng2VDbKD4r.
+Stanislaw Szymanowicz, Minghao Chen, Jianyuan Wang, Christian Rupprecht, and Andrea Vedaldi. LagerNVS:
+Latent geometry for fully neural real-time novel view synthesis. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2026. URL https://arxiv.org/abs/2603.20176.
+Qianqian Wang, Zhicheng Wang, Kyle Genova, Pratul P. Srinivasan, Howard Zhou, Jonathan T. Barron, Ricardo
+Martin-Brualla, Noah Snavely, and Thomas Funkhouser. IBRNet: Learning multi-view image-based render-
+ing. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 4690–
+4699, 2021. URL https://openaccess.thecvf.com/content/CVPR2021/html/Wang_IBRNet_Learning_
+Multi-View_Image-Based_Rendering_CVPR_2021_paper.html.
+Qianqian Wang, Vickie Ye, Hang Gao, Weijia Zeng, Jake Austin, Zhengqi Li, and Angjoo Kanazawa. Shape of Motion:
+4D Reconstruction from a Single Video. In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+2025. URL https://arxiv.org/abs/2407.13764.
+Zhou Wang, Alan C. Bovik, Hamid R. Sheikh, and Eero P. Simoncelli. Image quality assessment: From error visibility
+to structural similarity. IEEE Transactions on Image Processing, 13(4):600–612, 2004. URL https://ece.uwaterloo.
+ca/~z70wang/research/ssim/.
+Daniel
+Watson,
+Saurabh
+Saxena,
+Lala
+Li,
+Andrea
+Tagliasacchi,
+and
+David
+J.
+Fleet.
+Control-
+ling
+space
+and
+time
+with
+diffusion
+models.
+In
+International
+Conference
+on
+Learning
+Representa-
+tions
+(ICLR),
+2025.
+URL
+https://proceedings.iclr.cc/paper_files/paper/2025/hash/
+ef62614753535977071395fb1f1435be-Abstract-Conference.html.
+Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang
+Wang. 4D Gaussian Splatting for Real-Time Dynamic Scene Rendering. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, 2024. URL https://arxiv.org/abs/2310.08528.
+15
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Rundi Wu, Ruiqi Gao, Ben Poole, Alex Trevithick, Changxi Zheng, Jonathan T. Barron, and Aleksander
+Holynski.
+CAT4D: Create anything in 4D with multi-view video diffusion models.
+In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 26057–26068,
+2025. URL https://openaccess.thecvf.com/content/CVPR2025/html/Wu_CAT4D_Create_Anything_
+in_4D_with_Multi-View_Video_Diffusion_Models_CVPR_2025_paper.html.
+Wenqi Xian, Jia-Bin Huang, Johannes Kopf, and Changil Kim. Space-time neural irradiance fields for free-viewpoint
+video.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages
+9421–9431, 2021. URL https://openaccess.thecvf.com/content/CVPR2021/html/Xian_Space-Time_
+Neural_Irradiance_Fields_for_Free-Viewpoint_Video_CVPR_2021_paper.html.
+Haofei Xu, Songyou Peng, Fangjinhua Wang, Hermann Blum, Daniel Barath, Andreas Geiger, and Marc Pollefeys.
+Depthsplat: Connecting gaussian splatting and depth. In CVPR, 2025a.
+Zhen Xu, Zhengqin Li, Zhao Dong, Xiaowei Zhou, Richard Newcombe, and Zhaoyang Lv. 4DGT: Learning a 4D
+gaussian transformer using real-world monocular videos. In Advances in Neural Information Processing Systems,
+2025b. URL https://arxiv.org/abs/2506.08015.
+Zhixin Xu, Hengyu Zhou, Yuan Liu, Wenhan Xue, Hao Pan, Wenping Wang, and Bin Wang. Dynamic gaussian
+scene reconstruction from unsynchronized videos. In Proceedings of the AAAI Conference on Artificial Intelligence,
+volume 40, pages 11469–11477, 2026. doi: 10.1609/aaai.v40i14.38129. URL https://ojs.aaai.org/index.php/
+AAAI/article/view/38129.
+Jiawei Yang, Jiahui Huang, Boris Ivanovic, Yuxiao Chen, Yan Wang, Boyi Li, Yurong You, Apoorva
+Sharma, Maximilian Igl, Peter Karkus, Danfei Xu, Yue Wang, and Marco Pavone.
+STORM: Spatio-
+temporal reconstruction model for large-scale outdoor scenes.
+In The Thirteenth International Conference on
+Learning Representations, 2025.
+URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/
+7dee643a6c5abcdafee51496420c84dc-Abstract-Conference.html.
+Yuxue Yang, Lue Fan, Ziqi Shi, Junran Peng, Feng Wang, and Zhaoxiang Zhang. NeoVerse: Enhancing 4D world
+model with in-the-wild monocular videos, 2026. URL https://arxiv.org/abs/2601.00393.
+Jae Shin Yoon, Kihwan Kim, Orazio Gallo, Hyun Soo Park, and Jan Kautz.
+Novel view synthesis of dy-
+namic scenes with globally coherent depths from a monocular camera.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), pages 5335–5344, 2020.
+URL https:
+//openaccess.thecvf.com/content_CVPR_2020/html/Yoon_Novel_View_Synthesis_of_Dynamic_
+Scenes_With_Globally_Coherent_Depths_From_a_Monocular_Camera_CVPR_2020_paper.html.
+Chuhan Zhang, Guillaume Le Moing, Skanda Koppula, Ignacio Rocco, Liliane Momeni, Junyu Xie, Shuyang Sun,
+Rahul Sukthankar, Joëlle K. Barral, Raia Hadsell, Zoubin Ghahramani, Andrew Zisserman, Junlin Zhang, and
+Mehdi S. M. Sajjadi. Efficiently Reconstructing Dynamic Scenes One D4RT at a Time. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, 2026. URL https://arxiv.org/abs/2512.08924.
+Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In IEEE Conference on Computer Vision and Pattern Recognition (CVPR), pages
+586–595, 2018.
+Xiaoyun Zheng, Liwei Liao, Xufeng Li, Jianbo Jiao, Rongjie Wang, Feng Gao, Shiqi Wang, and Ronggang Wang.
+PKU-DyMVHumans: A multi-view video benchmark for high-fidelity dynamic human modeling. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2024.
+Tinghui Zhou, Richard Tucker, John Flynn, Graham Fyffe, and Noah Snavely. Stereo magnification: Learning view
+synthesis using multiplane images. ACM Transactions on Graphics, 37, 2018. URL https://research.google/
+pubs/stereo-magnification-learning-view-synthesis-using-multiplane-images/.
+16
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Appendix Contents
+The appendix first examines the frozen spatial representation and the design of temporal adaptation (Sections A–C),
+then presents implementation details and additional evaluations (Section D).
+A
+Spatial Features under Dynamic Observations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+A.1
+Frozen Rendering with Mixed-Time Context. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .18
+A.2
+Source-Aligned Queries . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+A.3
+Source-Feature Masking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.4
+Implications for Temporal Adaptation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.5
+Coefficient Magnitudes versus Actual Latent Updates . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.6
+Notation Clarification . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+B
+Selecting Intermediate Features for Motion Modeling. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .20
+C
+Empirical Structure and Rank of Latent Temporal Updates . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+D
+Implementation Details and Additional Evaluations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+D.1
+Architecture and Optimization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+D.2
+Evaluation Protocol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+D.3
+Ablation Studies and Sampling Sensitivity. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .29
+D.4
+Inference Time and Peak Memory . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+D.5
+Additional Notes on Static-Scene Evaluation. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .31
+17
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+A Spatial Features under Dynamic Observations
+LagerNVS (Szymanowicz et al., 2026) is trained for static novel-view synthesis, where all reference observations
+describe a common scene state. Dynamic observations violate this assumption because appearance changes caused
+by scene motion are mixed with changes caused by viewpoint. We use a series of rendering interventions to examine
+what remains accessible in the frozen representation. The analysis addresses two questions: whether the pretrained
+representation still provides a useful spatial prior, and whether it has already combined dynamic observations into
+a coherent target-time state. The results support a consistent interpretation: static content remains stable across
+reference observations, whereas dynamic content retains source-associated states that remain locally renderable. This
+behavior motivates the source-anchored temporal adaptation introduced in Sec. 3.3 of the main paper.
+A.1 Frozen Rendering with Mixed-Time Context
+We first apply frozen LagerNVS directly to reference observations captured at different viewpoints and times, without
+providing timestamps or performing temporal adaptation. As shown in Fig. 3 of the main paper, the static background
+is rendered consistently at the target views, while moving people are blurred or contain mixtures of incompatible
+poses. The pretrained representation therefore continues to support camera-conditioned rendering of static scene
+structure, but direct aggregation does not select a coherent state for dynamic content.
+Viewpoint variation is not the sole cause of this behavior. In Fig. 8, all reference observations use a fixed camera
+while the scene changes over time. Frozen LagerNVS again preserves the static background but blends the moving
+subject. Removing viewpoint variation thus does not resolve the temporal inconsistency: the representation contains
+the observed dynamic states, but the static model has no target-time signal with which to reconcile them.
+Reference
+GT
+LagerNVS
+Figure 8. Fixed-camera control. The context observations share the same camera and differ only in scene time. Frozen LagerNVS
+preserves the static regions but averages the moving subject, showing that the failure persists after viewpoint variation is removed.
+A.2 Source-Aligned Queries
+We next ask whether the blurred dynamic content reflects information loss or the coexistence of source-dependent
+states. Starting from the same mixed-time context, we set the target camera equal to one of the reference cameras,
+Π∗= Π𝑠. As shown in Fig. 9, the dynamic region becomes substantially sharper and follows the state visible in the
+camera-matched source. Repeating the intervention with different reference cameras produces the corresponding
+source-associated state. The frozen representation has therefore not simply discarded the dynamic content or
+collapsed all observations into a single average. Instead, source-specific appearance remains accessible to the renderer
+through the source-anchored spatial tokens.
+This effect is not restricted to exact camera matching. We perturb the target pose around the matched source camera,̃
+Π𝑠= Π𝑠⊕ΔΠ,̃
+Π𝑠≠Π𝑠,
+(13)
+where ⊕denotes applying a pose perturbation ΔΠ to the source camera. We progressively increase the perturbation
+18
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+(View 0, Time 0)
+(View 1, Time 1)
+(View 2, Time 2)
+(View 3, Time 3)
+(View 4, Time 4)
+(View 2, Time 3)
+(View 5, Time 5)
+(View 6, Time 6)
+(View 4, …)
+(View 2, …)
+(View 5, …)
+(View 6, …)
+(View 0, Time 1)
+(View 1, Time 1)
+(View 2, Time 2)
+(View 3, Time 3)
+(View 2, Time 4)
+(View 4, Time 4)
+(View 5, Time 5)
+(View 6, Time 6)
+(View 2, …)
+(View 4, …)
+(View 5, …)
+(View 6, …)
+Reference
+GT
+LagerNVS
+Figure 9. Source-aligned camera queries. The highlighted context observation supplies a camera used again as the target camera.
+Predictions at that camera become sharp and reproduce the source-associated dynamic state, while queries at other viewpoints continue
+to mix states from different times.
+magnitude. Fig. 10 shows that nearby views preserve the source-associated appearance while changing the rendered
+viewpoint. This rules out an explanation based only on exact image retrieval and indicates that the source state
+remains locally renderable around its observed camera.
+A.3 Source-Feature Masking
+Finally, we test whether the camera-matched source tokens are sufficient for this source-aligned behavior. For a
+query with Π∗= Π𝑠, we retain the spatial tokens 𝐳spa,𝑠from the matched observation and mask the tokens from the
+remaining observations before rendering. Fig. 11 shows that the masked prediction remains close to the full-context
+prediction in both static and dynamic regions. The corresponding source tokens thus retain most of the information
+used for source-aligned reconstruction. This intervention does not imply that other observations are unnecessary for
+novel viewpoints or occluded regions; it isolates where the visible source-associated state is stored.
+A.4 Implications for Temporal Adaptation
+Taken together, these probes distinguish a useful spatial prior from a time-consistent dynamic representation.
+The frozen encoder preserves static scene structure across observations and retains renderable, source-associated
+information about dynamic regions. What is missing is a mechanism that transforms these distinct source-time
+states into the state requested at 𝑡∗. AnySpaceTime therefore keeps the source-anchored spatial tokens and predicts a
+residual for each source observation, as defined in Eq. 8. The target time controls this latent update, after which the
+target camera controls rendering. This separation uses the spatial structure already present in the pretrained model
+while learning the temporal reconciliation that the frozen static model lacks.
+Importantly, the parameterization does not impose a hard zero-update constraint when the source and target times
+coincide. Static scenes and time-aligned references are handled by the same model, and small temporal updates
+are an empirical behavior rather than a structural guarantee. In this paper, the “zero-motion case” refers to the task
+condition in which all observations share a common scene state, rather than to a parameterization constraint that
+enforces an exactly zero latent residual.
+A.5 Coefficient Magnitudes versus Actual Latent Updates
+For token 𝑛in reference observation 𝑠, let 𝐚𝑠,𝑛(𝑡∗) ∈ℝ1×𝐾be its coefficient row vector at target time 𝑡∗. The modeled
+residual is
+Δ𝐳spa,𝑠,𝑛(𝑡∗) = 𝑔𝐚𝑠,𝑛(𝑡∗)𝐁,
+(14)
+19
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+GT
+LagerNVS
+(𝜖= 0)
+𝝐𝟏
+𝝐𝟐
+𝝐𝟑
+Figure 10. Local perturbations around a source-aligned camera. Starting from the matched camera (𝜖= 0), we perturb the target pose
+with increasing magnitude. The renderer changes the viewpoint while retaining the source-associated dynamic appearance, indicating
+that the effect extends beyond an exact camera match.
+where 𝐁∈ℝ𝐾×𝑑contains the motion bases and 𝑔is the learnable scalar gain. The squared residual norm depends on
+both the coefficients and the inner products between basis directions:
+‖‖Δ𝐳spa,𝑠,𝑛(𝑡∗)‖‖
+2
+2 = 𝑔2 𝐚𝑠,𝑛(𝑡∗)𝐁𝐁⊤𝐚𝑠,𝑛(𝑡∗)⊤.
+(15)
+The matrix 𝐁𝐁⊤contains the pairwise inner products of the motion bases. Thus, the coefficient maps in Fig. 5 show
+where individual basis directions are activated; update strength depends on their combined contribution through
+𝐚𝑠,𝑛(𝑡∗)𝐁. A single coefficient magnitude is not a direct measure of the residual norm.
+A.6 Notation Clarification
+Throughout the supplement, 𝑆is the number of reference observations, 𝑁is the number of spatial tokens per
+observation, 𝑑is their feature dimension, and 𝐾is the number of motion bases. We use 𝐳spa for spatial tokens,
+𝐀𝑠(𝑡∗) ∈ℝ𝑁×𝐾for the coefficient matrix associated with reference observation 𝑠, and 𝐁∈ℝ𝐾×𝑑for the motion-basis
+matrix. The default configuration uses 𝐾= 24. We denote the training loss weights by 𝜆MSE, 𝜆LPIPS, and 𝜆ortho.
+B Selecting Intermediate Features for Motion Modeling
+The motion branch reads intermediate activations from the frozen spatial encoder. We therefore examine whether
+these features retain information about scene dynamics and which encoder depths provide useful motion cues.
+Experiments are conducted on Dynamic Replica using the pretrained 24-layer LagerNVS encoder, which remains
+frozen throughout the analysis. Let
+𝑍(𝓁)
+𝑠,𝑛∈ℝ𝐷
+denote the intermediate token at encoder layer 𝓁and patch-grid location 𝑛for observation 𝑠, where 𝐷= 2048.
+Raw feature variation.
+We first test whether temporal changes in the frozen features correlate with dynamic image
+regions. For two temporally separated observations 𝑠and 𝑠′, we normalize the token features along the channel
+dimension,̃
+𝑍(𝓁)
+𝑠,𝑛=
+𝑍(𝓁)
+𝑠,𝑛
+‖𝑍(𝓁)
+𝑠,𝑛‖2
+,
+(16)
+and measure the variation magnitude
+𝑑(𝓁)
+𝑠,𝑠′,𝑛= ‖‖‖̃𝑍(𝓁)
+𝑠′,𝑛−̃ 𝑍(𝓁)
+𝑠,𝑛‖‖‖2 .
+(17)
+20
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Reference
+Target GT
+LagerNVS
+LagerNVS
+（with Mask）
+Figure 11. Source-feature masking. For each source-aligned query, the final row masks spatial tokens from all observations except the
+camera-matched source. The prediction remains close to the full-context LagerNVS output, including in the dynamic region, showing
+that the matched source tokens retain the source-associated state.
+We evaluate the alignment of 𝑑(𝓁) with dynamic regions using the dynamic/static ratio, average precision (AP),
+correlation with the dynamic mask, and Top-20% overlap. Across temporal strides of 5, 8, and 10, dynamic regions
+consistently exhibit larger feature changes than static regions, with dynamic/static ratios of approximately 1.82–2.00.
+Direct localization using the scalar variation magnitude is strongest in shallow layers: L2 achieves the highest AP
+(0.664), while L1 gives the highest correlation (0.575) and Top-20% overlap (0.658). This ordering is consistent across
+the three temporal strides.
+Linear motion probes.
+The scalar magnitude 𝑑(𝓁) captures how strongly a token changes, but discards the channel-
+wise structure of that change. We therefore retain
+𝑣(𝓁)
+𝑠,𝑠′,𝑛= |||̃𝑍(𝓁)
+𝑠′,𝑛−̃ 𝑍(𝓁)
+𝑠,𝑛||| ∈ℝ𝐷
+(18)
+where | ⋅| is applied elementwise, so 𝑣(𝓁)
+𝑠,𝑠′,𝑛retains one absolute difference per feature channel. We train lightweight
+linear probes on these vectors while keeping the encoder fixed. We consider two complementary targets. The
+dynamic-region probe predicts whether a patch belongs to a dynamic region, while the motion-magnitude probe
+regresses the displacement magnitude of visible Dynamic Replica trajectories. For multi-layer probes, features from
+several encoder depths are concatenated along the channel dimension. The probe consists of a normalization layer
+followed by a linear prediction head.
+Table 6 reports the main results on the larger 48/16 sequence split. In contrast to raw variation magnitude, supervised
+readout favors intermediate layers. L12 gives the highest single-layer AP for dynamic-region classification (0.847),
+while L16 gives the lowest single-layer trajectory RMSE (0.170) and highest correlation (0.557). Combining multiple
+depths provides a further improvement: L8+12+16 reaches an AP of 0.885, while L12+16+24 improves trajectory
+correlation to 0.704 with an RMSE of 0.146.
+The two analyses reveal complementary behavior across encoder depth. Shallow layers are most sensitive to direct
+local appearance changes, whereas motion-related information becomes more linearly accessible in intermediate
+layers. Multi-layer probes further indicate that different depths contain complementary cues; in particular, L24 is not
+21
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 6. Linear probing of frozen intermediate features. AP evaluates dynamic-region prediction; RMSE and Pearson correlation evaluate
+motion-magnitude regression. The encoder is frozen for all probes.
+Encoder features
+Dynamic AP ↑
+Motion RMSE ↓
+Motion Corr. ↑
+L1
+0.806
+0.193
+0.394
+L4
+0.809
+0.189
+0.403
+L8
+0.812
+0.181
+0.477
+L12
+0.847
+0.173
+0.538
+L14
+0.843
+0.172
+0.550
+L16
+0.829
+0.170
+0.557
+L20
+0.791
+0.173
+0.536
+L24
+0.793
+0.175
+0.532
+L12+16
+0.880
+0.151
+0.671
+L8+12+16
+0.885
+0.150
+0.677
+L12+16+24
+0.882
+0.146
+0.704
+the strongest layer in isolation, but improves motion-magnitude prediction when combined with L12 and L16.
+These observations motivate using intermediate frozen encoder features as inputs to the motion branch rather than
+relying only on the final encoder representation. We use the probing results as evidence that such intermediate features
+contain accessible motion cues and to guide feature selection. Importantly, the probes measure representation quality
+rather than downstream rendering quality; they do not by themselves establish that a particular layer combination is
+optimal for final novel-view synthesis.
+C Empirical Structure and Rank of Latent Temporal Updates
+Matched token residuals.
+We examine temporal differences in the frozen LagerNVS token space before imposing
+the factorization used by AnySpaceTime. The selected camera poses are exactly fixed across the two times for all ten
+cases: Pose(𝑡𝑖, 𝑣𝑗) = Pose(𝑡𝑘, 𝑣𝑗). Each view therefore receives the same camera token at both times. For object patches,
+pixel-level Face-ID flow maps the patch centroid to the same object face at the other time; for background patches,
+mutual depth and camera reprojection with an occlusion and depth check establishes correspondence. Boundary
+and low-purity object patches are excluded. For matched object tokens, the measured residual is
+𝐫𝑗,𝑝= 𝐟(𝑡𝑘, 𝑣𝑗, 𝑝′) −𝐟(𝑡𝑖, 𝑣𝑗, 𝑝) ∈ℝ768,
+(19)
+where 𝑝′ is the Face-ID-flow match of patch 𝑝. Background residuals use the verified same-pixel correspondence
+permitted by the fixed camera poses.
+We use two encoding protocols. Type 1 jointly encodes all eight observations [𝐴1, 𝐴2, 𝐴3, 𝐴4, 𝐵1, 𝐵2, 𝐵3, 𝐵4] and compares
+tokens at fixed view IDs across the two times. Type 2 separately encodes [𝐴1, 𝐴2, 𝐴3, 𝐴4] and [𝐴1, 𝐵2, 𝐵3, 𝐵4], then
+compares the corresponding tokens from views 2–4. The second protocol also exposes a context effect: although 𝐴1 is
+identical in both inputs, changing its companion observations changes its output tokens. Its median background and
+object angular changes are 0.021 and 0.059 radians, respectively. Thus the measured residuals include effects of joint
+attention as well as scene evolution; they are not a direct ground truth for a pure physical motion field.
+Energy concentration.
+For each protocol and case, we stack the matched residuals as rows of a matrix and compute
+its singular values 𝜎1 ≥⋯≥𝜎𝑚≥0, where 𝑚is the number of singular values. We summarize the spectrum by
+𝐸(𝑘) = ∑𝑘
+𝑖=1 𝜎2
+𝑖
+∑𝑚
+𝑖=1 𝜎2
+𝑖
+,
+𝑅90 = min
+{
+𝑘∈{1, … , 𝑚} ∶𝐸(𝑘) ≥0.9
+}
+.
+(20)
+Here 𝐸(𝑘) is the fraction of residual energy captured by the first 𝑘singular directions, and 𝑅90 is the smallest number
+of directions needed to capture at least 90% of that energy. The SVD is computed separately for object and background
+regions within each protocol-case, with at most 512 sampled residuals per group; Table 7 aggregates the ten case-level
+results by median. It is not an SVD over all residuals pooled across scenes.
+Across both protocols, approximately 32 SVD directions capture 90% of the object-residual energy in a 768-dimensional
+22
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 7. Matched-token residual spectra in the 10-case fixed-camera Syn4D pilot. Entries are medians across cases. Coordinate 𝑅90 sorts
+the original feature coordinates by residual energy, rather than using SVD directions.
+Protocol
+Region
+SVD 𝑅90 ↓
+𝐸(16) ↑
+𝐸(32) ↑
+Coordinate 𝑅90 ↓
+Type 1: joint encoding
+Background
+17.0
+89.6%
+–
+549.5
+Object
+32.5
+81.2%
+90.1%
+577.5
+Type 2: reference split
+Background
+19.5
+88.2%
+–
+546.5
+Object
+32.0
+81.5%
+90.4%
+569.5
+token space. The object 𝑅90 values range from 18 to 37 across the 20 protocol-case results, and every result has 𝑅90 ≤40.
+By contrast, ranking the original feature coordinates by energy requires approximately 570 coordinates to reach
+the same threshold. The temporal residuals are therefore concentrated in a low-dimensional directional subspace
+within each case, rather than in a small fixed subset of feature channels. This provides empirical motivation for
+representing updates as weighted combinations of learned basis directions. The higher object 𝑅90 and lower 𝐸(16)
+relative to background also indicate that dynamic regions require more directions than background changes.
+The pilot supports a case-local, fixed-camera statement. Each case contains one temporal pair, so the spectra do not
+establish that one basis spans multiple target times or that a basis is shared across scenes. The default AnySpaceTime
+model uses 𝐾= 24 motion bases, but the pilot reports 𝐸(16) and 𝐸(32) rather than 𝐸(24); it therefore does not establish
+the energy captured by 24 measured-token directions. The basis count is evaluated through downstream rendering
+ablations. The measured tokens are 768-dimensional; the following model analysis uses the spatial-token dimension
+𝑑and does not assume that the two token spaces are identical.
+Rank of the modeled update.
+For a fixed reference set, stack the coefficient matrices for all 𝑆observations at target
+time 𝑡∗as
+𝐀(𝑡∗) =
+⎡
+⎢
+⎢
+⎢
+⎣
+𝐀1(𝑡∗)
+⋮
+𝐀𝑆(𝑡∗)
+⎤
+⎥
+⎥
+⎥
+⎦
+∈ℝ𝑆𝑁×𝐾.
+The context-dependent basis matrix 𝐁∈ℝ𝐾×𝑑is shared across these observations. Likewise, let Δ𝐙spa(𝑡∗) ∈ℝ𝑆𝑁×𝑑
+denote the spatial-token residuals stacked over all reference observations. Equation 8 then gives
+Δ𝐙spa(𝑡∗) = 𝑔𝐀(𝑡∗)𝐁,
+(21)
+and therefore
+rank(Δ𝐙spa(𝑡∗)) ≤min{rank(𝐀(𝑡∗)), rank(𝐁)} ≤𝐾.
+(22)
+The same 𝐁is reused for every target time queried from this reference set. Stacking the modeled residual matrices
+for several target times along the token dimension therefore also yields rank at most 𝐾. This bound describes the
+parameterization; the independently measured spectra above provide empirical motivation for using a compact basis.
+D Implementation Details and Additional Evaluations
+D.1 Architecture and Optimization
+AnySpaceTime initializes its spatial encoder and renderer from LagerNVS. The spatial encoder remains frozen.
+Selected intermediate encoder tokens are augmented with source-ray and timestamp embeddings, then processed by
+the motion encoder, which alternates attention within and across reference observations. The motion-basis decoder
+aggregates these motion tokens with 𝐾= 24 learned queries and row-normalizes the resulting bases. For each target
+time, the coefficient decoder combines each source token with its ray, patch position, target time, and source-to-target
+time offset. Its coefficients form the residual in Eq. 8; the adapted spatial tokens are then passed to the LoRA-adapted
+renderer with the target camera. Spatial tokens, motion tokens, and bases are computed once per reference set and
+reused across target queries, while target-time coefficients and rendering are query dependent.
+At each token location, we represent the reference ray by its 6D Plücker coordinates (𝐝, 𝐨× 𝐝), where 𝐨is the camera
+center and 𝐝is the unit ray direction, and project these coordinates into a token embedding.
+23
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Target-sampling clarification.
+Each training example uses eight target timestamps: four coincide with the reference
+timestamps, and four are distinct from them. At each target timestamp, we sample eight target images for supervision,
+giving 8 × 8 = 64 target-image samples per training example. For Ego-Exo4D, the four available fixed camera views
+are each sampled twice at every target timestamp, e.g., in the order (0, 1, 2, 3, 0, 1, 2, 3), where each index identifies a
+camera. Thus, the eight samples at a given timestamp contain four distinct camera views, each repeated twice. The
+16–48 range reported for reference sampling specifies the temporal span of the reference window in frames, rather
+than the number of target timestamps or images.
+The motion branch and renderer LoRA parameters are trained jointly with AdamW for 16,000 iterations using 512×512
+images and eight reference observations per example. The global batch size is 16. Training examples are sampled
+from five reference-observation patterns: fixed-view temporal sequences (20%), fixed-time multi-view captures
+(10%), monocular moving-camera trajectories with coupled changes in time and viewpoint (50%), synchronized
+multi-view sequences (10%), and asynchronous multi-view observations (10%). The renderer LoRA rank is eight.
+Training uses target RGB supervision with MSE, LPIPS, and basis orthogonality regularization as specified in the
+main paper; no depth, optical flow, scene flow, or 3D trajectory labels are used. Table 8 summarizes the architecture
+and optimization settings.
+Table 8. Architecture and optimization configuration. The reference-sampling ranges apply to SynCamVideo, Ego-Exo4D, and the room-
+and table-scale subsets of ACE-Data-0.
+Setting
+Value
+Spatial initialization
+LagerNVS
+Trainable parameters
+Motion branch and renderer LoRA
+Optimizer
+AdamW
+Training iterations
+16,000
+Image resolution
+512 × 512
+Reference observations per example
+8
+Motion bases 𝐾
+24
+Renderer LoRA rank
+8
+Motion branch learning rate
+5 × 10−5; 500-step warmup, then cosine decay to 10−5
+Renderer LoRA learning rate
+10−6
+Batch size
+2 per step; global batch 16 (2 × 8)
+𝜆MSE, 𝜆LPIPS, 𝜆ortho
+1.0, 0.5, 0.01
+Selected encoder layers
+12, 16, and 24
+Motion encoder/decoder depths
+3 / 2 layers
+Attention heads
+12
+Reference sampling
+Random; 16–48-frame temporal span and 2–8-frame gap be-
+tween adjacent timestamps
+Target timestamps
+8: four coincide with reference times, four do not
+D.2 Evaluation Protocol
+This section describes camera handling and evaluation sampling, followed by additional results. Tables 9 and 11 cover
+monocular inputs, and Table 12 separates dynamic-region and background performance. The multi-view protocols
+accompany Tables 2 and 13.
+Shared evaluation setup.
+Each reference observation is (𝐼𝑠, 𝑡𝑠, Π𝑠), and each held-out target is (𝐼∗, 𝑡∗, Π∗), where 𝐼∗
+is the ground-truth RGB image. Target RGB images are excluded from the reference set. We use the same model
+without task-specific finetuning. Within each benchmark, methods share target queries, output resolution, and metric
+implementations.
+Benchmarks and input patterns.
+The main quantitative evaluations cover novel-view synthesis at observed
+and unobserved timestamps on Neural 3D Video (Li et al., 2022), Immersive (Broxton et al., 2020), and PKU-
+DyMVHumans (Zheng et al., 2024); synchronized and asynchronous multi-view dynamic NVS on Neural 3D Video;
+and static multi-view NVS on RealEstate10K (Zhou et al., 2018), DL3DV-10K (Ling et al., 2024), and ACID (Liu et al.,
+2021). Static observations share one scene time. Synchronized multi-view observations share timestamps across
+24
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+cameras, whereas asynchronous observations may be captured at distinct times. We report PSNR, SSIM, and LPIPS;
+the sampling and aggregation rules are detailed below.
+Camera alignment and normalization.
+NoPo4D and NeoVerse-Reconstructor reconstruct the scene and predict
+camera poses from all context frames without ground-truth pose input. For evaluation, we estimate a single global
+Sim(3) transform from ground-truth to predicted coordinates using all context camera poses, and apply it to every
+target camera while keeping the reconstructed scene unchanged. No per-target or per-time alignment is performed.
+C4G receives ground-truth context poses, with camera coordinates normalized using the context baseline and the
+first reference camera. Target poses specify the query viewpoints, and target RGB images are used only to compute
+evaluation metrics.
+Monocular-video evaluation.
+The reference sequences on Neural 3D Video, Immersive, and PKU-DyMVHumans
+are constructed by sampling across camera positions in a multi-camera array, with one image retained at each reference
+timestamp. This produces monocular-video observations with changing time and viewpoint, but the sampled camera
+positions need not form a continuous trajectory.
+For Table 1, each example uses eight reference observations, with one camera sampled at each of eight timestamps.
+The observed-time targets comprise the full grid of eight held-out cameras at these same timestamps, yielding 64
+queries. The unobserved-time targets use the same eight held-out cameras at seven timestamps not present in the
+reference set but lying within the reference interval, yielding 56 queries. Both groups use the same reference images
+and sampling windows.
+Within each group, metrics are averaged over queries within each example, then over sampling windows within each
+scene, and finally equally across scenes. For each metric 𝑀, Table 1 reports
+𝑀overall = 1
+2 (𝑀seen + 𝑀unseen) ,
+(23)
+where 𝑀seen and 𝑀unseen are the group-level averages defined above. This gives the two temporal groups equal weight
+despite their different query counts. Table 9 reports the groups separately.
+Two Immersive windows with degenerate context-camera alignment are excluded from the common evaluation set
+for all methods; failed evaluations are not assigned zero scores. To keep the comparison focused on feed-forward
+reconstruction, C4G is evaluated without VDM, and NeoVerse uses its reconstruction-only output without refinement.
+These are the configurations used throughout the monocular-video comparison.
+Table 9. Separate results at observed and unobserved target times using the same reference images, held-out cameras, and sampling
+windows. Each window contains 64 observed-time queries and 56 unobserved-time queries.
+Neural 3D Video
+Immersive
+PKU-DyMVHumans
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+Observed target times (seen-time)
+4DGT
+12.24
+0.414
+0.550
+11.20
+0.347
+0.624
+17.30
+0.714
+0.373
+C4G (w/o VDM)
+14.55
+0.465
+0.554
+14.09
+0.505
+0.772
+16.71
+0.529
+0.406
+MoVieS
+18.10
+0.652
+0.211
+13.46
+0.435
+0.439
+20.57
+0.571
+0.209
+NeoVerse (w/o refinement)
+11.43
+0.322
+0.547
+10.02
+0.185
+0.799
+16.38
+0.627
+0.452
+NoPo4D
+13.19
+0.508
+0.339
+7.50
+0.399
+0.659
+10.41
+0.447
+0.528
+AnySpaceTime
+22.03
+0.707
+0.154
+20.43
+0.623
+0.311
+22.92
+0.842
+0.139
+Unobserved target times (unseen-time)
+4DGT
+12.35
+0.416
+0.549
+11.22
+0.349
+0.622
+17.33
+0.715
+0.373
+C4G (w/o VDM)
+14.55
+0.465
+0.553
+14.08
+0.505
+0.772
+16.72
+0.533
+0.406
+MoVieS
+18.14
+0.653
+0.210
+13.46
+0.436
+0.438
+20.52
+0.572
+0.211
+NeoVerse (w/o refinement)
+13.37
+0.398
+0.498
+10.95
+0.282
+0.744
+15.95
+0.604
+0.470
+NoPo4D
+13.20
+0.509
+0.339
+7.52
+0.400
+0.657
+10.40
+0.449
+0.529
+AnySpaceTime
+22.04
+0.707
+0.155
+20.42
+0.622
+0.311
+22.93
+0.842
+0.140
+25
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Novel-view synthesis from monocular observations.
+On DyCheck, Nerfies, and HyperNeRF, we sample 13
+reference frames from a single moving camera and query synchronized held-out views at the reference timestamps.
+For the NVIDIA Dynamic Scene benchmark, we use 12 references selected by round-robin sampling across cameras
+and times (Liang et al., 2024). Target images are held out from the references. We evaluate the feed-forward methods
+and the static LagerNVS backbone without fine-tuning. The per-scene baselines are fitted to the same dataset-specific
+reference observations.
+Table 10. Novel-view synthesis from monocular observations. PSNR (↑, dB). Best results are bold.
+Method
+DyCheck
+Nerfies
+HyperNeRF
+NVIDIA
+Feed-forward baselines
+4DGT (Xu et al., 2025b)
+10.38
+16.16
+13.57
+15.03
+MoVieS (Lin et al., 2026a)
+11.33
+16.94
+16.64
+17.34
+C4G (w/o VDM) (Kim et al., 2026)
+12.74
+16.13
+14.47
+13.82
+NeoVerse (w/o refinement) (Yang et al., 2026)
+8.19
+12.57
+11.02
+11.91
+LagerNVS (static) (Szymanowicz et al., 2026)
+14.93
+18.15
+15.18
+16.58
+Per-scene optimization baselines
+4DGS (Wu et al., 2024)
+11.29
+16.04
+16.10
+15.03
+Shape of Motion (Wang et al., 2025)
+12.12
+15.64
+16.21
+16.09
+AnySpaceTime
+15.69
+20.03
+15.84
+17.25
+Table 10 shows that AnySpaceTime improves over the unadapted LagerNVS backbone on all four benchmarks and
+obtains the highest PSNR on DyCheck and Nerfies. MoVieS obtains the highest PSNR on HyperNeRF and NVIDIA.
+Interpolation along continuous monocular camera trajectories.
+We additionally evaluate interpolation from
+monocular dynamic inputs on DAVIS (Perazzi et al., 2016), Dynamic-RE10K (Chen et al., 2026), and DynPose (Rock-
+well et al., 2025), sampling 30 scenes from each dataset. Here, reference images follow a continuous camera trajectory
+within a monocular video, and targets are held-out frames at intermediate timestamps along the same trajectory.
+This setting evaluates interpolation with coupled changes in scene time and camera viewpoint, complementing the
+cross-camera sampling protocol above. Table 11 reports the results using C4G without VDM refinement and the
+reconstruction-only output of NeoVerse. AnySpaceTime achieves the best reported PSNR, SSIM, and LPIPS on all
+three datasets. Its PSNR exceeds the next-best method, MoVieS, by 2.18, 2.65, and 3.81 dB on DAVIS, Dynamic-RE10K,
+and DynPose, respectively.
+Table 11. Interpolation along continuous camera trajectories with monocular dynamic inputs. Results on DAVIS, Dynamic-RE10K, and
+DynPose. ★denotes C4G without VDM, and ✩denotes NeoVerse without refinement. The best and second-best results are highlighted in
+bold and underlined, respectively.
+DAVIS
+Dynamic-RE10K
+DynPose
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+C4G★(Kim et al., 2026)
+12.51
+0.411
+0.819
+17.14
+0.590
+0.390
+12.87
+0.566
+0.700
+MoVieS (Lin et al., 2026a)
+20.51
+0.646
+0.190
+24.03
+0.835
+0.103
+19.11
+0.668
+0.269
+NeoVerse✩(Yang et al., 2026)
+13.55
+0.316
+0.516
+16.18
+0.539
+0.331
+13.94
+0.468
+0.619
+NoPo4D (Balice et al., 2026)
+14.06
+0.354
+0.481
+17.33
+0.584
+0.257
+15.09
+0.559
+0.448
+AnySpaceTime
+22.70
+0.665
+0.140
+26.68
+0.873
+0.063
+22.92
+0.756
+0.161
+Dynamic-region evaluation.
+We further evaluate monocular interpolation separately over the full image, dynamic
+regions, and static background on Dynamic-RE10K (Chen et al., 2026). We use the same 30 clips, with one window per
+clip. Each window contains eight reference frames sampled at stride two and seven intervening target frames. Table 12
+reports the region-wise results. AnySpaceTime achieves the best dynamic-region PSNR, SSIM, and LPIPS among
+the compared methods. Relative to LagerNVS, dynamic-region PSNR increases from 17.85 to 20.98 dB and LPIPS
+decreases from 0.275 to 0.143. On the static background, LagerNVS has higher PSNR and SSIM, while AnySpaceTime
+has lower LPIPS.
+26
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 12. Region-wise monocular interpolation on Dynamic-RE10K. Results are reported for the full image, dynamic regions, and static
+background. Best and second-best results are bold and underlined, respectively.
+Full image
+Dynamic regions
+Static background
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+4DGT (Xu et al., 2025b)
+13.61
+0.566
+0.330
+16.09
+0.359
+0.392
+13.55
+0.576
+0.327
+MoVieS (Lin et al., 2026a)
+24.03
+0.834
+0.102
+18.29
+0.510
+0.216
+24.79
+0.849
+0.098
+LagerNVS (Szymanowicz et al., 2026)
+25.80
+0.800
+0.108
+17.85
+0.465
+0.275
+27.91
+0.887
+0.063
+AnySpaceTime
+26.68
+0.872
+0.063
+20.98
+0.633
+0.143
+27.39
+0.883
+0.059
+Synchronized and asynchronous multi-view evaluation.
+Table 2 evaluates the input patterns in Fig. 2(c,d) on six
+Neural 3D Video scenes, with five windows per scene and 30 examples per setting. Each reference set contains four
+cameras 𝑐0, … , 𝑐3 and eight images per camera, totaling 32 reference images. For a window starting at frame index 𝑡0,
+the 𝑘-th reference frame from camera 𝑐𝑖is sampled at
+𝑡sync
+𝑖,𝑘
+= 𝑡0 + 2𝑘,
+𝑡async
+𝑖,𝑘
+= 𝑡0 + 𝑖+ 2𝑘,
+𝑖∈{0, … , 3},
+𝑘∈{0, … , 7}.
+The asynchronous setting offsets each camera’s sequence by 𝑖frames while retaining a stride of two within each
+camera. Synchronized inputs share eight timestamps spanning 𝑡0 to 𝑡0 + 14. Asynchronous inputs occupy 18 distinct
+timestamps from 𝑡0 to 𝑡0 + 17, with at most two cameras observed simultaneously.
+Both settings use the same camera groups, window start indices, and target queries. Targets form a grid of eight
+held-out cameras at eight frame indices, yielding 64 target images per window. All target timestamps occur in the
+reference set, including in the asynchronous setting through camera 𝑐0. Target-camera positions lie within the planar
+quadrilateral formed by the reference cameras and satisfy a calibration-based coverage filter that approximates image
+overlap geometrically. Each compared method uses its native inference procedure, provided camera calibration,
+512 × 512 images, and the same checkpoint across both settings. For each setting separately, metrics are averaged over
+the 64 targets in each window, then over windows within each scene, and finally equally across scenes.
+The asynchronous protocol in Table 2 evaluates temporally misaligned multi-view references at observed target times.
+Temporal interpolation from asynchronous observations.
+We extend the asynchronous evaluation to target times
+absent from all reference observations using a separate temporal holdout schedule. We retain the same six Neural 3D
+Video scenes, five windows per scene, window start indices, and camera selections. Each window contains eight
+frames from each of four reference cameras, for a total of 32 reference images.
+Let 𝑖denote the observation times of reference camera 𝑐𝑖. The two query groups satisfy
+ref =
+3
+⋃
+𝑖=0
+𝑖,
+seen ⊆ref,
+unseen ∩ref = ∅.
+(24)
+Both groups use the same reference images and eight held-out target cameras, disjoint from the reference cameras.
+The sampling offsets are listed below; an offset 𝑜corresponds to frame 𝑓= 𝑡0 + 𝑜, where 𝑡0 is the window start.
+Input/query group
+Frame offsets relative to 𝑡0
+Images
+Reference camera 𝑐0
+0, 2, 4, 6, 8, 10, 12, 14
+8
+Reference camera 𝑐1
+1, 2, 5, 6, 9, 10, 13, 14
+8
+Reference camera 𝑐2
+2, 4, 6, 8, 10, 12, 14, 16
+8
+Reference camera 𝑐3
+4, 5, 8, 9, 12, 13, 16, 17
+8
+Seen-time targets
+0, 2, 4, 6, 8, 10, 12, 14
+8 × 8 = 64
+Unseen-time targets
+3, 7, 11, 15
+4 × 8 = 32
+Camera indices 𝑐0, … , 𝑐3 identify the cameras selected within each window, rather than fixed dataset camera IDs. All
+27
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+reference and target times share the normalization 𝜏= (𝑓−𝑡0)/17, preserving the actual temporal spacing across
+cameras. The four unseen times lie strictly within the reference interval and therefore evaluate interpolation. Seen
+and unseen refer to time availability; both groups query novel viewpoints.
+Table 13 reports the results under this holdout schedule. AnySpaceTime achieves the highest PSNR and lowest LPIPS
+in both temporal groups, while MoVieS achieves the highest SSIM. AnySpaceTime obtains 22.94 dB at seen times and
+22.95 dB at unseen times, with LPIPS of 0.116 and 0.115, respectively.
+Table 13. Seen- and unseen-time evaluation with asynchronous multi-view inputs on Neural 3D Video. Both groups use the same
+reference inputs under the temporal holdout schedule in Eq. 24; unseen target times are absent from all reference cameras. The best and
+second-best results are highlighted in bold and underlined, respectively.
+Seen-time
+Unseen-time
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+4DGT (Xu et al., 2025b)
+17.77
+0.566
+0.402
+17.76
+0.564
+0.401
+MoVieS (Lin et al., 2026a)
+21.77
+0.743
+0.153
+21.78
+0.744
+0.152
+NoPo4D (Balice et al., 2026)
+17.34
+0.536
+0.247
+17.27
+0.535
+0.247
+AnySpaceTime
+22.94
+0.715
+0.116
+22.95
+0.715
+0.115
+Irregular camera availability.
+On Neural 3D Video, we hold out eight target cameras. At each of eight reference
+timestamps, we randomly sample four distinct cameras from the remaining cameras, yielding 32 reference images.
+Both target groups use the same reference set and held-out cameras. Seen target times coincide with reference
+timestamps, and unseen target times lie within the reference interval and are absent from every reference observation.
+For NoPo4D (Balice et al., 2026), we use the reference timestamps as temporal conditioning and align the calibrated
+target cameras to the reconstruction using the global context-based Sim(3) procedure described above. The transform
+is estimated from the ground-truth and predicted reference poses and then applied to the held-out target poses.
+Table 14. Irregular camera availability on Neural 3D Video. PSNR (↑, dB) for held-out views at seen and unseen target times. Best results
+are bold.
+Method
+Seen target times
+Unseen target times
+4DGT (Xu et al., 2025b)
+16.50
+16.52
+MoVieS (Lin et al., 2026a)
+22.10
+22.03
+NoPo4D (Balice et al., 2026)
+16.82
+16.58
+AnySpaceTime (Monocular-only)
+23.14
+23.10
+AnySpaceTime (Unified)
+23.98
+23.91
+AnySpaceTime achieves the highest PSNR in both groups in Table 14. The unified model’s PSNR decreases by 0.07 dB
+from seen to unseen target times under this sampling protocol.
+Scope of bullet-time evaluation.
+We use “bullet-time” for queries with a fixed target time and varying viewpoints.
+Figure 6 of the main paper evaluates this setting qualitatively; no separate bullet-time benchmark or metric is used.
+Table 15. Sensitivity to reference-camera pose errors on Neural 3D Video. We perturb reference-camera rotations and positions
+independently with zero-mean Gaussian noise and keep target poses at ground truth. Synthetic noise levels are paired RMS magnitudes,
+with translation expressed relative to the scene camera scale. We also evaluate reference poses estimated by ViPE (Huang et al., 2025).
+Reference pose setting
+PSNR↑
+SSIM↑
+LPIPS↓
+Ground truth
+28.88
+0.886
+0.054
+GT + noise (1◦/ 1%)
+25.25
+0.780
+0.087
+GT + noise (3◦/ 3%)
+20.38
+0.608
+0.223
+GT + noise (5◦/ 5%)
+18.85
+0.566
+0.327
+ViPE-estimated poses
+24.42
+0.724
+0.102
+28
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+D.3 Ablation Studies and Sampling Sensitivity
+We examine reference sampling in Tables 18 and 19, and model components and motion-basis capacity in Tables 20
+and 21.
+Matched training data and observation sampling.
+We train AnySpaceTime and 4DGT on Ego-Exo4D (Grauman
+et al., 2024) using matched training data and observation sampling, and evaluate on Neural 3D Video under monocular,
+synchronized multi-view, and asynchronous multi-view inputs. We train two 4DGT variants, with and without depth
+and normal supervision. Table 16 reports higher PSNR for AnySpaceTime across all three settings.
+Table 16. Matched training-data and sampling comparison on Neural 3D Video. PSNR (↑, dB). Best results are bold.
+Method
+Monocular
+Sync. multi-view
+Async. multi-view
+4DGT (w/o depth and normals)
+9.23
+13.33
+14.23
+4DGT (w/ depth and normals)
+11.82
+17.23
+16.35
+AnySpaceTime
+19.45
+20.25
+19.80
+Reference count on Neural 3D Video.
+We evaluate monocular inputs with 8, 16, 32, or 64 references. Each method
+uses the same checkpoint across counts without fine-tuning. Both AnySpaceTime variants were trained with eight
+references. The monocular-only variant uses only the monocular observation pattern during temporal adaptation,
+and the unified variant uses mixed observation patterns.
+Table 17. Reference-count sensitivity on Neural 3D Video. PSNR (↑, dB). Best results are bold.
+Method
+8 refs.
+16 refs.
+32 refs.
+64 refs.
+4DGT (Xu et al., 2025b)
+12.30
+16.43
+16.58
+16.09
+MoVieS (Lin et al., 2026a)
+18.12
+17.94
+18.20
+18.25
+NoPo4D (Balice et al., 2026)
+13.20
+13.45
+14.08
+14.33
+AnySpaceTime (Monocular-only)
+21.33
+20.21
+19.82
+19.38
+AnySpaceTime (Unified)
+22.04
+20.94
+20.58
+20.15
+Both AnySpaceTime variants achieve higher PSNR than the baselines at each tested count in Table 17. The unified
+model’s PSNR decreases from 22.04 to 20.15 dB as the reference count increases from 8 to 64.
+We additionally evaluate monocular dynamic-camera interpolation on DynPose-100K (Rockwell et al., 2025), Neu-
+ral3DV (Li et al., 2022), and Immersive (Broxton et al., 2020). Here 𝐶and 𝑇denote the numbers of reference and
+target images, respectively; stride is the frame-index gap between reference observations.
+Table 18 varies 𝐶on DynPose-100K while holding 𝑇= 3 and stride at two. Increasing 𝐶also widens the reference
+time interval, so this experiment measures the combined effect of reference count and temporal coverage. Table 19
+separately varies stride on Neural3DV and Immersive while holding 𝐶= 𝑇= 8.
+Table 18. Reference-set size on DynPose-100K. All settings use the same three target frames and stride two. Increasing 𝐶also expands
+temporal coverage. Best results are bold; second-best results are underlined.
+𝐶= 4
+𝐶= 16
+𝐶= 32
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+4DGT (Xu et al., 2025b)
+13.76
+0.581
+0.561
+16.77
+0.642
+0.547
+15.67
+0.626
+0.571
+MoVieS (Lin et al., 2026a)
+20.10
+0.685
+0.227
+18.55
+0.660
+0.297
+17.18
+0.621
+0.358
+NoPo4D (Balice et al., 2026)
+14.84
+0.548
+0.464
+15.25
+0.553
+0.444
+15.53
+0.558
+0.454
+AnySpaceTime
+23.13
+0.761
+0.159
+22.65
+0.737
+0.173
+21.60
+0.723
+0.212
+AnySpaceTime achieves the highest PSNR and SSIM and the lowest LPIPS at every reference-set size. With the same
+three target frames, its PSNR decreases from 23.13 to 21.60 dB as 𝐶increases from 4 to 32. MoVieS also exhibits
+29
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 19. Temporal-stride comparison. Eight reference images are sampled across time and viewpoint, with eight target views at one
+timestamp (𝐶= 𝑇= 8). Entries report PSNR (↑). Best results are bold; second-best results are underlined.
+Neural3DV
+Immersive
+Method
+Stride 2
+Stride 8
+Stride 16
+Stride 2
+Stride 8
+Stride 16
+4DGT (Xu et al., 2025b)
+14.48
+14.30
+14.20
+12.84
+12.71
+12.67
+MoVieS (Lin et al., 2026a)
+24.13
+23.69
+23.26
+20.26
+20.04
+19.88
+NoPo4D (Balice et al., 2026)
+17.48
+17.30
+17.08
+12.83
+12.89
+12.68
+AnySpaceTime
+29.63
+27.58
+26.56
+26.99
+26.11
+25.44
+decreasing PSNR, whereas 4DGT and NoPo4D show different trends. Since increasing 𝐶also extends temporal
+coverage, these results reflect the combined effect of reference count and temporal span.
+The stride comparison uses eight reference observations with jointly varying timestamps and camera viewpoints,
+and eight target views at a single timestamp. Results are aggregated over all 30 windows on Neural3DV and the
+26 windows successfully evaluated by all compared methods on Immersive. AnySpaceTime achieves the highest
+PSNR at every stride on both datasets. Its PSNR decreases as stride increases from 2 to 16, from 29.63 to 26.56 dB on
+Neural3DV and from 26.99 to 25.44 dB on Immersive, while remaining above the strongest baseline, MoVieS, at each
+stride.
+Component ablations and motion-basis capacity.
+Tables 20 and 21 report component and capacity ablations
+separately at observed and unobserved target times. The full model achieves the best PSNR, SSIM, and LPIPS on all
+three datasets in both temporal groups. Removing the motion basis produces the largest degradation among the
+component ablations. Among the alternative capacities, 𝐾= 32 performs best, while the default 𝐾= 24 achieves the
+highest reconstruction quality across all reported metrics.
+Table 20. Component ablations at observed and unobserved target times. Best and second-best results within each temporal group are
+bold and underlined, respectively.
+Neural 3D Video
+Immersive
+PKU-DyMVHumans
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+Observed target times (seen-time)
+w/o Unified Reference Set
+21.33
+0.682
+0.178
+19.86
+0.598
+0.338
+22.18
+0.821
+0.160
+w/o Motion Basis
+20.94
+0.665
+0.193
+19.51
+0.582
+0.356
+21.84
+0.808
+0.174
+w/o Renderer LoRA
+21.77
+0.696
+0.165
+20.17
+0.612
+0.323
+22.61
+0.833
+0.148
+w/o ortho
+21.81
+0.699
+0.162
+20.24
+0.616
+0.319
+22.68
+0.836
+0.146
+AnySpaceTime
+22.03
+0.707
+0.154
+20.43
+0.623
+0.311
+22.92
+0.842
+0.139
+Unobserved target times (unseen-time)
+w/o Unified Reference Set
+21.32
+0.681
+0.180
+19.84
+0.596
+0.340
+22.17
+0.820
+0.162
+w/o Motion Basis
+20.94
+0.664
+0.195
+19.48
+0.580
+0.359
+21.82
+0.806
+0.177
+w/o Renderer LoRA
+21.77
+0.696
+0.166
+20.16
+0.611
+0.324
+22.62
+0.833
+0.149
+w/o ortho
+21.80
+0.698
+0.164
+20.22
+0.614
+0.321
+22.67
+0.835
+0.148
+AnySpaceTime
+22.04
+0.707
+0.155
+20.42
+0.622
+0.311
+22.93
+0.842
+0.140
+30
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+Table 21. Motion-basis capacity at observed and unobserved target times. Best and second-best results within each temporal group are
+bold and underlined, respectively.
+Neural 3D Video
+Immersive
+PKU-DyMVHumans
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+Observed target times (seen-time)
+𝐾= 8
+21.74
+0.694
+0.167
+20.12
+0.609
+0.327
+22.55
+0.830
+0.151
+𝐾= 16
+21.85
+0.700
+0.161
+20.28
+0.617
+0.318
+22.73
+0.837
+0.145
+𝐾= 32
+21.94
+0.704
+0.157
+20.36
+0.621
+0.314
+22.85
+0.840
+0.142
+AnySpaceTime (𝐾= 24)
+22.03
+0.707
+0.154
+20.43
+0.623
+0.311
+22.92
+0.842
+0.139
+Unobserved target times (unseen-time)
+𝐾= 8
+21.74
+0.693
+0.169
+20.10
+0.607
+0.329
+22.54
+0.829
+0.153
+𝐾= 16
+21.84
+0.699
+0.163
+20.26
+0.615
+0.320
+22.72
+0.836
+0.147
+𝐾= 32
+21.93
+0.703
+0.159
+20.35
+0.620
+0.315
+22.84
+0.839
+0.144
+AnySpaceTime (𝐾= 24)
+22.04
+0.707
+0.155
+20.42
+0.622
+0.311
+22.93
+0.842
+0.140
+D.4 Inference Time and Peak Memory
+Efficiency depends on both the number of reference observations 𝑆and the number of target queries 𝑄. Table 22
+separates reference encoding from target adaptation and rendering, and reports end-to-end latency and peak allocated
+device memory for each (𝑆, 𝑄) setting.
+Table 22. Measured inference time and peak memory as the numbers of reference observations 𝑆and target queries 𝑄vary. Encoding
+and target-stage latencies are shown separately; end-to-end latency and peak allocated memory cover the full inference call.
+𝑆
+𝑄
+Encode (s)
+Targets (s)
+End-to-end (s)
+Peak memory (GB)
+4
+1
+0.585
+0.128
+0.714
+6.71
+4
+8
+0.584
+1.029
+1.612
+6.71
+8
+1
+1.137
+0.202
+1.338
+8.01
+8
+8
+1.137
+1.611
+2.747
+8.01
+16
+1
+2.460
+0.362
+2.822
+10.59
+16
+8
+2.460
+2.888
+5.347
+10.59
+32
+1
+6.535
+0.688
+7.223
+15.75
+32
+8
+6.535
+5.516
+12.052
+15.75
+Reference encoding time and peak memory increase with 𝑆. At fixed 𝑆, encoding time is nearly unchanged between
+one and eight targets, while target-stage time grows by approximately a factor of eight. Peak memory is identical for
+the two target counts at each measured reference-set size. At 𝑆= 8, the amortized end-to-end latency decreases from
+1.338 s per target at 𝑄= 1 to 0.343 s per target at 𝑄= 8.
+These measurements quantify how AnySpaceTime scales with reference count and amortizes reference encoding
+across target queries. They do not provide a matched runtime comparison with other methods.
+D.5 Additional Notes on Static-Scene Evaluation
+The static multi-view experiments assess how temporal adaptation affects the spatial capability inherited from
+LagerNVS. Table 3 of the main paper shows that AnySpaceTime remains close to LagerNVS across all three static-
+scene benchmarks, but does not uniformly improve every metric. On RealEstate10K, PSNR changes from 29.85 to
+29.51 and SSIM from 0.899 to 0.894, while LPIPS improves from 0.075 to 0.068. On DL3DV, PSNR changes from 19.65 to
+19.18 and SSIM from 0.601 to 0.581, while LPIPS improves from 0.321 to 0.313. On ACID, PSNR changes from 30.89 to
+30.59 and SSIM from 0.860 to 0.856, while LPIPS improves from 0.122 to 0.102.
+With the temporal branch active at test time, these results indicate that temporal adaptation largely preserves the
+pretrained static NVS capability. The changes across metrics show a trade-off rather than a uniform improvement in
+static-scene reconstruction.
+31
+
+
+AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis
+LVSM obtains a low PSNR on DL3DV under our evaluation protocol. This may be related to large viewpoint differences
+between the reference and target images, but the cause remains unverified.
+32

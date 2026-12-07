@@ -1,0 +1,281 @@
+{
+  "date": "20261207",
+  "date_label": "",
+  "generated_at": "2026-12-07 01:21:18 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.41905v1",
+      "route": "202612/07/2611.41905v1-scaffold3d-sfm-conditioned-pointmap-prediction-for-multi-view-3d-reconstruction",
+      "title": "Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "运动恢复结构引导的前馈多视图点图重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.02742v1",
+      "route": "202612/07/2612.02742v1-towards-self-supervised-generalizable-and-decomposable-4d-driving-scene-reconstruction",
+      "title": "Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "自监督可泛化的动态驾驶场景四维重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.04781v1",
+      "route": "202612/07/2612.04781v1-anyspacetime-feed-forward-spacetime-novel-view-synthesis-from-arbitrary-observations",
+      "title": "AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "前馈式动态时空新视角合成",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.02105v1",
+      "route": "202612/07/2612.02105v1-benchmarking-corruption-robustness-for-feed-forward-3d-reconstruction-models",
+      "title": "Benchmarking Corruption Robustness for Feed-forward 3D Reconstruction Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "前馈三维重建的退化鲁棒性评测",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.02443v2",
+      "route": "202612/07/2612.02443v2-4danything-generalizable-feed-forward-4d-reconstruction-in-the-wild",
+      "title": "4DAnything: Generalizable Feed-Forward 4D Reconstruction In-The-Wild",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "可泛化的单目变形物体四维重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.02955v1",
+      "route": "202612/07/2612.02955v1-agpo-anchor-guided-progressive-optimization-for-enhancing-3d-gaussian-representations",
+      "title": "AGPO: Anchor-guided progressive optimization for enhancing 3D Gaussian representations",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "以多视图几何增强高斯重建与跨视角外观",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.04356v1",
+      "route": "202612/07/2612.04356v1-lop3r-long-sequence-panoramic-3d-reconstruction",
+      "title": "LoP3R: Long Sequence Panoramic 3D Reconstruction",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "前馈式全景几何重建与全局位姿优化",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.04715v1",
+      "route": "202612/07/2612.04715v1-4sight-feed-forward-4d-reconstruction-in-the-dark",
+      "title": "4Sight: Feed-Forward 4D Reconstruction in the Dark",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "涉及相机位姿与三维轨迹恢复的前馈式四维重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2611.38954v1",
+      "route": "202612/07/2611.38954v1-vggt-forall--3d-scene-affordance-discovery-from-images-alone",
+      "title": "VGGT-$\\forall$ : 3D Scene Affordance Discovery from Images Alone",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "从未标定彩色图像前馈重建场景几何",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.01495v1",
+      "route": "202612/07/2612.01495v1-physmap-online-gaussian-splatting-mapping-of-physical-parameters-for-interactive-scenes",
+      "title": "PhysMap: Online Gaussian Splatting Mapping of Physical Parameters for Interactive Scenes",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "在线高斯泼溅定位建图与场景表示",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.02961v1",
+      "route": "202612/07/2612.02961v1-exrags-explaining-radar-observations-with-gaussian-splatting-for-scene-reconstruction-and-synthesis",
+      "title": "ExRaGS: Explaining Radar Observations with Gaussian Splatting for Scene Reconstruction and Synthesis",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "用于自动驾驶雷达合成的高斯场景重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.03734v1",
+      "route": "202612/07/2612.03734v1-splagent-3dgs-guided-agentic-discovery-and-reconstruction-of-compositional-indoor-scenes",
+      "title": "Splagent: 3DGS-Guided Agentic Discovery and Reconstruction of Compositional Indoor Scenes",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "高斯场引导的多视图组合式室内重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.04915v1",
+      "route": "202612/07/2612.04915v1-wayfarer-expanding-explorable-3d-worlds-via-consistency-driven-image-generation",
+      "title": "Wayfarer: Expanding Explorable 3D Worlds via Consistency-Driven Image Generation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "可全方位观看的可探索高斯三维世界",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.05243v1",
+      "route": "202612/07/2612.05243v1-streamocc-4d-gaussian-splatting-for-stream-occupancy-forecasting",
+      "title": "StreamOcc: 4D Gaussian Splatting for Stream Occupancy Forecasting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向自动驾驶占据预测的四维高斯时空场",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.03578v1",
+      "route": "202612/07/2612.03578v1-complete3d-unified-3d-scene-reconstruction-and-completion",
+      "title": "Complete3D: Unified 3D Scene Reconstruction and Completion",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "由点云及可选图像完成三维场景几何补全",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.03828v1",
+      "route": "202612/07/2612.03828v1-ecolgs-economical-language-gaussian-splatting-for-3d-semantic-understanding",
+      "title": "EcoLGS: Economical Language Gaussian Splatting for 3D Semantic Understanding",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "压缩彩色高斯表示以构建稀疏语义场",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    },
+    {
+      "paper_id": "2612.06233v1",
+      "route": "202612/07/2612.06233v1-cadroom3d-one-image-shared-geometry-structured-rooms",
+      "title": "CADRoom3D: One Image, Shared Geometry, Structured Rooms",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "单图像前馈式场景几何重建",
+      "first_seen_at": "2026-12-07 01:21:18 UTC",
+      "updated_at": "2026-12-07 01:21:18 UTC"
+    }
+  ]
+}

@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-06</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 52 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 17 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>41</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>11</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-06 09:22:13 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 01:21:18 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日3D重建日报：收录52篇，精读41篇、速读11篇。</p>
-<p>最值得看的是两篇满分推荐：多视图图像的几何与纹理网格重建，以及面向行人的零样本实例分解3D高斯泼溅。</p>
-<p>想快速入门，先看这两篇的任务区别，再按兴趣浏览长序列重建或3D高斯泼溅的速读条目。</p>
+<p>今日3D与4D重建日报：17篇论文，精读6篇、速读11篇。</p>
+<p>优先看两篇9分精读：一篇聚焦SfM条件下的多视角3D重建，另一篇关注自监督4D驾驶场景重建。</p>
+<p>普通读者可先读两篇的摘要，再按兴趣延伸到长序列全景或暗光4D重建。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">41 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="GTR-Mesh: Geometry-Texture-Ready Mesh Reconstruction from Multiview Images">GTR-Mesh: Geometry-Texture-Ready Mesh Reconstruction from Multiview Images</span></li><li><span class="dpr-home-dashboard-paper-title" title="Zero-shot Instance-decomposed 3D Gaussian Splatting using a Parametric Body Model for Pedestrians">Zero-shot Instance-decomposed 3D Gaussian Splatting using a Parametric Body Model for Pedestrians</span></li><li><span class="dpr-home-dashboard-paper-title" title="TwinScape-GS: Virtual Flyovers for City-Scale Surface Reconstruction">TwinScape-GS: Virtual Flyovers for City-Scale Surface Reconstruction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction">Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction">Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations">AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>41</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>6</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -96,7 +96,7 @@
     <strong class="dpr-home-dashboard-count">11 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="SHrank: A Memory-Efficient Optimizer for Spherical Harmonics in 3D Gaussian Splatting">SHrank: A Memory-Efficient Optimizer for Spherical Harmonics in 3D Gaussian Splatting</span></li><li><span class="dpr-home-dashboard-paper-title" title="Reconstructing High-Fidelity 3D Part Assemblies via Gaussian Splatting">Reconstructing High-Fidelity 3D Part Assemblies via Gaussian Splatting</span></li><li><span class="dpr-home-dashboard-paper-title" title="VGGT-Long++: Optimize Scale, Align Geometry, and Adapt Online for Globally Consistent Long-Sequence 3D Reconstruction">VGGT-Long++: Optimize Scale, Align Geometry, and Adapt Online for Globally Consistent Long-Sequence 3D Reconstruction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="LoP3R: Long Sequence Panoramic 3D Reconstruction">LoP3R: Long Sequence Panoramic 3D Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="4Sight: Feed-Forward 4D Reconstruction in the Dark">4Sight: Feed-Forward 4D Reconstruction in the Dark</span></li><li><span class="dpr-home-dashboard-paper-title" title="VGGT-$\forall$ : 3D Scene Affordance Discovery from Images Alone">VGGT-$\forall$ : 3D Scene Affordance Discovery from Images Alone</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>11</strong></span></div>
 </section>

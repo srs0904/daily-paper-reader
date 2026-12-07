@@ -1,0 +1,567 @@
+Title: Wayfarer: Expanding Explorable 3D Worlds via Consistency-Driven Image Generation
+
+URL Source: https://arxiv.org/pdf/2612.04915v1
+
+Published Time: Fri, 04 Dec 2026 01:58:34 GMT
+
+Number of Pages: 26
+
+Markdown Content:
+# WAYFARER : Expanding Explorable 3D Worlds via Consistency-Driven Image Generation 
+
+## Zhaorong Wang ∗
+
+## University of Tsukuba Xingchao Yang CyberAgent WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER WAYFARER 
+
+WAYFARER Image or text Panorama Step & render Generate & edit Verify Update Optimize 3DGS 3D world Step & render Generate & edit Verify Update 
+
+> Training-free agentic system
+
+Text-guided editing during exploration      
+
+> Render at position 2 Generated panorama VLM Update 3DGS Retry Generate & edit: “Add a small wooden cottage and a pond”
+> Input
+> 12Top view
+> 12
+
+Indoor-to-outdoor exploration      
+
+> Render at position 2 Generated panorama VLM Update 3DGS Retry Generate & edit: “Open both glass doors outward”
+> Input
+> 12Top view
+> 12
+
+3DGS renderings in opposite directions across diverse scenes and styles 
+
+> 0° 180°
+
+Figure 1. WAYFARER grows explorable and editable 3DGS worlds from an image or text prompt. Top: a training-free VLM agent system verifies every generated panorama against the 3D world. Middle: dots in the top views mark where generated panoramas update the 3D world. At position 2, the world stays sharp and plausible after a text-guided edit and seamless along the route. Bottom: renderings stay sharp looking ahead and back, far from the input, across diverse scenes. 
+
+## Abstract 
+
+We present WAYFARER , a training-free method that builds and expands 3D Gaussian Splatting (3DGS) worlds from an image or text prompt, supporting all-direction viewing and exploration far from the starting position. Maintaining con-sistency over such expansion is challenging: video-based methods build 3D worlds from many frames, whose resid-ual inconsistencies accumulate over long routes and blur the reconstruction, while a few wide-coverage panoramas from an image generator reconstruct sharply but can con-flict when fused into a shared 3D world. Our key idea is to use the accumulated 3D world as both a condition for 
+
+> ∗
+
+Work done during an internship at CyberAgent. 
+
+image generation and a reference for consistency verifica-tion. Given this condition, the image generator creates only unseen regions and missing detail, which avoids new in-consistency in observed content. A vision-language model (VLM) agent system further checks consistency in the gen-erated panoramas and the updated 3D world. Its feedback guides repair and subsequent expansion, helping preserve previously observed content as the world grows. Experi-ments show that WAYFARER produces sharper and more complete worlds than existing methods over long routes. 
+
+WAYFARER also supports user interaction, such as editing the world and guiding the direction of exploration. 
+
+1arXiv:2612.04915v1 [cs.CV] 3 Dec 2026 1. Introduction 
+
+Generating 3D worlds from an image or text prompt sup-ports applications in virtual reality, games and simula-tion [23, 24, 78]. These applications require worlds that can be viewed in all directions and explored far from the start-ing position (Fig. 1). As viewers explore, newly generated content should remain consistent with earlier observations across positions and viewing directions. Table 1 compares existing world generation methods. Recent video-based methods generate camera-controlled videos and reconstruct 3D worlds from their frames [1, 49, 55]. Consistent neighboring frames provide reconstruction constraints, while memory and scene representations help retain observed content [22, 55, 86]. However, perspec-tive frames have a limited field of view, so covering all directions requires additional camera motion. As routes lengthen, residual frame inconsistencies can accumulate. Fusing these observations into a shared 3D world can blur structures and textures, even when each frame is sharp. Panoramas provide wider coverage at each route posi-tion, allowing image generators to build sharp 3D worlds from a small number of generated views [53, 69]. This makes them a promising basis for all-direction viewing and long-range exploration. However, consistency between neighboring panoramas does not ensure compatibility with the accumulated world. Recent work uses vision-language models (VLMs) to verify generated views in both image and 3D reconstruction space [14]. Yet such a method is lim-ited in long-range exploration. (1) The verification operates on a fixed number of views, which confines the world to a limited region that cannot keep expanding. (2) Inconsistent views are discarded and regenerated as a whole, which re-quires costly repeated resampling and also redraws clearly observed content. (3) In addition, as the route grows, new content can conflict with earlier observations even when each view passes verification. Such conflicts appear as duplicated surfaces or as geometry that blocks previously visible scenery. To address these challenges, we introduce W AYFARER ,a training-free system that (1) keeps expanding a 3D world step by step, with each step going as far as the consis-tency checks allow, (2) updates content selectively, accord-ing to how well each region has already been observed, and (3) checks each new panorama and then the updated world against earlier observations. To keep generation con-sistent with the accumulated world rather than a single ear-lier image, we condition an off-the-shelf image generator on a rendering of the world at each new position. A gen-erator that redraws the whole image may nevertheless alter clearly observed regions. We therefore use geometric cues and VLM judgments to identify these regions and preserve their content. The generator then only fills unseen regions and adds detail to regions seen from afar, with their render-                        
+
+> Table 1. Properties of world generation methods. WAYFARER
+> is training-free, covers all directions with panoramas and places each panorama according to consistency checks.
+> Method Training-free Generated views View placement Lyra 2 ×Perspective video Given camera path HY-World 2.0 ×Panorama + video Preset trajectories WonderWorld ✓Perspective User-chosen views SphericalDreamer ✓Panoramas Evenly spaced WorldMesh ✓Perspective Preset by floor plan WorldAgents ✓Perspective Fixed view budget
+> WAYFARER ✓Panoramas Adaptive, check-driven
+
+ing as the condition. To verify that the new content agrees with the existing world, we use a VLM agent system for a panorama-level check that compares the new panorama with earlier observations. To further find inconsistencies that appear only in 3D, we add a world-level check after 3D optimization. To prevent inconsistency from accumulating along the route, we retain only expansions that pass both checks. When a check fails, we repair only the affected re-gions and repeat the repair-and-check loop to resolve the remaining inconsistencies. When the checks still fail af-ter this loop, we shorten the step to maintain quality. Ex-periments on various scenes show that W AYFARER matches the strongest video-based method in image quality near the start. Along long routes, W AYFARER stays close to the same quality, whereas video-based worlds degrade with distance. The same system supports text-guided editing and routes di-rected by target objects or coarse proxy geometry. Figure 1 shows exploration and editing across diverse scenes. Our contributions are as follows: • A training-free VLM agent system for expanding 3DGS worlds with 360 ◦ coverage that can be explored along long routes. • A consistency-driven expansion scheme that keeps, re-fines or creates content according to observation distance, and verifies each new panorama and the updated 3DGS world against earlier observations, with local repair, free-space pruning and a check-driven step policy. • Comparisons on indoor and outdoor scenes showing quality on par with video-based methods near the start and higher quality and coverage along long routes, with applications to world editing and target- or proxy-guided exploration. 
+
+## 2. Related Work 
+
+Video-based 3D world generation. Camera-controlled video and multi-view diffusion models generate views along a given trajectory [2, 17, 18, 30, 68, 74, 87], and 3D scenes are then reconstructed from the generated views [1, 7, 19, 34, 38, 40, 57, 58, 85]. To keep long videos consis-tent, recent methods add memory to the video model, ei-2Position selection      
+
+> (Sec. 3.4)
+> ck−1
+> ck
+> Rejected Accepted
+> World-conditioned generation
+> (Sec. 3.1)
+> Condition image
+> Keep Add detail Create
+> Depth, normals Image generator
+> Panorama Ik
+> Panorama-level check
+> (Sec. 3.2)
+> Earlier Generated
+> “obscured by foliage and no visible door”
+> Local repair
+> Repaired
+> Optimization and world-level check
+> (Sec. 3.3)
+> Render of world Gk
+> World-level check
+> Earlier views still consistent?
+> Local repair on failure Shorter step after Rfailed rounds Next position on pass
+
+Figure 2. Overview of W AYFARER . WAYFARER expands a 3DGS world from an image or text prompt panorama by panorama. At each position ck , we render the world Gk−1 as the condition image and divide it by the magnification m(x) into parts to keep, to add detail to and to create. A VLM checks the panorama and the optimized world. On failure, we repair the panorama locally or take a shorter step. 
+
+ther by retrieving past frames [32, 75, 79, 83] or by render-ing an accumulated 3D representation or a proxy scene as the condition [10, 22, 49, 86, 89]. Lyra 2 [55] combines such memory with feed-forward reconstruction for long walkthroughs, and HY-World 2.0 [24] expands a gener-ated panorama with videos and reconstructs the result with WorldMirror [45]. However, small inconsistencies among dense frames blur the reconstruction and accumulate as the route lengthens. W AYFARER instead builds the 3DGS world from a few panoramas that cover all directions and avoid such accumulation, each followed by a consistency check to keep the reconstruction sharp along long routes. 
+
+Image-based scene generation. Perspective-based meth-ods repeatedly project the scene to a new view, complete the view and lift the result to 3D [5, 12, 16, 20, 36, 39, 56, 77, 78], or generate the views with novel-view and multi-view diffusion models [42, 44, 50, 52, 59]. To cover all direc-tions, panoramas from panorama generators [11, 63, 81] are lifted to 3D scenes [23, 62, 65, 76, 88], and recent methods extend the explorable range with panoramas at several po-sitions [37, 53, 61, 69]. Another group obtains consistency from a 3D layout that is given by the user or generated in advance [15, 51, 54]. However, each new image is con-ditioned only on nearby generations or a coarse layout, so inconsistencies accumulate across the scene. WAYFARER 
+
+conditions an off-the-shelf image generator on a render of the whole 3DGS world, and each panorama therefore fol-lows everything generated so far without requiring a trained multi-view model or a prepared layout. 
+
+Verification, repair and view selection. Language mod-els can review a generated result and correct it over sev-eral rounds [25, 46, 67], and large language model (LLM) agents have been used to write 3D scene programs [21]. WorldAgents [14] conditions image generation on inter-mediate 3D reconstructions and verifies candidates in both image and reconstruction space. The verification operates on a fixed number of views, which limits the covered re-gion. Rejected views are resampled as a whole, which is costly and can introduce new inconsistencies. In con-trast, W AYFARER repairs only the inconsistent regions and checks consistency at the panorama and world levels as the world keeps expanding. Diffusion-based fixers remove ar-tifacts from rendered views [13, 43, 60, 72] and are com-plementary to our checks. For view selection, active re-construction selects views that are informative or improve coverage [8, 9, 26, 27, 33, 35, 41, 80], while scene genera-tion mostly follows preset trajectories [12, 20, 52]. A preset step ignores how far consistent content can be generated, whereas W AYFARER sets each step from the consistency checks, which helps the world expand with few generations while staying consistent (Tab. 1). 
+
+## 3. Method 
+
+WAYFARER takes an image or a text prompt and returns a 3D Gaussian Splatting (3DGS) world [28] built from panoramas generated at a sequence of positions (Fig. 2). The image generator outpaints the input image into an equirectangular panorama I0 or generates I0 from the text prompt. We estimate the depth and normals of I0 with PaGeR [4] and optimize an initial 3DGS world G0. Step k
+
+selects a new position ck (Sec. 3.4), generates the panorama 
+
+Ik conditioned on a render of Gk−1 (Sec. 3.1), applies the panorama-level check to Ik (Sec. 3.2), optimizes the panoramas into the 3DGS world Gk and applies the world-level check to Gk (Sec. 3.3). Distances are measured in units of ¯d, the median non-sky depth at the current position. 3VLM INPUT RESULT 
+
+(a) Object-level check  
+
+> Earlier Generated
+> “appears to be a rock rather than the reference bush”
+> Local repair
+> Repaired
+> VLM INPUT RESULT
+
+(b) Panorama-level check and repair     
+
+> Generated panorama Zoom-in
+> Melted window mullions, wavy roof bands Three stories merged into two
+> Repair 1 Repair 2 Before repair Repair 2
+> GEOMETRY RESULT
+
+(c) Free-space pruning    
+
+> Observed free space
+> New Gaussians
+> Gaussians with inaccurate depth Earlier position New position
+> New Gaussians inside free space observed from an earlier position are removed
+> Before Without pruning With pruning
+
+Figure 3. Checks at the object, panorama and world levels. (a) An object that differs from the earlier panorama is repaired locally. (b) Panorama-level feedback drives two rounds of repair. (c) New Gaussians in free space observed earlier are pruned. 
+
+3.1. World-conditioned generation 
+
+Condition image. To inform the image generator of what already exists around ck, we render Gk−1 at ck. We ob-serve that a 3DGS render at a new position is often blurry, whereas pixels of earlier panoramas reprojected through their depth retain sharp detail and provide a stronger con-dition. We therefore replace the rendered color by the re-projected pixels wherever an earlier panorama observes the surface. The resulting condition image covers everything generated so far rather than only the previous panorama. We additionally provide depth and normal images rendered from Gk−1 to indicate the geometry of the observed sur-faces. Since every regenerated region may introduce new inconsistency, the generator should draw only what the con-dition image lacks. We therefore divide the condition image into three parts by how much detail it already contains. For a surface point X seen from a new position c, we define the magnification as 
+
+m(X; c) = min j<k ∥X − cj ∥∥X − c∥ , (1) where the minimum is taken over the earlier positions j that observe X. For m ≤ 1, an earlier panorama has observed the surface from at least as close as the new position, so the condition image already contains enough detail. As m
+
+grows, the condition image contains less of the fine tex-ture, whereas layout and low-frequency color remain reli-able. Two thresholds mkeep < m hi on m(x) separate the three parts, and we set mkeep = 0 .8 and mhi = 2 .
+
+Observed region. For pixels with valid depth and 
+
+m(x) ≤ mkeep , regenerating would add no detail and could only introduce inconsistency, so the generator keeps them. Since the generator output may deviate from the condition image even in the observed region, we paste the kept pixels back after generation, so that kept content matches earlier panoramas exactly. However, the generator may also place a new object in front of kept content, and pasting back ev-erywhere would overwrite part of this object. To avoid cut-ting such near objects, we paste back only where the depth of the generator output ˆIk agrees with the rendered depth, 
+
+Ik = W ⊙ S + (1 − W ) ⊙ ˆIk, (2) where S contains the kept pixels of the condition image and 
+
+W ∈ [0 , 1] is a per-pixel feathered weight that is zero out-side the observed region and where the two depths disagree. 
+
+Magnified region. Surfaces with mkeep < m (x) ≤ mhi 
+
+have a known layout, but their texture becomes stretched and speckled as m grows, and image generators tend to interpret such texture as surface material ( e.g ., asphalt be-comes cobblestones). The generator adds detail to these pixels. We therefore blur the condition image with a Gaus-sian whose width grows with m(x). The prompt further instructs the generator to take only color and layout from blurred regions. To indicate the original material of the blurred regions, we additionally provide crops of these re-gions from the original panoramas as reference images. 
+
+Unobserved region. Where no earlier panorama has ob-served the surface, or where m(x) > m hi and the existing texture is too coarse to follow, the generator creates new content that continues the surrounding layout. 
+
+3.2. Panorama-level check 
+
+An image generator may not fully adhere to the condition image, so the regions outside the kept pixels may still con-tradict earlier panoramas. We therefore use the VLM to ver-ify the consistency of each panorama with earlier panora-mas, for individual objects and for the panorama as a whole. 
+
+Object-level check. Since VLMs perceive local details more reliably when a question refers to a specific re-4Input Lyra 2          
+
+> WonderWorld SphericalDreamer
+> HY-World 2.0 Ours
+> Input Lyra 2
+> WonderWorld SphericalDreamer
+> HY-World 2.0 Ours Figure 4. Qualitative comparison. We show each method at the view it covers best in two street scenes at a 65 ◦field of view. W AYFARER
+> is sharper than HY-World 2.0 and Lyra 2. In the left scene, WonderWorld leaves holes and SphericalDreamer bends the geometry.
+
+gion [73, 82], we ask the VLM whether each individual ob-ject is consistent with earlier panoramas, instead of asking about the whole panorama at once. We segment the earlier panoramas into object instances with SAM 3 [6, 29, 48] and project each instance mask to the new position. We check each object twice, in the condition image before generation and in the new panorama after generation. The first check prevents an object from being kept only in part. Since the kept pixels are pasted back unchanged and all other pixels are redrawn, an object that crosses the boundary between the two is pasted back and redrawn in part, which leaves a broken or duplicated object. We therefore show the VLM the render of each object in the condition image next to the crop of the object from its original panorama and ask whether to keep or regenerate the object as a whole (see the appendix). The second check prevents inconsistent objects from entering the 3DGS world, where an object that is miss-ing, displaced or altered relative to earlier panoramas would appear as ghosting. We therefore show the VLM the crop of each object from its original panorama again, now next to the region of the object in the new panorama, and ask whether the object is consistent (Fig. 3a). 
+
+Whole-panorama check. To also detect inconsistency broader than a single object, such as a change in room lay-out or relative scale, we additionally ask the VLM whether the layout of the whole panorama matches the condition im-age, and reject the panorama otherwise. 
+
+Iterative repair. When a check finds inconsistent objects, we repair the panorama and repeat the checks (Fig. 3b), which reduces missed inconsistency and also covers de-fects that a repair may reintroduce. Each repair regener-ates only the inconsistent objects with a local edit, so that consistent regions remain unchanged. The defects that re-main are written into the next edit prompt (e.g., “the win-dow frame is duplicated”), similar to iterative refinement with self-feedback in language models [46]. 
+
+3.3. Optimization and world-level check 
+
+Optimization. When optimizing a 3DGS world from panoramas, the perspective views cut from one panorama share one position and provide no parallax. To obtain reli-able 3D geometry, we additionally supervise the 3DGS op-timization with estimated depth and normals. To fuse the new panorama into the 3DGS world at a consistent scale, we estimate its depth with WorldMirror [45] and align the depth to the rendered depth of the existing 3DGS world. We then initialize new Gaussians from the aligned depth in the magnified and unobserved regions, since the observed re-gion is already represented in the 3DGS world. To reduce artifacts in views between positions, we repair frames ren-dered along the route with the off-the-shelf ArtiFixer [13] and add the repaired frames as pseudo-views with an LPIPS loss [84]. 
+
+Free-space consistency. After a new panorama is opti-mized into the 3DGS world, some new Gaussians appear as floating artifacts that block scenery visible from earlier po-sitions. Such Gaussians are initialized from estimated depth that contains local errors, which the alignment cannot cor-rect, because the regions outside the observed region have no depth in the existing 3DGS world to align to. Although earlier panoramas did not observe these regions, a surface 5visible from an earlier position implies that the space be-tween the position and the surface is empty, and new Gaus-sians should not enter this space. To remove such Gaus-sians, we freeze the radial depth dj rendered from the 3DGS world at each earlier position cj before adding a panorama. We delete a new Gaussian if, seen from any earlier posi-tion cj , it lies closer than ρ d j along its viewing ray, with 
+
+ρ = 0 .9, both at initialization and after densification. Fol-lowing the exclusion principle of space carving [31], prun-ing protects observed free space (Fig. 3c). 
+
+World-level check. Some inconsistency still remains in the panoramas and becomes visible only in the optimized 3DGS world. After optimization, we therefore verify that the 3DGS world seen from earlier positions is preserved. We check that (i) the far-field appearance at every earlier position is preserved (masked PSNR drop of at most τ =1 dB relative to the previous 3DGS world), and (ii) frames sampled along the route pass VLM review. When a check fails, we repair the failed regions of the panorama and repeat the optimization and the check for up to R = 2 rounds. We keep only the results that pass both checks, which reduces the accumulation of inconsistency along the route. 
+
+3.4. Greedy step policy 
+
+Consistent generation becomes more difficult as the new position moves farther from the 3DGS world. To extend the route as far as possible, we select the positions of new panoramas greedily, trying the farthest candidate first and moving closer only when repairs fail. Along a moving di-rection d chosen by the user, a target object or the VLM, the candidate step lengths are S = {λ1, λ 2, λ 3} ¯d with 
+
+(λ1, λ 2, λ 3) = (1 .5, 1.0, 0.5) . Since ¯d is recomputed at the current position, the same candidates apply to different types of scenes, such as narrow interiors and open streets. The policy takes the largest step that passes the checks, 
+
+s∗ = max {s ∈ S : V (B(s)) = 1 }, where B(s) denotes the panorama and 3DGS world generated at step length s
+
+after at most R repair rounds, and V (·) ∈ { 0, 1} indicates whether the result passes the world-level check (full algo-rithm in the appendix). The expansion stops after a number of steps specified by the user, and the user can also spec-ify the panorama positions directly. The policy follows the same strategy as backtracking line search in numerical op-timization [47], which starts from a large step and shrinks the step until an acceptance condition holds. 
+
+## 4. Experiments 
+
+4.1. Setup 
+
+We compare WAYFARER qualitatively and quantita-tively with the state-of-the-art video-based methods HY-World 2.0 [24] and Lyra 2 [55], as well as the image-based 
+
+Table 2. Two-panorama comparison. The top block covers all scenes and the bottom block the outdoor scenes WonderWorld and SphericalDreamer support. Best and second best per column.                                                  
+
+> Start view Method PSNR ↑LPIPS ↓Q-Align ↑CLIP-IQA+ ↑
+> HY-World 2.0 30.61 0.120 2.959 0.478 HY-World 2.0 + ArtiFixer 29.91 0.132 3.003 0.487 Lyra 2 6.95 0.690 2.186 0.467
+> WAYFARER w/o ArtiFixer 30.05 0.101 2.900 0.479
+> WAYFARER 29.87 0.110 3.004 0.505
+> Outdoor subset
+> HY-World 2.0 29.98 0.125 2.891 0.484 HY-World 2.0 + ArtiFixer 29.20 0.140 2.910 0.493 Lyra 2 6.90 0.694 2.118 0.457 WonderWorld 7.00 0.647 1.958 0.445 SphericalDreamer 12.55 0.654 3.200 0.503
+> WAYFARER 28.75 0.119 2.889 0.510
+
+Table 3. Ablation study. PSNR measures how well the input panorama is preserved. CLIP-IQA+ measures image quality, aver-aged over all views for “avg”, the views midway between the two panoramas for “mid”, and the 10% of views with the lowest scores for “tail10”. Best and second best per column.                         
+
+> CLIP-IQA+ ↑
+> Stage added PSNR ↑avg mid tail10 Base generator 27.37 0.389 0.363 0.272 + Condition image 31.87 0.486 0.471 0.391 + Observed-region preservation 33.27 0.498 0.484 0.398 + Object checks 33.09 0.496 0.482 0.391 + ArtiFixer 32.73 0.515 0.510 0.422
+
+methods WonderWorld [78] and SphericalDreamer [53]. Since our results use the off-the-shelf ArtiFixer [13] repair, we also applied the same repair to HY-World 2.0, which has the closest quality to W AYFARER . We evaluate Won-derWorld and SphericalDreamer on outdoor scenes, since both methods are designed and evaluated for those scenes only [53, 78]. We also compare with WorldMesh [51], which requires a floor plan as additional input, in the ap-pendix. We additionally compare with WorldAgents [14] 1,with implementation details and results in the appendix. We evaluate all methods on views rendered from their 3D worlds rather than on generated videos, and report Q-Align [71] and CLIP-IQA+ [64] for image quality. To mea-sure how well the input is preserved, we also report start PSNR [66] and start LPIPS [84], between the input image and the view rendered at the input camera. To measure the completeness of a world, we additionally report coverage, the fraction of each rendered view that is covered by Gaus-sians, measured as the pixels with opacity of at least 0.5. 
+
+> 1No official implementation was publicly available at the time of our experiments, so we reimplemented WorldAgents following the paper.
+
+6Base generator + Condition image + Observed-region preservation + Object checks, ArtiFixer         
+
+> w/o object checks w/ object checks w/o object checks w/ object checks Figure 5. Stage ablation at matched poses. Top two rows: two scenes under the configurations of Tab. 3, where each added stage restores the layout or sharpens observed structure. Bottom row: object checks prevent duplicated copies of the television and the bookshelf.
+
+4.2. Comparison with world generation methods 
+
+Two-panorama comparison. To compare the methods on diverse scenes, we first expanded each of 24 text-generated input panoramas by one step into a two-panorama world. We rendered all worlds at the same camera poses, sampled along the route between the two panoramas and at positions offset to the left and right of the route. In this two-panorama comparison (Tab. 2, with qualitative results in the appendix), W AYFARER achieves the highest CLIP-IQA+ and the best start LPIPS, both on all 24 scenes and on the twelve outdoor scenes that WonderWorld and Spher-icalDreamer also support. These results show that building the world from the panoramas of an image generator yields sharp views, while preserving the observed region keeps the world faithful to the input panorama. HY-World 2.0 with ArtiFixer repair comes closest and matches W AYFARER 
+
+in Q-Align, since the frame inconsistencies of its gener-ated videos have not yet accumulated at this short distance. Lyra 2 and WonderWorld score lowest because both meth-ods generate perspective views toward the route and leave most of the evaluated views empty. On the outdoor scenes, SphericalDreamer reaches the highest Q-Align, since its point-cloud worlds keep the sharp pixels of the generated images, but these worlds bend away from the input geome-try (Fig. 4), as reflected by its start PSNR of 12.55 dB. 
+
+Long-route comparison. To compare the methods far from the starting position, we also expanded five illustrated and photographic inputs along long routes. For a fair com-parison, each method follows a camera path suited to its own world, since a single shared route would disadvantage the baselines (the appendix shows results on a route aligned to ours). We therefore compare the worlds at the same dis-tance from the start, where we render views sampled in all directions. To compare scenes of different scale, we measure the distance in units of the median non-sky depth 
+
+¯d0 of the input panorama. In Tab. 4, W AYFARER keeps both quality scores beyond 3 ¯d0 close to the scores near the start, whereas the scores of HY-World 2.0 decrease, since its world is expanded with generated videos whose resid-ual frame inconsistencies accumulate along the route. With ArtiFixer repair, HY-World 2.0 is on par with W AYFARER 
+
+near the start but still falls behind far from the start, which indicates that existing generative repair cannot remove the accumulated inconsistencies. Even along their own paths, Lyra 2 and WonderWorld score lower at every distance and reach only 91.6% and 65.3% coverage, since perspective views with a limited field of view leave the other direc-tions blurred or empty. We additionally compare with our WorldAgents reimplementation in the appendix, where WAYFARER achieves higher CLIP-IQA+ and coverage and is preferred in 98.2% of user-study responses. This is be-cause, under its published fixed-view budget, WorldAgents covers a limited region around the input. W AYFARER ex-pands the world, refining previously distant surfaces while preserving reliable observations. 
+
+User study. We conducted a blinded user study with 27 participants, who compared WAYFARER with HY-World 2.0, Lyra 2 and WonderWorld on seven scenes. Par-ticipants compared walkthrough videos and screenshots of WAYFARER and one of these methods side by side in ran-domized positions, with details in the appendix. Every participant preferred W AYFARER over every other method 7Table 4. Comparison at matched distance from the start. We pair each method with W AYFARER over the same distance range (four outdoor scenes for WonderWorld), so W AYFARER ’s scores differ between pairs. Near is within 3 ¯d0 of the start and far is from 
+
+3 to 10 ¯d0. Bold : better of each pair.                                               
+
+> CLIP-IQA+ ↑Q-Align ↑Cover. (%) ↑
+> Method Near Far Near Far HY-World 2.0 0.465 0.342 2.74 2.19 98.0
+> WAYFARER 0.490 0.452 2.85 2.74 99.7
+> HY-World 2.0 + ArtiFixer 0.498 0.416 2.93 2.49 99.8 WAYFARER 0.490 0.452 2.85 2.74 99.7 Lyra 2 0.336 0.364 2.05 2.05 91.6
+> WAYFARER 0.490 0.452 2.85 2.77 99.8
+> WonderWorld 0.345 0.273 2.21 2.18 65.3
+> WAYFARER 0.491 0.466 2.80 2.75 99.7
+
+(Tab. 5). HY-World 2.0 came closest because its worlds are nearly as complete as those of W AYFARER (98.0% coverage in Tab. 4), but fell behind in sharpness, where participants preferred W AYFARER in 97.7% of answers. 
+
+4.3. Ablation study 
+
+We ablate W AYFARER by adding its stages one at a time on eight two-panorama worlds (Tab. 3 and Fig. 5). For each stage, we report input-panorama PSNR to measure how well the input is preserved and CLIP-IQA+ to measure the quality along the route. Given only the input panorama and a text description of the camera motion, the base generator produces a panorama that conflicts with the input panorama, which shows that consistent expansion requires a rendering of the 3DGS world as condition. Adding the condition im-age shows the generator what already exists around the new position and restores the scene layout, which raises input-panorama PSNR from 27.37 to 31.87 dB. Preserving the observed region then keeps the observed content identical to the input panorama, so that structures such as stone walls and steps stay sharp (Fig. 5) and the PSNR rises to 33.27 dB. This gain holds in every scene and also with a different im-age generator [3] (see the appendix). Both stages also raise CLIP-IQA+ along the route, which confirms that panora-mas consistent with the 3DGS world yield sharper views between the two positions. The object-check stage, which also blurs magnified regions, affects only a small part of each panorama, so the averages over scenes remain nearly unchanged, while the object checks improve the consistency of individual objects and thus the visual quality (bottom row of Fig. 5). Finally, the generative repair of ArtiFixer intro-duces slight inconsistency with the input panorama, as re-flected by a small decrease in PSNR, but improves all CLIP-IQA+ scores along the route. To evaluate free-space pruning, we also extended four scenes by one or two panoramas with and without pruning. 
+
+Table 5. User study. Share of answers (%) that prefer W AYFARER 
+
+over each method for each rated aspect. In almost all other an-swers, participants rated the two methods as similar.                     
+
+> Method Sharpness Stability Fidelity Completeness Overall HY-World 2.0 97.7 82.4 75.5 82.4 85.2 Lyra 2 99.5 91.7 93.5 100 96.3 WonderWorld 98.6 91.7 98.1 97.2 97.1
+
+Since pruning removes the new Gaussians that would block the scenery seen from earlier positions, we compared the far field rendered at every earlier position before and after the 3D optimization (full table in the appendix). Without pruning, the far-field PSNR drops by up to 1.66 dB, while pruning decreases the largest drop to 0.88 dB. 
+
+Check-driven step policy. We additionally replace the step policy, which takes the longest step that passes the checks, with a fixed long step or a fixed short step (full table in the appendix). The fixed long step lowers the quality of the worst views from 0.33 to 0.22 in CLIP-IQA+ for an in-door scene, since a longer step makes consistency with the 3DGS world more challenging, while the fixed short step requires more panoramas to cover the same distance. 
+
+4.4. Applications 
+
+WAYFARER also supports user control within the same ex-pansion steps, where users can edit a panorama and thus the world with a text or image prompt, control the heading of later steps with a target object, and control the global layout with coarse proxy geometry (examples in the appendix). 
+
+## 5. Conclusion 
+
+We presented WAYFARER , a training-free VLM agent system that builds 3DGS worlds from an image or a text prompt and expands their coverage in viewing angle and distance. The key idea is to expand the world step by step, adding only what the accumulated 3D world lacks and correcting what conflicts with the accumulated 3D world. To this end, we condition the image generator on a render of the whole 3DGS world. We then check each result at the panorama level and the world level, and we repair only the inconsistent regions or take a shorter step. Quantitative comparisons and a user study show that W AYFARER stays on par with video-based methods in image quality at short range and surpasses them over long routes. Two limitations remain. First, high quality between positions may require shorter steps and thus more generation calls. Second, in scenes with complex lighting, the generator may ignore how lighting changes with position, so shadows from different positions can disagree in the 3DGS world. Future work can extend the consistency checks to lighting. Being training-free, WAYFARER also improves as image generators and VLMs 8advance. To conclude, WAYFARER shows that image generation with explicit consistency checks in 3D offers a practical route to large, high-quality explorable worlds. 
+
+## References 
+
+[1] Sherwin Bahmani, Tianchang Shen, Jiawei Ren, Jiahui Huang, Yifeng Jiang, Haithem Turki, Andrea Tagliasacchi, David B. Lindell, Zan Gojcic, Sanja Fidler, Huan Ling, Jun Gao, and Xuanchi Ren. Lyra: Generative 3D Scene Recon-struction via Video Diffusion Model Self-Distillation. arXiv preprint arXiv:2509.19296 , 2025. 2 [2] Philip J. Ball, Jakob Bauer, Frank Belletti, B. Brownfield, A. Ephrat, S. Fruchter, A. Gupta, K. Holsheimer, A. Holynski, J. Hron, et al. Genie 3: A New Frontier for World Models. Google DeepMind Blog, 2025. 2 [3] Black Forest Labs. FLUX.2. https://github.com/ black-forest-labs/flux2 , 2025. 8 [4] Vukasin Bozic, Isidora Slavkovic, Dominik Narnhofer, Nando Metzger, Denis Rozumny, Konrad Schindler, and Nikolai Kalischek. Unified Panoramic Geometry Estima-tion via Multi-View Foundation Models. arXiv preprint arXiv:2605.26368 , 2026. 3 [5] Jin Cao, Hong-Xing Yu, and Jiajun Wu. WonderZoom: Multi-Scale 3D World Generation. In CVPR , 2026. 3 [6] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-hik Debnath, Ronghang Hu, Didac Suris, Chaitanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, Andrew Huang, Jie Lei, Tengyu Ma, Baishan Guo, Arpit Kalla, Markus Marks, Joseph Greer, Meng Wang, Peize Sun, Roman R¨ adle, Triantafyllos Afouras, Effrosyni Mavroudi, Kather-ine Xu, Tsung-Han Wu, Yu Zhou, Liliane Momeni, Rishi Hazra, Shuangrui Ding, Sagar Vaze, Francois Porcher, Feng Li, Siyuan Li, Aishwarya Kamath, Ho Kei Cheng, Piotr Doll´ ar, Nikhila Ravi, Kate Saenko, Pengchuan Zhang, and Christoph Feichtenhofer. SAM 3: Segment Anything with Concepts. arXiv preprint arXiv:2511.16719 , 2025. 5 [7] Luxi Chen, Zihan Zhou, Min Zhao, Yikai Wang, Ge Zhang, Wenhao Huang, Hao Sun, Ji-Rong Wen, and Chongxuan Li. FlexWorld: Progressively Expanding 3D Scenes for Flexible-View Exploration. In NeurIPS , 2025. 2 [8] Timothy Chen, Adam Dai, Maximilian Adang, Grace Gao, and Mac Schwager. Coverage Optimization for Camera View Selection. In CVPR , 2026. 3 [9] Xiao Chen, Quanyi Li, Tai Wang, Tianfan Xue, and Jiang-miao Pang. GenNBV: Generalizable Next-Best-View Policy for Active 3D Reconstruction. In CVPR , 2024. 3 [10] Yiwen Chen, Guosheng Lin, and Chi Zhang. Code World Model: Coding Agent as World Brain. arXiv preprint arXiv:2608.25927 , 2026. 3 [11] Zhaoxi Chen, Guangcong Wang, and Ziwei Liu. Text2Light: Zero-Shot Text-Driven HDR Panorama Generation. ACM TOG , 41(6), 2022. 3 [12] Jaeyoung Chung, Suyoung Lee, Hyeongjin Nam, Jaerin Lee, and Kyoung Mu Lee. LucidDreamer: Domain-Free Gener-ation of 3D Gaussian Splatting Scenes. IEEE TVCG , 2025. 3[13] Riccardo de Lutio, Tobias Fischer, Yen-Yu Chang, Yuxuan Zhang, Jay Zhangjie Wu, Xuanchi Ren, Tianchang Shen, Katarina Tothova, Zan Gojcic, and Haithem Turki. Arti-Fixer: Enhancing and Extending 3D Reconstruction with Auto-Regressive Diffusion Models. In SIGGRAPH , 2026. 3, 5, 6 [14] Ziya Erkoc ¸, Angela Dai, and Matthias Nießner. WorldA-gents: Can Foundation Image Models be Agents for 3D World Models? In ECCV , 2026. 2, 3, 6 [15] Chuan Fang, Heng Li, Yixun Liang, Jia Zheng, Yongsen Mao, Yuan Liu, Rui Tang, Zihan Zhou, and Ping Tan. Spa-tialGen: Layout-guided 3D Indoor Scene Generation. In 
+
+3DV , 2026. 3 [16] Rafail Fridman, Amit Abecasis, Yoni Kasten, and Tali Dekel. SceneScape: Text-Driven Consistent Scene Generation. In 
+
+NeurIPS , 2023. 3 [17] Ruiqi Gao, Aleksander Holynski, Philipp Henzler, Arthur Brussee, Ricardo Martin-Brualla, Pratul Srinivasan, Jonathan T. Barron, and Ben Poole. CAT3D: Create Any-thing in 3D with Multi-View Diffusion Models. In NeurIPS ,2024. 2 [18] Hao He, Yinghao Xu, Yuwei Guo, Gordon Wetzstein, Bo Dai, Hongsheng Li, and Ceyuan Yang. CameraCtrl: En-abling Camera Control for Text-to-Video Generation. arXiv preprint arXiv:2404.02101 , 2024. 2 [19] Lukas H¨ ollein and Matthias Nießner. World Reconstruction From Inconsistent Views. In ECCV , 2026. 2 [20] Lukas H¨ ollein, Ang Cao, Andrew Owens, Justin Johnson, and Matthias Nießner. Text2Room: Extracting Textured 3D Meshes from 2D Text-to-Image Models. In ICCV , 2023. 3 [21] Ziniu Hu, Ahmet Iscen, Aashi Jain, Thomas Kipf, Yisong Yue, David A. Ross, Cordelia Schmid, and Alireza Fathi. SceneCraft: An LLM Agent for Synthesizing 3D Scenes as Blender Code. In ICML , 2024. 3 [22] Yifan Huang, Lifan Jiang, Qingyue Hao, Cheng Chen, Boxi Wu, Xiaoxue Ren, Xiaofei He, and Dehai Zhao. World-Weave: Growing Persistent Geometric Worlds for Video Generation. arXiv preprint arXiv:2609.34221 , 2026. 2, 3 [23] HunyuanWorld Team, Zhenwei Wang, Yuhao Liu, Junta Wu, Zixiao Gu, Haoyuan Wang, Xuhui Zuo, Tianyu Huang, Wen-huan Li, Sheng Zhang, Yihang Lian, Yulin Tsai, Lifu Wang, Sicong Liu, Puhua Jiang, Xianghui Yang, Dongyuan Guo, Yixuan Tang, Xinyue Mao, Jiaao Yu, Junlin Yu, Jihong Zhang, Meng Chen, Liang Dong, Yiwen Jia, Chao Zhang, Yonghao Tan, Hao Zhang, Zheng Ye, Peng He, Runzhou Wu, Minghui Chen, Zhan Li, Wangchen Qin, Lei Wang, Yifu Sun, Lin Niu, Xiang Yuan, Xiaofeng Yang, Yingping He, Jie Xiao, Yangyu Tao, Jianchen Zhu, Jinbao Xue, Kai Liu, Chongqing Zhao, Xinming Wu, Tian Liu, Peng Chen, Di Wang, Yuhong Liu, Linus, Jie Jiang, Tengfei Wang, and Chunchao Guo. HunyuanWorld 1.0: Generating Immersive, Explorable, and Interactive 3D Worlds from Words or Pixels. 
+
+arXiv preprint arXiv:2507.21809 , 2025. 2, 3 [24] HY-World Team, Chenjie Cao, Xuhui Zuo, Zhenwei Wang, Yisu Zhang, Junta Wu, Zhenyang Liu, Yuning Gong, Yang Liu, Bo Yuan, Chao Zhang, Coopers Li, Dongyuan Guo, Fan Yang, Haiyu Zhang, Hang Cao, Jianchen Zhu, Jiaxin 
+
+9Lin, Jie Xiao, Jihong Zhang, Junlin Yu, Lei Wang, Lifu Wang, Lilin Wang, Linus, Minghui Chen, Peng He, Penghao Zhao, Qi Chen, Rui Chen, Rui Shao, Sicong Liu, Wangchen Qin, Xiaochuan Niu, Xiang Yuan, Yi Sun, Yifei Tang, Yifu Sun, Yihang Lian, Yonghao Tan, Yuhong Liu, Yuyang Yin, Zhiyuan Min, Tengfei Wang, and Chunchao Guo. HY-World 2.0: A Multi-Modal World Model for Reconstruct-ing, Generating, and Simulating 3D Worlds. arXiv preprint arXiv:2604.14268 , 2026. 2, 3, 6 [25] Shantanu Jaiswal, Mihir Prabhudesai, Nikash Bhardwaj, Zheyang Qin, Amir Zadeh, Chuan Li, Katerina Fragki-adaki, and Deepak Pathak. Iterative Refinement Im-proves Compositional Image Generation. arXiv preprint arXiv:2601.15286 , 2026. 3 [26] Wen Jiang, Boshu Lei, and Kostas Daniilidis. FisherRF: Active View Selection and Uncertainty Quantification for Radiance Fields using Fisher Information. arXiv preprint arXiv:2311.17874 , 2023. 3 [27] Liren Jin, Xingguang Zhong, Yue Pan, Jens Behley, Cyrill Stachniss, and Marija Popovi´ c. ActiveGS: Active Scene Re-construction Using Gaussian Splatting. IEEE RA-L , 2025. 3[28] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨ uhler, and George Drettakis. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM TOG , 42(4), 2023. 3 [29] Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer White-head, Alexander C. Berg, Wan-Yen Lo, Piotr Doll´ ar, and Ross Girshick. Segment Anything. In ICCV , 2023. 5 [30] Hanyang Kong, Dongze Lian, Michael Bi Mi, and Xinchao Wang. DreamDrone: Text-to-Image Diffusion Models are Zero-shot Perpetual View Generators. In ECCV , 2024. 2 [31] Kiriakos N. Kutulakos and Steven M. Seitz. A Theory of Shape by Space Carving. IJCV , 38(3):199–218, 2000. 6 [32] Runjia Li, Philip Torr, Andrea Vedaldi, and Tomas Jakab. VMem: Consistent Interactive Video Scene Generation with Surfel-Indexed View Memory. In ICCV , 2025. 3 [33] Shiyao Li, Antoine Gu´ edon, Cl´ ementin Boittiaux, Shizhe Chen, and Vincent Lepetit. NextBestPath: Efficient 3D Map-ping of Unseen Environments. In ICLR , 2025. 3 [34] Xinyang Li, Tengfei Wang, Zixiao Gu, Shengchuan Zhang, Chunchao Guo, and Liujuan Cao. FlashWorld: High-quality 3D Scene Generation within Seconds. In ICLR , 2026. 2 [35] Yuetao Li, Zijia Kuang, Ting Li, Qun Hao, Zike Yan, Guyue Zhou, and Shaohui Zhang. ActiveSplat: High-Fidelity Scene Reconstruction through Active Gaussian Splatting. IEEE RA-L , 2025. 3 [36] Zhengqi Li, Qianqian Wang, Noah Snavely, and Angjoo Kanazawa. InfiniteNature-Zero: Learning Perpetual View Generation of Natural Scenes from Single Images. In ECCV ,2022. 3 [37] Zhenjia Li, Jinrang Jia, and Yifeng Shi. Pano2World: End-to-End 3D Generation via Unified Multi-View Sequences. 
+
+arXiv preprint arXiv:2607.00832 , 2026. 3 [38] Hanwen Liang, Junli Cao, Vidit Goel, Guocheng Qian, Sergei Korolev, Demetri Terzopoulos, Konstantinos N. Pla-taniotis, Sergey Tulyakov, and Jian Ren. Wonderland: Navi-gating 3D Scenes from a Single Image. In CVPR , 2025. 2 [39] Andrew Liu, Richard Tucker, Varun Jampani, Ameesh Makadia, Noah Snavely, and Angjoo Kanazawa. Infinite Na-ture: Perpetual View Generation of Natural Scenes from a Single Image. In ICCV , 2021. 3 [40] Fangfu Liu, Wenqiang Sun, Hanyang Wang, Yikai Wang, Haowen Sun, Junliang Ye, Jun Zhang, and Yueqi Duan. Re-conX: Reconstruct Any Scene from Sparse Views with Video Diffusion Model. IEEE TIP , 35:2305–2319, 2026. 2 [41] Jiale Liu, Jungang Li, Jieming Yu, Xinglin Yu, Zihao Dong-fang, Keyu Shi, Zongjian Ding, Jiahuan Zhang, Shunwen Bai, Haoran Huang, Yurun Wang, Yanxi Wu, Ningzhe Yu, Yudong Gao, and Mingjun Cheng. CM-EVS: Sparse Panoramic RGB-D-Pose Data for Complete Scene Coverage. 
+
+arXiv preprint arXiv:2605.15597 , 2026. 3 [42] Ruoshi Liu, Rundi Wu, Basile Van Hoorick, Pavel Tok-makov, Sergey Zakharov, and Carl Vondrick. Zero-1-to-3: Zero-shot One Image to 3D Object. In ICCV , 2023. 3 [43] Xi Liu, Chaoyi Zhou, and Siyu Huang. 3DGS-Enhancer: Enhancing Unbounded 3D Gaussian Splatting with View-consistent 2D Diffusion Priors. In NeurIPS , 2024. 3 [44] Yuan Liu, Cheng Lin, Zijiao Zeng, Xiaoxiao Long, Lingjie Liu, Taku Komura, and Wenping Wang. SyncDreamer: Gen-erating Multiview-consistent Images from a Single-view Im-age. In ICLR , 2024. 3 [45] Yifan Liu, Zhiyuan Min, Zhenwei Wang, Junta Wu, Tengfei Wang, Yixuan Yuan, Yawei Luo, and Chunchao Guo. World-Mirror: Universal 3D World Reconstruction with Any-Prior Prompting. In ICML , 2026. 3, 5 [46] Aman Madaan, Niket Tandon, Prakhar Gupta, Skyler Hal-linan, Luyu Gao, Sarah Wiegreffe, Uri Alon, Nouha Dziri, Shrimai Prabhumoye, Yiming Yang, Shashank Gupta, Bodhisattwa Prasad Majumder, Katherine Hermann, Sean Welleck, Amir Yazdanbakhsh, and Peter Clark. Self-Refine: Iterative Refinement with Self-Feedback. In NeurIPS , 2023. 3, 5 [47] Jorge Nocedal and Stephen J. Wright. Numerical Optimiza-tion . Springer, second edition, 2006. 6 [48] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman R¨ adle, Chloe Rolland, Laura Gustafson, Eric Mintun, Junt-ing Pan, Kalyan Vasudev Alwala, Nicolas Carion, Chao-Yuan Wu, Ross Girshick, Piotr Doll´ ar, and Christoph Feicht-enhofer. SAM 2: Segment Anything in Images and Videos. In ICLR , 2025. 5 [49] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling, Yifan Lu, Merlin Nimier-David, Thomas M¨ uller, Alexander Keller, Sanja Fidler, and Jun Gao. GEN3C: 3D-Informed World-Consistent Video Generation with Precise Camera Control. In CVPR , 2025. 2, 3 [50] Kyle Sargent, Zizhang Li, Tanmay Shah, Charles Herrmann, Hong-Xing Yu, Yunzhi Zhang, Eric Ryan Chan, Dmitry La-gun, Li Fei-Fei, Deqing Sun, and Jiajun Wu. ZeroNVS: Zero-Shot 360-Degree View Synthesis from a Single Image. In CVPR , 2024. 3 [51] Manuel-Andreas Schneider and Angela Dai. WorldMesh: Generating Navigable Multi-Room 3D Scenes via Mesh-Conditioned Image Diffusion. In ECCV , 2026. 3, 6 
+
+10 [52] Manuel-Andreas Schneider, Lukas H¨ ollein, and Matthias Nießner. WorldExplorer: Towards Generating Fully Navi-gable 3D Scenes. In SIGGRAPH Asia , 2025. 3 [53] Antoine Schnepf, Karim Kassab, Flavian Vasile, and Andrew Comport. SphericalDreamer: Generating Navigable Immer-sive 3D Worlds with Panorama Fusion. In ICML , 2026. 2, 3, 6[54] Jonas Schult, Sam Tsai, Lukas H¨ ollein, Bichen Wu, Jialiang Wang, Chih-Yao Ma, Kunpeng Li, Xiaofang Wang, Felix Wimbauer, Zijian He, et al. ControlRoom3D: Room Gen-eration using Semantic Proxy Rooms. In CVPR , 2024. 3 [55] Tianchang Shen, Sherwin Bahmani, Kai He, Sangeetha Grama Srinivasan, Tianshi Cao, Jiawei Ren, Ruilong Li, Zian Wang, Nicholas Sharp, Zan Gojcic, Sanja Fidler, Jiahui Huang, Huan Ling, Jun Gao, and Xuanchi Ren. Lyra 2.0: Explorable Generative 3D Worlds. arXiv preprint arXiv:2604.13036 , 2026. 2, 3, 6 [56] Jaidev Shriram, Alex Trevithick, Lingjie Liu, and Ravi Ra-mamoorthi. RealmDreamer: Text-Driven 3D Scene Gener-ation with Inpainting and Depth Diffusion. In 3DV , 2025. 3[57] Wenqiang Sun, Shuo Chen, Fangfu Liu, Zilong Chen, Yueqi Duan, Jun Zhu, Jun Zhang, and Yikai Wang. DimensionX: Create Any 3D and 4D Scenes from a Single Image with Controllable Video Diffusion. In ICCV , 2025. 2 [58] Stanislaw Szymanowicz, Jason Y. Zhang, Pratul Srinivasan, Ruiqi Gao, Arthur Brussee, Aleksander Holynski, Ricardo Martin-Brualla, Jonathan T. Barron, and Philipp Henzler. Bolt3D: Generating 3D Scenes in Seconds. In ICCV , 2025. 2[59] Shitao Tang, Fuyang Zhang, Jiacheng Chen, Peng Wang, and Yasutaka Furukawa. MVDiffusion: Enabling Holistic Multi-view Image Generation with Correspondence-Aware Diffu-sion. In NeurIPS , 2023. 3 [60] Khiem Vuong, Deva Ramanan, and Srinivasa Narasimhan. FixAnything: 3D-Consistent Rendering Refinement via Video Generative Priors. In ECCV , 2026. 3 [61] Michael Wakeham, Mrinmoy Kumar Das, Wenqi Wang, Ayush Tewari, Boqing Gong, and Deepti Ghadiyaram. A3D-Driven Framework for Moving-Camera Perspective-to-360 ◦ Video Generation. In WACV , 2027. 3 [62] Dilin Wang, Hyunyoung Jung, Tom Monnier, Kihyuk Sohn, Chuhang Zou, Xiaoyu Xiang, Yu-Ying Yeh, Di Liu, Zix-uan Huang, Thu Nguyen-Phuoc, Yuchen Fan, Sergiu Oprea, Ziyan Wang, Roman Shapovalov, Nikolaos Sarafianos, Thibault Groueix, Antoine Toisoul, Prithviraj Dhar, Xiao Chu, Minghao Chen, Geon Yeong Park, Rakesh Ranjan, and Andrea Vedaldi. WorldGen: From Text to Traversable and Interactive 3D Worlds. In CVPR , 2026. 3 [63] Hai Wang, Xiaoyu Xiang, Yuchen Fan, and Jing-Hao Xue. Customizing 360-Degree Panoramas through Text-to-Image Diffusion Models. In WACV , 2024. 3 [64] Jianyi Wang, Kelvin C. K. Chan, and Chen Change Loy. Ex-ploring CLIP for Assessing the Look and Feel of Images. In 
+
+AAAI , 2023. 6 [65] Pengfei Wang, Liyi Chen, Zhiyuan Ma, Yanjun Guo, Guowen Zhang, and Lei Zhang. One2Scene: Geometric Consistent Explorable 3D Scene Generation from a Single Image. In ICLR , 2026. 3 [66] Zhou Wang and Alan C. Bovik. Mean Squared Error: Love It or Leave It? A New Look at Signal Fidelity Measures. IEEE Signal Processing Magazine , 26(1):98–117, 2009. 6 [67] Zhenyu Wang, Aoxue Li, Zhenguo Li, and Xihui Liu. GenArtist: Multimodal LLM as an Agent for Unified Image Generation and Editing. In NeurIPS , 2024. 3 [68] Zhouxia Wang, Ziyang Yuan, Xintao Wang, Yaowei Li, Tianshui Chen, Menghan Xia, Ping Luo, and Ying Shan. MotionCtrl: A Unified and Flexible Motion Controller for Video Generation. In SIGGRAPH , 2024. 2 [69] Felix Wimbauer, Fabian Manhardt, Michael Oechsle, Niko-lai Kalischek, Christian Rupprecht, Daniel Cremers, and Federico Tombari. Stepper: Stepwise Immersive Scene Gen-eration with Multiview Panoramas. In CVPR Findings , 2026. 2, 3 [70] Chenfei Wu, Jiahao Li, Jingren Zhou, Junyang Lin, Kaiyuan Gao, Kun Yan, Sheng-ming Yin, Shuai Bai, Xiao Xu, Yilei Chen, Yuxiang Chen, Zecheng Tang, Zekai Zhang, Zhengyi Wang, An Yang, Bowen Yu, Chen Cheng, Dayiheng Liu, De-qing Li, Hang Zhang, Hao Meng, Hu Wei, Jingyuan Ni, Kai Chen, Kuan Cao, Liang Peng, Lin Qu, Minggang Wu, Peng Wang, Shuting Yu, Tingkun Wen, Wensen Feng, Xiaoxiao Xu, Yi Wang, Yichang Zhang, Yongqiang Zhu, Yujia Wu, Yuxuan Cai, and Zenan Liu. Qwen-Image Technical Report. 
+
+arXiv preprint arXiv:2508.02324 , 2025. [71] Haoning Wu, Zicheng Zhang, Weixia Zhang, Chaofeng Chen, Liang Liao, Chunyi Li, Yixuan Gao, Annan Wang, Erli Zhang, Wenxiu Sun, Qiong Yan, Xiongkuo Min, Guang-tao Zhai, and Weisi Lin. Q-Align: Teaching LMMs for Vi-sual Scoring via Discrete Text-Defined Levels. In ICML ,2024. 6 [72] Jay Zhangjie Wu, Yuxuan Zhang, Haithem Turki, Xuanchi Ren, Jun Gao, Mike Zheng Shou, Sanja Fidler, Zan Gojcic, and Huan Ling. Difix3D+: Improving 3D Reconstructions with Single-Step Diffusion Models. In CVPR , 2025. 3 [73] Penghao Wu and Saining Xie. V*: Guided Visual Search as a Core Mechanism in Multimodal LLMs. In CVPR , pages 13084–13094, 2024. 5 [74] Rundi Wu, Ben Mildenhall, Philipp Henzler, Keunhong Park, Ruiqi Gao, Daniel Watson, Pratul P. Srinivasan, Dor Verbin, Jonathan T. Barron, Ben Poole, and Aleksander Holynski. ReconFusion: 3D Reconstruction with Diffusion Priors. In CVPR , 2024. 2 [75] Zeqi Xiao, Yushi Lan, Yifan Zhou, Wenqi Ouyang, Shuai Yang, Yanhong Zeng, and Xingang Pan. WorldMem: Long-term Consistent World Simulation with Memory. In 
+
+NeurIPS , 2025. 3 [76] Shuai Yang, Jing Tan, Mengchen Zhang, Tong Wu, Gordon Wetzstein, Ziwei Liu, and Dahua Lin. LayerPano3D: Lay-ered 3D Panorama for Hyper-Immersive Scene Generation. In SIGGRAPH , 2025. 3 [77] Hong-Xing Yu, Haoyi Duan, Junhwa Hur, Kyle Sargent, Michael Rubinstein, William T. Freeman, Forrester Cole, Deqing Sun, Noah Snavely, Jiajun Wu, and Charles Her-rmann. WonderJourney: Going from Anywhere to Every-where. In CVPR , 2024. 3 
+
+11 [78] Hong-Xing Yu, Haoyi Duan, Charles Herrmann, William T. Freeman, and Jiajun Wu. WonderWorld: Interactive 3D Scene Generation from a Single Image. In CVPR , 2025. 2, 3, 6 [79] Jiwen Yu, Jianhong Bai, Yiran Qin, Quande Liu, Xintao Wang, Pengfei Wan, Di Zhang, and Xihui Liu. Context as Memory: Scene-Consistent Interactive Long Video Genera-tion with Memory Retrieval. In SIGGRAPH Asia , 2025. 3 [80] Wangbo Yu, Jinbo Xing, Li Yuan, Wenbo Hu, Xiaoyu Li, Zhipeng Huang, Xiangjun Gao, Tien-Tsin Wong, Ying Shan, and Yonghong Tian. ViewCrafter: Taming Video Diffu-sion Models for High-fidelity Novel View Synthesis. IEEE TPAMI , 2025. 3 [81] Cheng Zhang, Qianyi Wu, Camilo Cruz Gambardella, Xi-aoshui Huang, Dinh Phung, Wanli Ouyang, and Jianfei Cai. Taming Stable Diffusion for Text to 360 ◦ Panorama Image Generation. In CVPR , 2024. 3 [82] Jiarui Zhang, Mahyar Khayatkhoei, Prateek Chhikara, and Filip Ilievski. MLLMs Know Where to Look: Training-free Perception of Small Visual Details with Multimodal LLMs. In ICLR , 2025. 5 [83] Lvmin Zhang, Shengqu Cai, Muyang Li, Gordon Wetzstein, and Maneesh Agrawala. Frame Context Packing and Drift Prevention in Next-Frame-Prediction Video Diffusion Mod-els. In NeurIPS , 2025. 3 [84] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-man, and Oliver Wang. The Unreasonable Effectiveness of Deep Features as a Perceptual Metric. In CVPR , 2018. 5, 6 [85] Zhaoyang Zhang, Yannick Hold-Geoffroy, Miloˇ s Haˇ san, Zi-wen Chen, Fujun Luan, Julie Dorsey, and Yiwei Hu. Gen-erating 360 ◦ Video is What You Need For a 3D Scene. In 
+
+SIGGRAPH Asia , 2025. 2 [86] Jinjing Zhao, Fangyun Wei, Zhening Liu, Hongyang Zhang, Chang Xu, and Yan Lu. Spatia: Video Generation with Up-datable Spatial Memory. arXiv preprint arXiv:2512.15716 ,2025. 2, 3 [87] Jensen Zhou, Hang Gao, Vikram Voleti, Aaryaman Vasishta, Chun-Han Yao, Mark Boss, Philip Torr, Christian Rupprecht, and Varun Jampani. Stable Virtual Camera: Generative View Synthesis with Diffusion Models. In ICCV , 2025. 2 [88] Shijie Zhou, Zhiwen Fan, Dejia Xu, Haoran Chang, Pradyumna Chari, Tejas Bharadwaj, Suya You, Zhangyang Wang, and Achuta Kadambi. DreamScene360: Uncon-strained Text-to-3D Scene Generation with Panoramic Gaus-sian Splatting. In ECCV , 2024. 3 [89] Hanxin Zhu, Jianqi Ma, Cong Wang, Zhihao Hu, Junyao Gao, Tianyu He, Junyan Lin, Jiayin Xiao, Jiateng Shou, Sen Liang, Weidong Zhang, Zhibo Chen, and Jun Zhang. Demiurge: Forging Navigable 4D Worlds via Autoregressive Video Rerendering. arXiv preprint arXiv:2610.14685 , 2026. 3
+
+12 Appendix 
+
+Table 6. Guide to the appendix. Each row quotes a sentence of the main paper that refers to the appendix and gives its section.                                
+
+> Sentence in the main paper In this appendix Sec. 3.2 “. . . ask whether to keep or regenerate the object as a whole (see the appendix).” Object-level check, Sec. D.1 Sec. 3.4 “. . . passes the world-level check (full algorithm in the appendix).” Full algorithm, Sec. D.2 Sec. 4.1 “We also compare with WorldMesh . . . in the appendix.” Comparison with WorldMesh, Sec. A.2 Sec. 4.1 “We additionally compare with WorldAgents . . . in the appendix.” Comparison with WorldAgents, Sec. A.1 Sec. 4.2 “. . . (Tab. 2, with qualitative results in the appendix) . . . ” Qualitative results, Fig. 8 Sec. 4.2 “. . . (the appendix shows results on a route aligned to ours).” Comparison at the same positions, Sec. A.3 Sec. 4.2 “. . . compare with our WorldAgents reimplementation in the appendix . . . ” Comparison with WorldAgents, Sec. A.1 Sec. 4.2 “. . . side by side in randomized positions, with details in the appendix.” Details of the user study, Sec. F Sec. 4.3 “. . . also with a different image generator (see the appendix).” Results with other generators, Sec. C.3 Sec. 4.3 “. . . before and after the 3D optimization (full table in the appendix).” Full table, Sec. C.2 Sec. 4.3 “. . . with a fixed long step or a fixed short step (full table in the appendix).” Full table, Sec. C.1 Sec. 4.4 “. . . with coarse proxy geometry (examples in the appendix).” Additional examples, Sec. E
+> Further material
+> Sec. 3 Prompts of one expansion step Sec. D.4 Sec. 4.2 Consistency after a long route and at earlier positions along it Sec. B Sec. 4.2 Settings of Lyra 2 in the comparison Sec. F.1
+
+We first provide additional comparisons with existing meth-ods (Sec. A) and an additional evaluation on consistency (Sec. B). We then report additional ablation studies (Sec. C) and give further details of the method and its implemen-tation (Sec. D). Finally, we show additional applications (Sec. E) and describe the evaluation protocol (Sec. F). Ta-ble 6 lists the sentences of the main paper that refer to the appendix, each with the section that provides the material. 
+
+## A. Additional comparisons 
+
+This section provides additional comparisons with existing methods. We first compare W AYFARER with WorldAgents (Sec. A.1) and WorldMesh (Sec. A.2). We then provide additional qualitative comparisons of all methods on long routes (Sec. A.3). Finally, we provide the qualitative results of the two-panorama comparison (Sec. A.4). 
+
+A.1. Comparison with WorldAgents 
+
+WorldAgents [1] conditions image generation on intermedi-ate 3D reconstructions and verifies each generated view and regenerates it if necessary. Since no official implementation was available at the time of our experiments, we reimple-mented WorldAgents following the paper. For a fair com-parison, we used GPT Image 2.5, the image generator of WAYFARER , and started both methods from the same input image. Since WorldAgents generates only a fixed number of views around the input, we compare the two methods within 3 ¯d0 of the start (Tab. 7), with the metrics of Tab. 4 of the main paper. WAYFARER achieves higher CLIP-IQA+ and coverage. WorldAgents obtains a slightly higher Q-Align because Q-Align rewards partly empty frames: its views with large uncovered regions score higher than its fully covered views. In the user study, participants preferred WAYFARER over WorldAgents in 98.2% of the answers. Qualitative results are shown in Figs. 18, 19 and 21. As the camera moves away from the start, the views of WorldA-gents show stripe artifacts and large empty regions, because its world covers only the surroundings of the input, whereas the views of W AYFARER remain complete along the whole path. 
+
+Table 7. Comparison with our reimplementation of WorldA-gents within 3 ¯d0 of the start. †Higher because Q-Align rewards partly empty frames.          
+
+> Method CLIP-IQA+ ↑Q-Align ↑Cover. (%) ↑
+> WorldAgents (reimpl.) 0.389 2.96 †51.8
+> WAYFARER 0.505 2.90 99.8
+
+A.2. Comparison with WorldMesh 
+
+WorldMesh [2] generates a 3DGS scene of multiple rooms from a floor plan. Since it requires a floor plan as addi-tional input, we derived one from the input panorama and provided the panorama and the floor plan to WorldMesh, so that the two methods start from the same input. We ran WorldMesh with FLUX.2 [klein] 9B, an open-weight image generator supported by its official implementation, and evaluated three rooms with the cameras of the two-panorama comparison (Tab. 8), where W AYFARER pre-serves the input more faithfully and renders sharper views in all three rooms. To verify that this result does not de-pend on the image generator, we also ran WorldMesh with GPT Image 2.5, which W AYFARER uses, and with Nano Banana 2 in a living room (Fig. 6). With either genera-tor, WorldMesh still degrades on views between its training cameras, whereas W AYFARER remains sharp. 13 At a panorama position Between positions WorldMesh (GPT Image 2.5) WorldMesh (Nano Banana 2) Ours Figure 6. Comparison with WorldMesh in the living room. All columns start from the same input, and WorldMesh is run with GPT Image 2.5 and with Nano Banana 2. At a panorama position, the viewpoint is approximately the same for all methods and is one of the training cameras of WorldMesh. Between positions, each method is shown on its own path in the same viewing direction, since WorldMesh places its cameras on a loop around the room, whereas W AYFARER expands along a route toward the dining area. Dashed boxes mark the enlarged regions. Table 8. Comparison with WorldMesh from the same input. 
+
+Same cameras as Tab. 2. Best per scene.                                 
+
+> Scene Method PSNR ↑LPIPS ↓CLIP-IQA+ ↑Held-out ↑
+> Illustrated room WorldMesh 14.39 0.493 0.341 0.319
+> WAYFARER 38.29 0.064 0.569 0.537
+> Photographic room WorldMesh 15.19 0.451 0.381 0.321
+> WAYFARER 28.35 0.094 0.544 0.550
+> Japanese room WorldMesh 12.29 0.512 0.355 0.319
+> WAYFARER 35.47 0.068 0.521 0.517
+
+A.3. Additional qualitative comparisons 
+
+In the comparison of Sec. 4.2 of the main paper (Tab. 4), each method follows a camera path suited to its own world, since a single shared route would disadvantage the base-lines. For completeness, we compare all methods here at the same positions and headings on our routes. Figure 7 compares the methods at the route endpoints of two scenes. At the endpoints, W AYFARER covers the full panorama with sharp detail, HY-World 2.0 covers it with blurred detail, and Lyra 2, WonderWorld and SphericalDreamer leave most of it uncovered or distorted. Additional results of the compar-ison in Sec. 4.2 of the main paper are shown at the end of the appendix (Figs. 17 to 21). 
+
+A.4. Qualitative two-panorama comparison 
+
+The main paper reports the scores of the two-panorama comparison (Tab. 2). We complement these scores with qualitative results in Fig. 8, where all methods are rendered from the same camera. W AYFARER keeps the ripples on the stream sharp, whereas HY-World 2.0 and Lyra 2 blur them, and HY-World 2.0 also blurs the tree trunk in the forest. WonderWorld leaves holes between the trees, and Spheri-calDreamer distorts the geometry. 
+
+## B. Additional evaluation on consistency 
+
+The main paper evaluates how well the input is preserved with the start PSNR and start LPIPS of the two-panorama comparison (Tab. 2), and evaluates image quality along long routes (Tab. 4). In this section, we additionally evaluate preservation on these long routes. We first evaluate how well the input panorama is preserved at the start position after the complete route (Sec. B.1). We then evaluate how well the panorama generated at each later position is pre-served after the route moves on (Sec. B.2). 
+
+B.1. Consistency with the input after a long route 
+
+A long route adds many more panoramas after the input. To evaluate whether the input is still preserved, we rendered each final world at the start position and compared the ren-ders with the input panorama in the regions that the input shows clearly (Tab. 9). W AYFARER preserves these regions better than HY-World 2.0 in most scenes, since later panora-mas reuse clearly observed content instead of regenerating it. Figure 9 visualizes the errors for the hall. 
+
+B.2. Consistency at earlier positions along a route 
+
+We also evaluate whether the panoramas added along a route are preserved as the route continues. For each posi-tion between the start and the end of a route, we render the 14 Ours HY-World 2.0 Lyra 2 (known FOV) 
+
+Ours HY-World 2.0 Lyra 2 (known FOV) WonderWorld SphericalDreamer Figure 7. Comparison at the same positions. The hall (top) and the ruins (bottom) at the route endpoint, with the same position and heading for all methods. Black regions are areas that a method does not cover. Table 9. Preservation of the input after a long route. PSNR (dB) and LPIPS at the start position in the regions that the in-put shows clearly, averaged over forward, sideways and backward views. Best and second best per scene.                                             
+
+> WAYFARER HY-World 2.0 HY + ArtiFixer Scene PSNR ↑LPIPS ↓PSNR ↑LPIPS ↓PSNR ↑LPIPS ↓
+> Hall 37.11 0.095 33.32 0.217 32.49 0.213 Flower hills 25.77 0.156 26.03 0.174 22.94 0.283 Clock tower street 28.47 0.080 27.89 0.111 27.28 0.119 Ruins 31.56 0.095 29.83 0.169 28.91 0.193 Japanese street 29.29 0.135 28.37 0.299 27.84 0.289 Average 30.44 0.112 29.09 0.194 27.89 0.219
+
+world at the end of the route and compare the render with the panorama of that position in the regions that it shows clearly (Tab. 10). Over the 34 positions of the five routes, the world at the end of the route reaches 26.86 dB PSNR and an LPIPS of 0.155 on average. This indicates that the world remains consistent with the panoramas of the earlier positions as the route continues. 
+
+Table 10. Consistency at earlier positions along a long route. 
+
+PSNR (dB) and LPIPS of the world at the end of the route against the panorama of each earlier position, in the regions that the panorama shows clearly. Means over the positions between the start and the last position, with forward, sideways and backward views.                      
+
+> Scene Positions PSNR ↑LPIPS ↓
+> Hall 432.88 0.055 Flower hills 11 22.57 0.250 Clock tower street 928.52 0.089 Ruins 527.76 0.136 Japanese street 527.60 0.165 All positions 34 26.86 0.155
+
+## C. Additional ablation studies 
+
+The main paper ablates the step policy, free-space pruning and the image generator. This section provides the full re-sults of these three ablations. 15 Ours HY-World 2.0 Lyra 2 (known FOV) WonderWorld SphericalDreamer 
+
+Ours HY-World 2.0 Lyra 2 (known FOV) WonderWorld SphericalDreamer Figure 8. Two-panorama comparison. A forest (top) and a meadow with a stream (bottom). Each column shows one method rendered from the same camera, with an enlarged view of the dashed box below. 0 0.05 0.10 0.15 RGB RMSE Reference Regions Ours HY-World 2.0 Ours error HY-World 2.0 error 0° +90° −90° 180° 0 0.05 0.10 0.15 RGB RMSE Reference Regions Ours HY-World 2.0 Ours error HY-World 2.0 error 0° +90° −90° 180° 
+
+Figure 9. Errors at the start position after the long hall route. The rows show views at the start position with headings of 0 ◦ and 180 ◦
+
+relative to the input view. In the Regions column, green marks the clearly observed regions, orange the remaining regions and dark the excluded regions. The error maps of W AYFARER and HY-World 2.0 share one color scale. 
+
+C.1. Step policy 
+
+The step policy of W AYFARER starts from 1.5 ¯d and short-ens a step only when a check fails. To evaluate this design, we compared it with fixed step lengths on several routes and report the averages over the scenes (Tab. 11). Fixed long steps of 2.0 ¯d and 3.0 ¯d lower the image quality, and WAYFARER obtains the highest scores (Tab. 11a). Fixed short steps of 0.5 ¯d reach the same quality as W AYFARER ,but need more than twice as many panoramas (Tab. 11b). Since fixed steps of 2.0 ¯d and 3.0 ¯d already lower the qual-ity (Tab. 11a), we use 1.5 ¯d as the longest step. 16 Step 1, view 1 Step 1, view 2 Step 2 1.5̄ d, rejected 1.5̄ d, rejected 1.5̄ d, rejected 0.5̄ d, accepted 0.5̄ d, accepted 0.5̄ d, accepted Figure 10. Step-length check in the hall. Each image is rendered from the updated 3DGS world at the midpoint between the previous and the new position, without ArtiFixer [8]. The step of 1.5 ¯d (top) leaves holes, blurred plants and floating fragments and is rejected, and the step of 0.5 ¯d (bottom) passes the check. w/o check w/ check 
+
+Figure 11. World-level check in the town square. Each column shows the render at an earlier position after the step (top) and an enlarged region (bottom, dashed box). Without the check (w/o check), the step of 1.5 ¯d is kept, green fragments appear in the sky and the far-field PSNR at this position drops from 31.74 to 30.13 dB. With the check (w/ check), this step is rejected and the step of 1.0 ¯d is used, and the PSNR drops only to 30.89 dB. 
+
+Figures 10 and 11 show the two checks that shorten a step. In the hall, the step of 1.5 ¯d fails the step-length check, and a shorter step passes (Fig. 10). In the town square, the step of 1.5 ¯d would degrade the far field at an earlier posi-tion, and the world-level check therefore rejects it, so that a shorter step is used (Fig. 11). 
+
+C.2. Free-space pruning 
+
+Free-space pruning removes new Gaussians that lie in front of surfaces observed from earlier positions. To evaluate its effect, we measured the far-field PSNR at each earlier position before and after the 3D optimization with a new panorama (Tab. 12). Without pruning, the far field drops by up to 1.66 dB, whereas pruning limits the drop to at most 17 Table 11. Step length. Lowest 10% of CLIP-IQA+ and Q-Align over views sampled along each route, averaged over three scenes (the flower hills, the sunset street and the clock tower street). Fixed 
+
+k always steps k ¯d. (a) Fixed long steps. (b) Fixed short steps, with the average number of panoramas used to cover routes of similar length. Best and second best per column.                  
+
+> (a) Step CLIP-IQA+ ↑Q-Align ↑
+> Fixed 2.0 0.392 2.196 Fixed 3.0 0.331 2.025
+> WAYFARER 0.432 2.450
+> (b) Step Panoramas CLIP-IQA+ ↑Q-Align ↑
+> Fixed 0.5 8.3 0.430 2.419
+> WAYFARER 3.7 0.432 2.450
+
+Table 12. Free-space pruning. Far-field PSNR (dB) at each ear-lier position before the 3D optimization with a new panorama (Be-fore) and after it, w/o and w/ pruning. Italics : a drop of more than 1 dB. Best of the two variants per row.                              
+
+> Scene Position Before w/o pruning w/ pruning Stone crossroads A25.61 24.88 25.16
+> B25.03 24.02 24.68
+> Lighthouse A30.99 29.72 30.11
+> B30.11 29.23 30.03
+> Hill tower A30.14 28.48 29.70
+> Clock market A30.00 29.24 29.34
+> B30.88 29.70 30.28
+
+0.88 dB. Figure 12 shows this effect in views from an earlier position. We use the same ratio threshold ρ = 0 .9 (Sec. 3.3) in all scenes. A new Gaussian is removed only when it lies at less than 0.9 times the depth of the earlier observed sur-face, so that Gaussians on or near that surface are kept. 
+
+C.3. Ablation with other image generators 
+
+In the main paper, we report that the gain of the first two stages also holds with a different image generator. Here, we provide the full results. We repeated the ablation with the open-weight FLUX.2-dev and with Nano Banana 2 on the scenes of Tab. 3 (Tab. 13). With all three genera-tors, each stage raises the input-panorama PSNR and CLIP-IQA+. With FLUX.2-dev, observed-region preservation raises the input-panorama PSNR by 4.23 dB on average. Figure 13 shows two examples, where the trees and the hedge observed in the input remain sharp with observed-region preservation. 
+
+## D. Method and implementation details 
+
+This section gives additional details on the object-level check (Sec. D.1), the greedy step policy (Sec. D.2), the models (Sec. D.3), and the prompts of one expansion step (Sec. D.4). 
+
+D.1. Object-level check 
+
+In the first object-level check (Sec. 3.2), the VLM decides whether to keep or regenerate an object as a whole when the boundary between kept and redrawn pixels crosses it. We send an object to this check when the new position sees it at a grazing angle, when the boundary crosses it, or when an earlier panorama shows it completely at a similar resolution although its pixels would be redrawn. The VLM compares the render of the object in the condition image with its crop from the earlier panorama, and then keeps the object, regen-erates it, or leaves the kept pixels unchanged (Fig. 22). 
+
+Blur and crop pairs. Where the earlier panorama is mag-nified at the new position, we blur its projection, so that the generator adds detail instead of enlarging pixels. We com-pute the magnification m from distance ratios alone and blur with a per-pixel Gaussian width 
+
+σ(x) = min  σmax , κ (m(x) − 1) s(m(x)) , (3) where s rises smoothly from 0 at mlo = 1 .2 to 1 at mhi , and we set σmax = 16 px and κ = 4 px. We compute the blur with normalized convolution [3], so that missing pixels do not darken the average. The paired crops, which show the generator the original materials of the magnified regions, are selected from regions [4] ranked by area times mean 
+
+max(0 , m − mlo ).
+
+D.2. Greedy step policy 
+
+WAYFARER tries the step lengths λ1 ¯d, λ2 ¯d and λ3 ¯d in this order (Sec. 3.4), where ¯d is the median non-sky depth at the current position. Algorithm 1 gives the full algorithm. At each length, W AYFARER generates four panorama can-didates, selects one, and allows up to R = 2 repair rounds before it shortens the step. Every candidate and every repair passes the same checks. 
+
+D.3. Models 
+
+We use GPT Image 2.5 (gpt-image-2.5 ,high quality) as the image generator and 
+
+gpt-5.6-luna-2026-07-09 as the VLM. We esti-mate the depth and normals of the input with PaGeR [5], segment instances with SAM 3 [6] and estimate the depth of generated panoramas with WorldMirror [7]. 
+
+D.4. Prompts of one expansion step 
+
+Figure 22 gives the prompts sent to the image generator and to the VLM in one expansion step. In the prompts, A is the panorama at the earlier position and B the new position, and fields in braces are filled at run time. 18 Before the new panorama w/o pruning w/ pruning Before the new panorama w/o pruning w/ pruning Figure 12. Free-space pruning. Two scenes, the clock market (left) and the lighthouse (right), viewed from an earlier position before the new panorama is added and after the 3D optimization with it. Without pruning, new Gaussians appear in front of the clock tower and beside the lighthouse. With pruning, these regions stay clear. w/o observed-region preservation w/ observed-region preservation w/o observed-region preservation w/ observed-region preservation w/o observed-region preservation w/ observed-region preservation 
+
+w/o observed-region preservation w/ observed-region preservation 
+
+Figure 13. Observed-region preservation with FLUX.2-dev. Renders of the 3DGS world built from the input panorama and one new panorama, at the same pose, w/o and w/ observed-region preservation, for two scenes. Without the preservation, the trees (top) and the hedge (bottom) observed in the input are regenerated and appear blurred in the world, and with it they are preserved. Dashed boxes mark the enlarged region. 
+
+## E. Additional applications 
+
+This section shows examples of the user control of Sec. 4.4 of the main paper (Fig. 14) and our interactive application (Fig. 15). 
+
+User control. The user can edit the panorama of a step with a text instruction, and W AYFARER propagates the edit to the 3DGS world (Fig. 14a). The user can select a target, and W AYFARER expands the world toward it step by step (Fig. 14b). The user can also control the global layout with a coarse proxy model of the scene, whose depth and nor-mals guide the generation (the condition image combines the geometry of the 3DGS world and the proxy, Fig. 14c). 
+
+Interactive application. We build an interactive applica-tion in which the user navigates the 3DGS world and selects the target of world expansion (Fig. 15a). After each step, the user can verify the judgement of the VLM and annotate further inconsistent regions (Fig. 15b). 
+
+## F. Evaluation protocol 
+
+In the main paper, we compare the methods in a two-panorama setting and on long routes. This section gives the sampling of the views, the definitions of the scores, the details of the user study, and the settings of Lyra 2 in the comparison (Sec. F.1). 
+
+Views and scores. Along a route, we render 832 × 480 
+
+pinhole views with a 65 ◦ horizontal field of view at regular intervals and at 0, 25, 50, 75 and 100% of the route, facing forward and at 12 headings. We define Tail10 as the mean of the lowest ⌈0.1n⌉ CLIP-IQA+ scores among n views and a pixel as uncovered when its opacity is below 0.5. 19 Table 13. Effect of the first two stages with three image generators. Means over the eight scenes of Tab. 3, with the same metrics. Best 
+
+and second best per column.                                       
+
+> GPT Image 2.5 FLUX.2-dev Nano Banana 2 Stage added PSNR ↑mid ↑tail10 ↑PSNR ↑mid ↑tail10 ↑PSNR ↑mid ↑tail10 ↑
+> Base generator 27.37 0.363 0.272 26.50 0.344 0.262 27.33 0.376 0.283 + Condition image 31.87 0.471 0.391 29.61 0.460 0.371 32.19 0.460 0.380 + Obs.-region pres. 33.27 0.484 0.398 33.84 0.477 0.377 33.55 0.474 0.384 12cottage
+
+(a) Text edit   
+
+> “Add a small wooden cottage and a pond”
+> Current-world render Edited panorama Route reaches edited content
+
+(b) Target-object heading: approach the cottage   
+
+> Top view: planned route 1: cottage ahead 2: closer to the cottage
+
+(c) Proxy geometry: stepping through a door    
+
+> Proxy-model normals Proxy model + 3DGS depth Condition image Generated panorama
+
+Figure 14. Controlling expansion with text, target objects and proxy geometry. (a) A text instruction edits a newly reached panorama, and the edit remains in a later 3DGS route view (with ArtiFixer). (b) A route toward a target selected by the user near the cottage: top view of the route and two views along it. (c) A proxy model guides a step through a door. We show its normals, the depth from the proxy and the 3DGS world, the condition image before the edit that opens the door, and the generated panorama. The condition image combines the geometry of the 3DGS world and the proxy. 
+
+Two-panorama setting. In the two-panorama setting, all methods start from the same input, follow the same route and are rendered from the same cameras: 13 positions per segment at four headings, eight sideways held-out cameras and the input camera. 
+
+Details of the user study. In the user study (Tab. 5), each opponent appears in eight questions, four route videos rated on all four aspects and four screenshots rated on sharpness and style fidelity (216 answers each for sharpness and fi-delity, 108 for stability and completeness, 648 overall). The order of the question blocks and of the questions within a block is randomized per participant, and the side on which WAYFARER appears is balanced across questions. The par-ticipants took part voluntarily, and we recorded their an-swers anonymously. 
+
+F.1. Settings of Lyra 2 in the comparison 
+
+Lyra 2 generates a video along a camera path and recon-structs a 3DGS world from its frames. To compare with Lyra 2 in its most favorable configuration, we examine two settings of its reconstruction stage and its input view after a 20 Algorithm 1 Greedy step policy. Keep the largest step that passes the checks after repair.                                                                      
+
+> Require: 3DGS world Gat position c, heading d, scale ¯dat the current position
+> 1: for s∈ S , in descending order do
+> 2: generate Iat c+sd
+> 3: panorama-level check and repair (Sec. 3.2)
+> 4: G′←joint optimization of Gand I
+> 5: v←V(G′)▷far field, route video
+> 6: for r= 1 , . . . , R while v̸= pass do
+> 7: repair Iand repeat the panorama-level check
+> 8: re-optimize G′and set v←V(G′)
+> 9: end for
+> 10: if v= pass then
+> 11: keep (I, G′)and return ▷select next position
+> 12: end if
+> 13: discard I▷retry from Gat smaller s
+> 14: end for
+> 15: stop
+
+long route. 
+
+Field of view. By default, Lyra 2 reconstructs its gener-ated videos with intrinsics estimated by ViPE [9], which un-derestimates the 60 ◦ field of view used for generation. For a fair comparison, we provide the known field of view to the reconstruction, and the two-panorama comparison (Tab. 2) reports this setting. It improves the image quality and the coverage of Lyra 2. 
+
+Reconstruction of long videos. In its default setting, Lyra 2 reconstructs the world from 128 frames sampled from the video, whereas a long route produces a video with many more frames. To test whether Lyra 2 benefits from more frames, we also reconstruct each long-route video seg-ment by segment, and in a single pass with 256 frames. Neither setting improves the result noticeably. Along the camera path of Lyra 2 itself, the PSNR between its world and its generated frames is 17.72 dB with the default set-ting, 17.83 dB with the segment-wise reconstruction and 17.46 dB with 256 frames. Under the protocol of Tab. 4, the CLIP-IQA+ of Lyra 2 in the near range is between 0.33 and 0.34 with all three settings, against 0.49 for W AYFARER .We therefore report the default setting in the main paper. 
+
+Input view after a long route. We observed that the worlds of Lyra 2 are blurred at the input view after a long route (Fig. 16). Rendered at the input view of Lyra 2 itself, its worlds reach 13.75 dB PSNR over the five long routes, although the first frame of its generated video matches the input (34.9–37.1 dB). We therefore attribute the low scores of Lyra 2 at the start view to the reconstruction from the long video. 21 (a) Explore the 3DGS world and select a target (b) Review a step and annotate regions Target selection Expansion step Check results Region annotation World-level check VLM assessment User decision Figure 15. Interactive application. (a) Exploration view: the user can navigate the 3DGS world and select the target of world expansion. (b) Review view of one step: the new panorama, the result of the world-level check and the VLM verdict. The user can verify the judgement of the VLM and annotate further inconsistent regions. Input Lyra 2 (input view) Ours (input view) Lyra 2 video frame 0 Input Lyra 2 (input view) Ours (input view) Lyra 2 video frame 0 
+
+Figure 16. Input view after a long route. The first frame of the Lyra 2 video matches the input, and the 3DGS world that Lyra 2 reconstructs from the full video is blurred at the same view. Ours HY-World 2.0 Lyra 2 Start 25% 50% 75% End 
+
+Figure 17. Additional comparison: hall. Each method follows a camera path suited to its own world. The columns are equal traveled distances, up to the length of our route. 
+
+22 Ours HY-World 2.0 Lyra 2 WonderWorld WorldAgents Start 25% 50% 75% End Figure 18. Additional comparison: ruins. Each row shows one method at the start, at 25%, 50% and 75%, and at the end of its camera path. Ours HY-World 2.0 Lyra 2 WonderWorld WorldAgents Start 25% 50% 75% End 
+
+Figure 19. Additional comparison: Japanese street. Each row shows one method at the start, at 25%, 50% and 75%, and at the end of its camera path. 
+
+23 Ours HY-World 2.0 Lyra 2 Start 25% 50% 69% End Figure 20. Additional comparison: flower hills. N/A N/A 
+
+> Ours HY-World 2.0 Lyra 2 WonderWorld WorldAgents
+
+Start 25% 50% 75% End 
+
+Figure 21. Additional comparison: clock tower street. The columns are equal traveled distances, up to the length of our route. The camera path of WorldAgents ends before ours, and the remaining positions are marked N/A. 
+
+24 World-conditioned generation. 
+
+Edit Image 1 into the finished full-colour 2:1 equirectangular panorama with exactly the same composition and continuous left and right edges. Its sharp islands are fixed preserved pixels and must stay; its soft colour blocks fix tone and layout and must gain detail with the materials of the A side of the paired crops and the material lines below. Make regenerated pixels meet the preserved islands cleanly. Keep every listed object at its place. Do not add objects or thin structures that are not clearly present in the original. Return only one seamless panorama, no borders, annotations or overlays. Preserved objects end where their sharp pixels end: never continue, widen or repeat a preserved object into the regenerated area (no extra bay, column, panel, frame or second copy beside it); beyond its outline continue what panorama A shows there (wall, opening, corridor, floor, sky). 
+
+> Object-level check.
+
+Object-level decisions after the region selection. The sheet has one row per listed object: column 1= the object’s crop in the earlier view A (red outline); column 2 = A projected into this view, perspective view centred on the object, its outline red and the pixels that the current selection preserves tinted green; column 3 = the damaged render of this view, same framing. Rows (sheet order): {rows }
+
+flags: grazing = this view sees the object at agrazing angle or mostly hidden (foreshortening = its area here divided by the area A’s view implies; 1 = seen like A, 0.1 = edge-on); split = the keep / regenerate boundary runs through it; keep candidate = A shows it completely at a similar or modestly lower resolution (m = how much A’s pixels are enlarged here) but the selection regenerates it. For each row decide: keep whole: keep the whole object from A (column 2). Choose it when column 2shows the object clean (no tears, doubling, smear or stretched texture) -- always for a clean grazing object, and for a clean split or keep candidate object. regenerate whole: regenerate the whole object (it then follows its A crop as a keep-list object). Choose it when column 2 is broken on it. leave: no change. Only for a very large surface whose parts differ in quality, or when you cannot tell. a projection clean: whether column 2 shows the object without visible defects. reason: one sentence citing the columns. 
+
+> Panorama-level check (object).
+
+Object # {id } \{cls }", tier {tier } ({tier rule }). Image 1: A crop of the object (reference, red outline). Image 2: where it is expected in the target view (A forward-projected), perspective view centred on it, outlined. Image 3: the COMPLETED panorama, identical framing and outline. (Perspective views are used so objects on the wrap seam or near the poles are not cut.) present: an object of this class is visible at this place in image 3. class ok: same class as image 1. layout ok: for tier clear only, same position, size and outline as image 2; null for tier seen. note: one sentence; required when any answer is false. 
+
+> Panorama-level check (structure).
+
+Architectural structure check after blending: the final panorama mixes pixels kept from the earlier view A with pixels the image model regenerated. One row per architectural element (door, window, frame, opening, stair, railing, column ...): column (a) = the element’s crop in A, red outline; (b) = A projected into this view (what A shows of it here, possibly blurry or small); (c) = the image model’s raw output; (d) = the blended final panorama, cyan line = where kept pixels meet regenerated ones. (b)--(d) have identical framing, the element outlined red. Rows (sheet order): 
+
+{rows }
+
+For each row look at (d), using (a) and (b) as the reference for what the element is and how large it is: structure ok: (d) shows the element as one physically plausible piece of architecture: exactly the parts that (a)/(b) imply, not duplicated or overlapped, closed straight frames with a consistent perspective, no panel or frame that ends in nothing, no translucent or ghost copy, and about the size and place (b) shows. Blur in (b) is not a defect of (d); a sharp (d) that follows (b)’s layout is correct. problem: none |duplicate | broken frame | impossible geometry |extent | other. reason: one sentence; required when structure ok is false. Name what is wrong and where, citing the columns. 
+
+> World-level check.
+
+Image 1 samples the entire ordered 15-fps route video, with frame numbers. Image 2 is the current endpoint ERP. Images 3--6 compare raw/fixer distant views. Detect mush (unstructured mass), doubled (two translucent copies), torn edges, wrong scale or structure. Score current route 1--5. For each defect give current kind/note and a polygon ONLY if identifiable in Image 2 ERP pixel coordinates; otherwise use an empty polygon. Do not invent hidden content. Shadows and naturally transparent material are not defects. Figure 22. Prompts. Texts sent to the image generator and the VLM in one expansion step, with run-time fields in braces. ERP denotes the equirectangular panorama. The keep list contains the objects of the earlier panorama that the new panorama keeps. An object of tier 
+
+clear keeps its position, size and outline, and an object of tier seen , which was observed from farther away, keeps its class and place. 
+
+25 References 
+
+[1] Ziya Erkoc ¸, Angela Dai, and Matthias Nießner. WorldA-gents: Can Foundation Image Models be Agents for 3D World Models? In ECCV , 2026. 13 [2] Manuel-Andreas Schneider and Angela Dai. WorldMesh: Generating Navigable Multi-Room 3D Scenes via Mesh-Conditioned Image Diffusion. In ECCV , 2026. 13 [3] Hans Knutsson and Carl-Fredrik Westin. Normalized and Differential Convolution. In CVPR , pages 515–523, 1993. 18 [4] Pedro F. Felzenszwalb and Daniel P. Huttenlocher. Efficient Graph-Based Image Segmentation. IJCV , 59(2):167–181, 2004. 18 [5] Vukasin Bozic, Isidora Slavkovic, Dominik Narnhofer, Nando Metzger, Denis Rozumny, Konrad Schindler, and Nikolai Kalischek. Unified Panoramic Geometry Estimation via Multi-View Foundation Models. In NeurIPS , 2026. 18 [6] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoub-hik Debnath, Ronghang Hu, Didac Suris, Chaitanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, Andrew Huang, Jie Lei, Tengyu Ma, Baishan Guo, Arpit Kalla, Markus Marks, Joseph Greer, Meng Wang, Peize Sun, Roman R¨ adle, Triantafyllos Afouras, Effrosyni Mavroudi, Kather-ine Xu, Tsung-Han Wu, Yu Zhou, Liliane Momeni, Rishi Hazra, Shuangrui Ding, Sagar Vaze, Francois Porcher, Feng Li, Siyuan Li, Aishwarya Kamath, Ho Kei Cheng, Piotr Doll´ ar, Nikhila Ravi, Kate Saenko, Pengchuan Zhang, and Christoph Feichtenhofer. SAM 3: Segment Anything with Concepts. In ICLR , 2026. 18 [7] Yifan Liu, Zhiyuan Min, Zhenwei Wang, Junta Wu, Tengfei Wang, Yixuan Yuan, Yawei Luo, and Chunchao Guo. World-Mirror: Universal 3D World Reconstruction with Any-Prior Prompting. In ICML , 2026. 18 [8] Riccardo de Lutio, Tobias Fischer, Yen-Yu Chang, Yuxuan Zhang, Jay Zhangjie Wu, Xuanchi Ren, Tianchang Shen, Katarina Tothova, Zan Gojcic, and Haithem Turki. Arti-Fixer: Enhancing and Extending 3D Reconstruction with Auto-Regressive Diffusion Models. In SIGGRAPH , 2026. 17 [9] Jiahui Huang, Qunjie Zhou, Hesam Rabeti, Aleksandr Ko-rovko, Huan Ling, Xuanchi Ren, Tianchang Shen, Jun Gao, Dmitry Slepichev, Chen-Hsuan Lin, Jiawei Ren, Kevin Xie, Joydeep Biswas, Laura Leal-Taixe, and Sanja Fidler. ViPE: Video Pose Engine for 3D Geometric Perception. arXiv preprint arXiv:2508.10934 , 2025. 21 
+
+26

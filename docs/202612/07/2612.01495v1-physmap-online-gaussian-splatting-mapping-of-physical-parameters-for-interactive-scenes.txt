@@ -1,0 +1,3673 @@
+PhysMap: Online Gaussian Splatting Mapping of Physical Parameters for
+Interactive Scenes
+Sibaek Lee
+Seongbo Ha
+Minchul Kang
+Kyeongsu Kang
+Hyeonwoo Yu
+Department of Intelligent Robotics, Sungkyunkwan University
+{lmjlss, sobo3607, kmc6042, thithin0821, hwyu}@skku.edu
+Gaussian map
+Language map
+Physics map
+Initial
+Simulated
+Figure 1. PhysMap builds one Gaussian map of a real room online from a handheld RGB-D capture and attaches language features and
+physical parameters to every object. A text query retrieves objects in the map, and the estimated parameters drive their simulation.
+Abstract
+Online 3D maps capture the geometry of a scene and an-
+swer language queries about its objects, but they do not tell
+how the objects respond when pushed or pressed. Exist-
+ing estimators of physical parameters work offline on one
+finished object at a time and from appearance alone. We
+present PhysMap, an online Gaussian splatting SLAM sys-
+tem that estimates the density, Young’s modulus, and Pois-
+son’s ratio of every object from the DINOv3 features that
+also answer open-vocabulary queries.
+Each appearance
+estimate carries a standard deviation and is fused with a
+prior for the recognized object category, which keeps it re-
+liable under blur and partial views. A value measured by
+interaction is treated as an observation of the map like
+a camera frame and propagated to similar objects by a
+Gaussian process that also selects the next object to mea-
+sure.
+On Replica and ScanNet, our system reduces the
+density error of appearance-based methods by more than
+half and the stiffness error by at least 20% in under 2 s
+per scene against 26 s to 70 min for the others, while keep-
+ing the tracking accuracy of the underlying SLAM at up to
+15 FPS. It also gives the lowest mass error on ABO-500
+and on real captures of weighed objects, and its parame-
+ters drive the simulation of a mapped real room. Measur-
+ing three objects per scene chosen by the Gaussian process
+lowers the density and stiffness errors of the others by over
+25%.
+Code is available at https://github.com/
+Lab-of-AI-and-Robotics/PhysMap.
+1. Introduction
+Online maps built from a moving camera have grown from
+recording where things are to describing what they are.
+Classical [4], neural implicit [37, 52, 65], and Gaussian
+splatting SLAM [23, 25, 35] recovered the geometry and
+appearance of a scene, some of them in real time [14, 29].
+Semantic SLAM then attached class labels to the recon-
+struction so that objects from a predefined set could be lo-
+cated in the map [62, 63]. Open-vocabulary SLAM replaced
+the fixed label set with language features so that the map
+1
+arXiv:2612.01495v1  [cs.CV]  1 Dec 2026
+
+
+could be queried in free-form words [15, 22, 29]. These
+maps tell an agent where each object is and what it is, but
+not how it will respond when touched. How far an object
+deforms when pressed, or how much force it takes to lift
+or push it, depends on physical parameters such as stiffness
+and density, which none of these maps represent. A map
+for interaction has to hold these parameters for every object
+while it is being built [3, 12].
+Estimating the physical parameters that govern how ob-
+jects deform and move has so far been an offline step per-
+formed object by object.
+Some methods fit a simulator
+to recorded interactions with an object [19, 30], which a
+static scene does not provide. Appearance-based methods
+instead predict density, Young’s modulus, and Poisson’s ra-
+tio. NeRF2Physics [59] calls a large language model for
+candidate materials and matches them with vision-language
+features of a reconstructed object, while PIXIE [28] and
+VoMP [8] feed visual features of the object or of its ren-
+derings into a trained network. All of them are costly and
+start from a finished reconstruction of a single object, while
+during mapping an object is first seen only in part and its re-
+construction keeps changing as views arrive. They also rely
+on appearance alone, so their predictions degrade without
+warning under motion blur, sensor noise, or partial views
+and cannot separate materials that look alike, which the
+identity of the object often can. Each of them returns a sin-
+gle value per object, with no measure of its reliability and no
+way to correct it once the object is touched and measured.
+We present PhysMap, an online mapping system that
+estimates these three parameters for every object while a
+Gaussian splatting SLAM system builds the map, as illus-
+trated in Fig. 1. It distills DINOv3 [48] features into its
+Gaussians as the map is built, which lets the map answer
+text queries about its objects [2] as open-vocabulary maps
+do. From the same features it predicts the three parame-
+ters, so the estimate of each object is available during map-
+ping and improves as more of the object is seen. Since the
+category of an object narrows down its material, PhysMap
+also recognizes it by matching the same features with object
+names. It then fuses the appearance estimate and a prior for
+that category according to their uncertainty. Clear views
+thus make the estimate follow the appearance cue, and de-
+graded views shift it toward the category prior. The estima-
+tion runs alongside tracking and mapping at up to 15 FPS
+and calls no language model.
+Visual estimates remain approximate.
+The networks
+that produce them are trained on typical values of a ma-
+terial rather than measured ones [8, 28], and objects of the
+same kind can still differ widely in their physical param-
+eters [1, 43]. An agent can measure these parameters by
+interacting, lifting an object to weigh it or pressing it to see
+how it deforms. PhysMap therefore treats a measured value
+as an observation of the map just as it treats a camera frame.
+The agent cannot touch every object, but objects in one
+scene that look alike, such as the chairs of one dining set or
+the cushions of one sofa, usually share these parameters, so
+a measured value can be propagated to them. The errors of
+all objects are modeled jointly with a Gaussian process [24]
+that needs nothing beyond what the map already holds. Its
+covariance uses the fused standard deviation, the material,
+and the same features that answer text queries, so a single
+measurement corrects the objects that share the material or
+the appearance of the measured one, each by an amount that
+grows with its uncertainty. The same uncertainty selects the
+next object to measure as the one that tells the most about
+the others. Experiments on Replica, ScanNet, ABO-500,
+and real captures with weighed objects show that PhysMap
+gives the most accurate density on all four datasets and the
+most accurate modulus on Replica and ScanNet while keep-
+ing the tracking accuracy of the underlying SLAM, and that
+measuring three objects per scene chosen this way lowers
+the density and stiffness errors of the others by over 25%.
+We will release the code, the material labels with reference
+values, and the real captures. Our main contributions are:
+• We present PhysMap, the first system to our knowledge
+that estimates the physical parameters of every object
+from vision during Gaussian splatting SLAM, using the
+open-vocabulary features that also answer text queries.
+• We propose an uncertainty-aware fusion of an appearance
+estimate and a category prior, which estimates the param-
+eters more accurately than appearance-based methods.
+• We introduce measurement propagation, which corrects
+the estimates of similar objects from a measured value
+through the uncertainties of the map and uses the same
+uncertainties to choose the next object to measure.
+2. Related Work
+2.1. Online Mapping beyond Geometry
+The content of maps built by SLAM has grown steadily. Se-
+mantic SLAM adds labels from a predefined set of classes
+to the reconstructed geometry [62, 63]. Feature fields dis-
+till the features of 2D foundation models into Gaussians
+so that a scene can be segmented or queried in language
+[31, 40, 58, 60], but they work offline on a finished recon-
+struction. Open-vocabulary SLAM distills such features on-
+line [15, 22, 29]. None of these maps describes how the ob-
+jects respond to forces. PhysMap infers the physical param-
+eters from the same features that answer text queries, stores
+them with an uncertainty, and corrects them when the agent
+measures an object.
+2.2. Physical Parameters of Objects and Scenes
+Reconstructed objects can be set in motion by attaching
+a physics solver to their Gaussians [41, 57] or to meshes
+bound to them [13, 20, 39], but the physical parameters are
+2
+
+
+set by hand for each selected object. Methods that recover
+the parameters fit a simulator to the motion of a single ob-
+ject, observed in videos [19, 30] or generated by a video dif-
+fusion model [18, 32, 34], so they need recorded motion or
+a long optimization per object. Appearance-based methods
+predict the parameters of a reconstructed object from image
+features of its views or renderings [8, 28, 59]. PhysGS [5]
+obtains both the parameters and their uncertainty from calls
+to a large vision-language model on every view, and it opti-
+mizes each scene offline. At the scale of whole scenes, real-
+to-sim pipelines rebuild the objects as meshes for a physics
+engine [38, 55, 56], but they treat all objects as rigid bodies
+and run offline after the capture. PhysMap estimates online
+the parameters that let both deformable and rigid objects of
+the map interact.
+2.3. Interactive Measurement and Propagation
+Some properties of a scene are revealed only by interact-
+ing with it [3]. The Robot Experimenter [16] pokes and
+pushes objects while it maps a scene and spreads the out-
+comes through the head of a neural field, but it learns from
+scratch without any prior, so its predictions rest on the mea-
+surements taken so far. PUGS [47] spreads values queried
+from a vision-language model to other regions by feature
+similarity, again without a prior. Choosing what to measure
+relates to active learning [46] and to sensor placement with
+Gaussian processes, where greedy selection by mutual in-
+formation is near-optimal [27]. PhysMap propagates mea-
+surements onto the estimates and uncertainties that the map
+already holds, and chooses the next object to measure from
+these uncertainties rather than from feature coverage or a
+covariance fixed in advance.
+3. Method
+3.1. System Overview
+Given a stream of RGB-D frames, the system estimates the
+camera poses and builds a map that stores the physical pa-
+rameters of every object along with its geometry, appear-
+ance, and language features. We describe each object by
+its mass density ρ, its Young’s modulus E that measures
+stiffness, and its Poisson’s ratio ν that relates lateral expan-
+sion to compression. For each object the system estimates
+θ = [log ρ, log E, ν] together with a vector of standard de-
+viations σ.
+The system builds on GS-ICP SLAM [14], which repre-
+sents the scene by 3D Gaussians G = {gi} [25] and tracks
+each frame with generalized ICP. Each keyframe k is en-
+coded once by DINOv3 [48] into a patch feature map Fk
+that every part of the system shares. As in [29], it is distilled
+into a low-dimensional feature on each Gaussian with a
+learned decoder and is used to detect loop closures through
+a codebook of the features. Loops are first aligned coarsely
+by matching the material probabilities of the Gaussians with
+those of the new keyframe and then refined by generalized
+ICP, so the physics map also helps loop closure.
+Objects are obtained in a separate process that runs in
+parallel with tracking and mapping.
+It associates class-
+agnostic instance masks across keyframes into objects o ∈
+O and reconstructs each object as a TSDF volume [7],
+whose mesh is used for simulation.
+The distilled fea-
+tures and the physical predictions on the Gaussians are up-
+dated at every keyframe and the object estimates every few
+keyframes, so the map answers text queries and provides the
+parameters for interaction while mapping is still in progress.
+Fig. 2 illustrates the system on one cushion, with one panel
+for each of the following sections.
+3.2. Online Physics Map
+Per-patch prediction.
+A small network h maps each
+patch feature f ∈Fk to h(f) =
+ p, {µc, σc}c∈C
+
+, namely
+a distribution p over a set C of 15 material classes and, for
+every class c, a mean µc and a standard deviation σc of the
+parameters θ. The regression head has one slot per mate-
+rial class and is supervised only at the slot of the ground-
+truth class, as in Mask R-CNN [17], so that materials that
+look alike but differ in stiffness are not averaged. The stan-
+dard deviation is predicted per patch, so a blurred or noisy
+patch reports a larger uncertainty than a clear one. The net-
+work is trained offline on objects with known materials, and
+its deviations are calibrated on held-out objects by a single
+scale. Running h on all patches of a keyframe takes a few
+milliseconds, because the DINOv3 features Fk are already
+computed for the map.
+Accumulation on the Gaussians.
+After each keyframe k,
+every Gaussian gi visible in it receives the prediction of the
+patch it falls into, where a Gaussian is visible if its depth
+agrees with the measured depth within τd and its opacity
+exceeds τα. Each Gaussian keeps running sums over the
+keyframes in which it was visible, from which it obtains a
+material distribution, a precision-weighted estimate, and an
+uncertainty for every class,
+pi = softmax
+ 1
+ni T
+X
+k
+log pk
+
+,
+µi,c =
+P
+k σ−2
+k,c ⊙µk,c
+P
+k σ−2
+k,c
+,
+σi,c =
+ 1
+ni
+X
+k
+σ2
+k,c
+1/2
+,
+(1)
+where the subscript k denotes this prediction in keyframe k,
+ni is the number of keyframes in which gi was visible, T is a
+temperature fitted on held-out objects that softens the over-
+confident class scores of the network, and all operations are
+element-wise. Uncertain views thus contribute less to µi,c,
+while σi,c averages the variances instead of combining the
+3
+
+
+Input
+RGB-D 
+keyframes
+RGB
+DINOv3
+DINOv3 
+features
+3.2 Online physics map
+patch f
+h
+MLP
+trained 
+offline
+p
+fabric
+other
+foam
+log E
+one slot per material
+patch 
+material
+patch σ
+on 
+Gaussians
+grouped 
+objects
+per keyframe
+per few 
+keyframes
+3.3 Fusion
+appearance
+category
+looks like
+"pillow"
+↓ prior table
+×
+weighted by uncertainty
+foam
+log E
+3.4 Measurement
+measure
+propagate (GP)
+log E
+select next
+✓ MI
+✗ max σ
+Physics + language map
+soft
+stiff
+E
+light
+heavy
+ρ
+query "cushion"
+foam
+log E
+simulation: a cushion pressed
+SLAM at 15 FPS
+tracking (G-ICP), DINOv3
+mapping + distillation
+loop closing
+objects: SAM 2, TSDF, support
+physics on Gaussians
+fusion
+material-guided alignment
+Figure 2. Overview of PhysMap on one Replica cushion. Bars are material distributions and curves are distributions of log E with standard
+deviation σ. A pin is a measured value, and gray and cyan curves are the estimates before and after it. The next object is chosen by mutual
+information rather than by the largest σ. In the bottom row, gray parts are reused from SLAM and colored parts are ours.
+precisions, because views of the same surface are strongly
+correlated and combining them would make the estimate
+look more certain than it is. The sums follow the map as
+Gaussians are added or pruned.
+Grouping into objects.
+With the same projection, every
+visible Gaussian receives one vote for the object at its pixel
+in the instance map of the keyframe, or for the background
+if the pixel lies outside all objects. Each Gaussian belongs
+to the object or background with the most votes over all
+keyframes, and we write Go for the Gaussians of object
+o. Voting over many views makes the assignment robust
+to mask errors at object boundaries. In the same pass, the
+patch features at the visible Gaussians of each object are
+averaged into an object feature ¯fo for the category prior.
+3.3. Uncertainty-Aware Fusion
+The appearance is unreliable in degraded views, while the
+category of an object constrains its material, so we combine
+the two and weight them by their uncertainty.
+Category prior.
+We estimate the category of an object in
+the same way as a text query, by comparing its object feature
+¯fo with the text embeddings tj of a vocabulary of indoor
+object names, which Talk2DINO [2] maps into the space of
+the visual features, and obtain a distribution over the names,
+qo(j) ∝exp
+t⊤
+j ¯fo −λ t⊤
+j ¯fpar(o)
+Tq
+
+,
+(2)
+where all vectors have unit norm, Tq is a temperature, and
+par(o) is the object that o rests on. The object process finds
+it from the 3D extents of the reconstructed objects, as de-
+tailed in the supplementary material. Region-level vision-
+language features of a small object are easily mixed with
+those of its supporting object [21], so a cushion on a sofa
+may look like a sofa. The second term lowers the score of
+names that also match the supporting object, and it is omit-
+ted for objects without one. A table generated with a large
+language model from general engineering knowledge lists
+for every name a material distribution and a plausible range
+of each parameter. Averaging these entries over the most
+likely names with the weights qo gives the category prior of
+the object, namely a material distribution πo and, for each
+parameter, a center mo and a half-width ro of its range.
+Material.
+The appearance distribution of the object is
+the average material distribution of its Gaussians, ¯po =
+1
+|Go|
+P
+i∈Go pi. Combined with the material distribution πo
+of the category prior, it gives the material of the object,
+co = arg max
+c∈C
+¯po(c) πo(c).
+(3)
+The prior thus separates materials that look alike, and the
+appearance separates those the category allows.
+Parameters.
+Given the material co, the appearance esti-
+mate of the parameters is the median ˆµo of µi,co over the
+Gaussians of the object, which is robust to boundary Gaus-
+sians with values of a neighboring object, and its uncer-
+tainty ˆσo is the root mean square of σi,co. We treat the
+appearance estimate and the category prior as independent
+normal estimates of the same parameters, with standard de-
+4
+
+
+viations ˆσo and ro, and fuse them by their precisions,
+θo = ˆσ−2
+o
+⊙ˆµo + r−2
+o
+⊙mo
+ˆσ−2
+o
++ r−2
+o
+,
+σo =
+ ˆσ−2
+o
++ r−2
+o
+−1/2.
+(4)
+The estimate thus follows the appearance in clear views and
+the category prior in degraded ones. Each Gaussian receives
+its own parameters from the same fusion, using its own ma-
+terial distribution and estimate with the object prior.
+3.4. Measurement Propagation and Selection
+Beyond images, we treat a value measured by interacting
+with an object as another observation of the map, propagate
+it to the objects that share its material or look similar, and
+choose the next object to measure from the resulting uncer-
+tainty. We assume that the measured value is given.
+Propagation.
+For each parameter, let θo and σo be the
+corresponding entries of the fused estimate and its stan-
+dard deviation, and let θ∗
+o be the true value. As for the dis-
+crepancy of a computer model [24], we model the errors
+δo = θ∗
+o −θo of all objects jointly as a Gaussian process
+with zero mean and covariance
+κ(o, o′) = σo σo′
+w 1[co = co′] + (1 −w) kf(o, o′)
+
+,
+kf(o, o′) = exp
+ −
+ 1 −cos(¯fo,¯fo′)
+
+/ℓ
+
+,
+(5)
+where ℓis a length scale and w ∈[0, 1] weights the two
+terms. Objects assigned the same material are estimated
+from the same class of the network h and tend to share its
+bias, and objects that look alike tend to be misjudged in the
+same way. Each object keeps its own prior variance σ2
+o, and
+the feature term still relates objects whose material was pre-
+dicted wrongly. Given the values ym = θ∗
+m + ϵm measured
+for a set M of objects, with noise ϵm ∼N(0, σ2
+n), condi-
+tioning the process on them gives the updated estimate and
+variance of every object o,
+θ′
+o = θo + κoM
+ KMM + σ2
+nI
+−1(yM −θM),
+σ′2
+o = σ2
+o −κoM
+ KMM + σ2
+nI
+−1κMo,
+(6)
+where KMM and κoM collect the covariances among the
+measured objects and between o and them. A measured ob-
+ject moves to its measured value up to the noise, and its
+error reaches the other objects in proportion to their covari-
+ance with it. Measurements are stored, and the update is re-
+computed from them at every online query, so objects that
+enter the map after an interaction are updated as well.
+Selection.
+The posterior variance in Eq. (6) does not de-
+pend on the measured values, so the system can choose the
+object to touch before the interaction.
+Following sensor
+placement with Gaussian processes [27], we choose greed-
+ily among the objects not yet measured the one whose mea-
+surement is the most informative about the rest of the map,
+m∗= arg max
+m
+X
+d
+1
+2 log
+Σd(m, m) + σ2
+n,d
+Σd(m, m | ¯
+Mm) + σ2
+n,d
+,
+(7)
+where d runs over the three parameters, Σd is the current
+posterior covariance of parameter d, and Σd(m, m |
+¯
+Mm)
+is the variance of m if all other unmeasured objects
+¯
+Mm
+were measured as well. Each term is the gain in mutual in-
+formation between the measured objects and the remaining
+ones when m is added. It favors uncertain objects that rep-
+resent many others over isolated outliers with a high vari-
+ance, and the greedy choice is near-optimal because mutual
+information is submodular.
+4. Experiments
+4.1. Experimental Setup
+Datasets.
+Following NICE-SLAM [65], we use eight
+Replica scenes [50], six ScanNet scenes [9], and three
+TUM RGB-D sequences [51], and evaluate tracking on
+all of them.
+The physical parameters are evaluated on
+the Replica and ScanNet scenes with their ground-truth in-
+stance maps, so that every method is evaluated on the same
+objects.
+These datasets carry no material ground truth,
+so we label the material of every mapped object and as-
+sign reference values by a fixed rule from public material
+databases [10, 36, 53], the same sources used by VoMP [8],
+with Poisson’s ratio of wood and foam from two mate-
+rial handbooks [1, 43]. This gives 181 labeled objects on
+Replica and 172 on ScanNet. Such references are shared
+by all objects of a material and can favor estimates driven
+by the material, so we also test against measured values
+on ABO-500 [59], 500 real products with posed views and
+catalog weights, and evaluate on its 100 test objects, us-
+ing its validation split for hyper-parameters. To test on real
+scenes, we capture two desks twice each with a handheld
+RealSense L515 and weigh the objects on them. Each cap-
+ture is mapped with SAM 2 masks, and the mapped objects
+are matched to the weighed objects by hand, which gives
+ten objects in 19 object-capture pairs. Their volumes are
+measured on the reconstructed meshes [11], and details are
+in the supplementary material.
+Implementation Details.
+The system runs at up to
+15 FPS on a single NVIDIA RTX 4090 GPU. DINOv3 ViT-
+L/16 encodes each keyframe at 768 × 768 into a 48 × 48
+grid of 1024-dimensional patch features, and each Gaussian
+carries a 32-dimensional distilled feature. The object pro-
+cess obtains masks from SAM 2 [42] and fuses each object
+into a TSDF volume with 2 cm voxels. The network h is
+5
+
+
+Replica, 8 scenes
+ScanNet, 6 scenes
+Time
+ABO-500, ×0.6
+ABO-500, fitted
+Real, ×0.6
+Real, fitted
+Method
+ρ
+E
+ν
+ρ
+E
+ν
+Rep. / Scan. ADE ALDE MnRE ADE ALDE MnRE ADE ALDE MnRE ADE ALDE MnRE
+N2P [59]
+0.723 2.781 0.040 0.633 2.521 0.041
+48 / 61 s
+424.8
+1.958
+0.252
+76.4
+1.168
+0.438
+3.46
+1.092
+0.413
+2.35
+0.814
+0.507
+PIXIE [28] 0.977 6.928 0.038 0.804 10.16 0.031
+26 / 26 s
+178.0
+1.505
+0.368
+105.8
+1.482
+0.379
+2.68
+1.006
+0.464
+2.35
+1.236
+0.360
+VoMP [8]
+0.902 2.564 0.019 0.733 1.329 0.017
+70 / 69 min
+429.1
+1.884
+0.283
+87.6
+1.241
+0.424
+3.36
+1.161
+0.404
+2.74
+1.520
+0.317
+Ours
+0.360 1.359 0.022 0.290 1.063 0.017
+0.8 / 1.5 s
+71.3
+1.248
+0.392
+28.0
+0.991
+0.481
+2.61
+0.910
+0.455
+2.23
+0.789
+0.495
+Table 1. Physical parameter estimation with time per scene beyond SLAM. On ABO-500 and the real captures, the errors are those of the
+object mass with ADE in kg, and all methods share one volume per object scaled by 0.6 or by a factor fitted for each method on ABO-500.
+Lower is better except for MnRE, and bold marks the best per column. N2P denotes NeRF2Physics.
+a three-layer MLP trained on DINOv3 features of rendered
+and generated objects with known materials [8, 28], with
+a cross-entropy loss on the class and a β-weighted Gaus-
+sian negative log-likelihood [45] on the parameters, and the
+temperature T of its accumulated class scores is 1.5. Dur-
+ing mapping, the object-level estimate is recomputed every
+10 keyframes. The category prior uses a vocabulary of 82
+common indoor object names, 47 of which are annotation
+classes of the evaluation datasets, with the five most likely
+names, Tq = 0.01, and λ = 0.7. The prior table is gener-
+ated by a language model without any access to the refer-
+ence values from the material databases and is kept fixed.
+The prior takes the half-width of each range as its standard
+deviation without tuning, and every scale of it from 0.5 to
+4 keeps our density and modulus errors below those of all
+other methods. For propagation and selection, the Gaussian
+process uses a measurement noise of 0.05 dex for log ρ and
+log E and 0.01 for ν. Its weight w is 0.5 and its length scale
+ℓis half the median of 1 −cos over all pairs of object fea-
+tures on every dataset, without tuning.
+Metrics.
+For density and Young’s modulus we report the
+absolute log difference error ALDE, the mean of | ln ˆy −
+ln y| over objects, and for Poisson’s ratio the mean ab-
+solute error.
+On ABO-500 and the real captures we re-
+port the ADE in kg, the ALDE, and the MnRE, the mean
+of min(ˆy/y, y/ˆy), of the object mass following [59]. All
+methods use the same volume of an object, so the ALDE
+and MnRE of the mass equal those of the density. For mea-
+surement propagation and selection we report the same er-
+rors on the objects that are not measured. On Replica and
+ScanNet it is averaged over 20 random splits of each scene
+into candidate and evaluation objects, and on ABO-500 the
+training objects are the candidates and the test objects are
+evaluated. Tracking and mapping are evaluated by the ATE
+RMSE and the PSNR of rendered keyframes.
+Baseline Methods.
+We compare our estimates with
+three appearance-based methods,
+NeRF2Physics [59],
+PIXIE [28], and VoMP [8]. All of them run on the same
+objects of our maps, and their predictions are reduced to
+one value per object. For NeRF2Physics we extend its den-
+sity proposal to Young’s modulus and caption each object
+with its class name. For measurement propagation and se-
+lection we compare with the classic interpolation and graph
+methods, PUGS, the Robot Experimenter, and the active se-
+lection rules in Tables 2 and 3. For tracking and mapping
+we compare with the dense SLAM systems in Table 4.
+4.2. Physical Parameter Estimation
+Parameter values on mapped scenes.
+Table 1 compares
+the four sources on the labeled objects of Replica and Scan-
+Net. Our map gives the lowest error for density and Young’s
+modulus on both datasets. It reduces the density error by
+more than half against the best other source, and the mod-
+ulus error by 47% on Replica and 20% on ScanNet against
+VoMP, while it needs less than 2 s per scene beyond SLAM,
+against 26 s to 70 min for the others, as VoMP renders and
+encodes 150 views of every object.
+With each database
+alone or with SAM 2 masks instead of the ground-truth
+masks, our density stays the most accurate everywhere, as
+shown in the supplementary material. The reference ν is
+nearly constant across indoor materials, and VoMP, which
+predicts nearly every object as a stiff solid, matches it while
+its modulus error is large.
+Object mass on ABO-500.
+We follow the ABO-500 pro-
+tocol of NeRF2Physics [59]. ABO-500 provides 30 posed
+views of each object instead of a sequence to map, so our
+network h and fusion run on a voxel grid of the object into
+which the features of these views are lifted. To compare
+the density alone, every source multiplies its predicted den-
+sity by the same volume, carved from the NeRF depth and
+silhouettes, and by a factor for hollow and concave parts,
+either 0.6 as in NeRF2Physics or fitted for each source on
+the validation split. Table 1 shows that our map gives the
+lowest error in every metric under both factors.
+Object mass in real scenes.
+On the real captures, all
+sources use the mesh volume of each object and the fac-
+tors of ABO-500. Table 1 shows that our map gives the
+lowest ADE and ALDE under both factors, while the high-
+est MnRE is reached by PIXIE under the factor 0.6 and
+6
+
+
+NeRF2-
+Physics
+0.0 s
+2.0 s
+3.8 s
+6.7 s
+PIXIE
+VoMP
+Ours
+0.0 s
+0.5 s
+1.5 s
+3.0 s
+(a) Soft cushion, pressed
+(b) Rigid toilet, pushed
+Figure 3. Simulation with the estimated parameters of each source. (a) A Replica cushion on a sofa pressed with a force rising to 80 N. (b)
+A ScanNet toilet pushed from the right with a force rising to 20 N. Red marks the deformation, and the two panels use different time steps.
+Replica
+ScanNet
+ABO-500
+Time (ms)
+K=3
+K=10
+K=3
+K=10
+K=10
+K=50
+scene / ABO
+Method
+ρ
+E
+ρ
+E
+ρ
+E
+ρ
+E
+mass
+mass
+Before measurement
+0.357
+1.348
+0.357
+1.348
+0.290
+1.052
+0.290
+1.052
+1.248
+1.248
+–
+Kernel regression [54]
+0.389
+1.356
+0.298
+1.089
+0.370
+1.231
+0.301
+1.016
+0.971
+0.864
+0.02 / 0.20
+Nearest neighbors [6]
+0.427
+1.495
+0.362
+1.290
+0.381
+1.248
+0.340
+1.163
+1.152
+0.929
+0.03 / 0.29
+Harmonic propagation [64]
+0.336
+1.214
+0.280
+1.069
+0.297
+0.994
+0.289
+0.963
+1.093
+0.861
+0.16 / 10
+Robot Experimenter [16]
+0.747
+2.203
+0.397
+1.200
+0.542
+1.037
+0.405
+0.824
+1.037
+0.764
+105 / 108
+PUGS [47]
+0.638
+1.947
+0.292
+0.843
+0.515
+0.973
+0.327
+0.673
+1.132
+0.807
+0.02 / 0.22
+Ours
+0.305
+1.106
+0.251
+0.886
+0.258
+0.802
+0.225
+0.616
+1.099
+0.860
+0.03 / 0.87
+Table 2. Propagation of K measurements at the same random objects. ALDE of ρ and E on the unmeasured scene objects and of the mass
+on ABO-500, with the compared methods tuned on the other datasets. Before measurement is our fused estimate, and time is one update.
+by NeRF2Physics under the fitted factors. Most of the re-
+maining error comes from hollow objects such as the tissue
+boxes, the carton, and the cup, for which the map estimates
+the density of their material while their effective density is
+far lower because of the hollow interior.
+Simulation with the estimated parameters.
+Fig. 3 sim-
+ulates a cushion and a toilet of our maps with the param-
+eters of each source. Objects stiffer than 90 MPa are sim-
+ulated as rigid bodies, a stiffness between those of rubber
+and leather. The cushion yields and springs back with ours
+and those of PIXIE but stays rigid with those of VoMP and
+NeRF2Physics, and the toilet keeps its shape with ours and
+those of VoMP and NeRF2Physics but collapses with those
+of PIXIE. Each other source predicts a similar modulus for
+both objects and fits only one of them, while only ours fits
+both, with 104.9 Pa for the cushion and 1010.6 Pa for the toi-
+let. This matches their training data. The stiffness values in
+the training set of PIXIE lie far below measured values and
+those of VoMP mostly at 1 GPa or more, as the supplemen-
+tary material details. Our parameters also drive the simula-
+tion of the real room of Fig. 1, where pushed rigid objects
+topple and slide and a pressed pillow dents and recovers.
+4.3. Measurement Propagation and Selection
+We simulate each interaction by taking the reference value
+of the chosen object as its measurement, which on ABO-
+500 is its mass divided by 0.6 times the carved volume.
+Table 2 compares the propagation of K randomly chosen
+measurements, per scene on Replica and ScanNet and in to-
+tal on ABO-500. On the scenes our propagation gives the
+lowest density error in every column and the lowest modu-
+lus error in all but one. PUGS and the Robot Experimenter
+interpolate the measured values without a prior, so they are
+far less accurate with few measurements and come close to
+or exceed ours with ten. On ABO-500 the objects are unre-
+lated products rather than sets of objects in one scene, and
+their masses vary within a material, so the material term
+helps less and several other methods lower the error further.
+Table 3 compares the choice of the objects to measure,
+all with our propagation. Our selection gives the lowest
+error in eight of the ten columns, and with three mea-
+surements per scene it reduces the density error by 27%
+on Replica and ScanNet, against 15% and 11% for a ran-
+dom choice. Choosing the most uncertain objects is mostly
+worse than a random choice, as these are often isolated ob-
+jects. On the real captures, with only four to six weighed
+7
+
+
+Replica
+ScanNet
+ABO-500
+Time (ms)
+K=3
+K=10
+K=3
+K=10
+K=10
+K=50
+scene / ABO
+Method
+ρ
+E
+ρ
+E
+ρ
+E
+ρ
+E
+mass
+mass
+Random
+0.305
+1.106
+0.251
+0.886
+0.258
+0.802
+0.225
+0.616
+1.099
+0.860
+0.00 / 0.00
+Uncertainty sampling
+0.355
+1.317
+0.264
+0.910
+0.243
+0.761
+0.233
+0.596
+1.194
+0.996
+0.27 / 78
+Core-set [46]
+0.292
+1.056
+0.246
+0.904
+0.268
+0.883
+0.241
+0.654
+1.173
+0.949
+0.25 / 56
+Variance reduction
+0.302
+1.093
+0.243
+0.850
+0.219
+0.664
+0.227
+0.583
+0.955
+0.758
+0.69 / 168
+Robot Experimenter [16]
+0.311
+1.122
+0.246
+0.869
+0.271
+0.883
+0.232
+0.629
+1.132
+0.943
+2 659 / 32 846
+Ours
+0.259
+0.929
+0.234
+0.821
+0.212
+0.679
+0.220
+0.571
+0.974
+0.688
+2.1 / 1 010
+Table 3. Selection of the K objects to measure with our propagation, metrics as in Table 2. Time for 10 objects per scene, 300 on ABO-500.
+ATE RMSE (cm) ↓
+PSNR (dB) ↑
+Method
+Replica
+TUM
+ScanNet
+Replica
+TUM
+ScanNet
+FPS ↑
+Point-SLAM [44]
+0.47
+2.51
+10.86
+35.6
+21.3
+23.3
+0.42
+Loopy-SLAM [33]
+0.32
+2.92
+7.87
+19.3
+14.3
+12.5
+0.37
+SplaTAM [23]
+0.36
+3.26
+12.19
+34.2
+23.5
+18.8
+0.21
+MonoGS [35]
+0.31
+1.51
+18.13
+35.3
+17.8
+16.2
+0.68
+LoopSplat [61]
+0.25
+2.55
+7.28
+14.1
+12.9
+14.2
+0.65
+LEGO-SLAM [29]
+0.22
+2.23
+8.84
+37.0
+24.7
+21.2
+15.0
+Ours
+0.23
+2.24
+7.95
+36.0
+24.0
+20.9
+15.0
+Table 4. Tracking accuracy and rendering quality. Only our map
+also holds physical parameters. PSNR is measured online without
+post-run optimization, and FPS on Replica.
+Replica
+ScanNet
+Variant
+Acc↑
+ρ ↓
+E ↓
+ν ↓
+Acc↑
+ρ ↓
+E ↓
+ν ↓
+MLP only
+28.7
+0.993
+3.084
+0.030
+34.3
+0.794
+2.164
+0.026
+Prior only
+67.4
+0.362
+1.740
+0.016
+80.2
+0.395
+1.792
+0.016
+Fusion w/o σ
+77.9
+0.371
+1.246
+0.016
+66.9
+0.303
+1.241
+0.015
+Ours
+77.9
+0.360
+1.359
+0.022
+66.9
+0.290
+1.063
+0.017
+Table 5. Fusion ablation on the scene objects of Table 1.
+objects each, one measurement chosen by our selection low-
+ers the mass error of the others from 0.911 to 0.822, and the
+supplementary material gives the full tables.
+4.4. Tracking and Mapping
+Table 4 compares tracking and rendering with dense SLAM
+systems, which except LEGO-SLAM run below 1 FPS.
+Compared with LEGO-SLAM [29], PhysMap keeps the tra-
+jectory error within 0.01 cm on Replica and TUM and low-
+ers it on ScanNet, keeps the PSNR within 1 dB while part of
+the mapping time goes to the physics map, and runs at the
+same 15 FPS, so the physics map comes at almost no cost.
+The material probabilities of the map, reprojected into the
+new keyframe, give the loop registration a start that geomet-
+ric registration alone misses after a large drift. On ScanNet,
+where loops close often, this coarse registration lowers the
+mean trajectory error from 8.72 to 7.95 cm.
+4.5. Ablation and Further Analysis
+Fusion ablation.
+Table 5 compares our fusion with the
+network h alone, the category prior alone, and an average
+of the two with equal weights. The network alone is no
+more accurate than the appearance-based methods of Ta-
+ble 1, with a density error of 0.993 on Replica against 0.723
+for NeRF2Physics, so our accuracy comes from combining
+it with the prior. Motion blur and low light degrade the ap-
+pearance on ScanNet, so the prior alone gives the highest
+material accuracy there, while the fusion gives the most ac-
+curate density on both datasets and modulus on ScanNet.
+Robustness and online estimates.
+Under blur and noise
+the predicted deviation grows while the prediction stays
+within it, so the fusion relies more on the prior when the
+appearance degrades, as detailed in the supplementary ma-
+terial. During mapping, an object receives an estimate at the
+first online query that sees it, and over the 14 scenes 65% of
+the labeled objects have one after a quarter of the keyframes
+and 92% after half. These first estimates come from partial
+views, yet their density and modulus errors of 0.409 and
+1.273 are already below the final errors of the appearance-
+based methods on the same objects, and they reach 0.342
+and 1.265 at the end. Measuring three objects chosen by
+our selection at the third online query lowers the final den-
+sity and modulus errors of the others from 0.337 to 0.280
+and from 1.215 to 1.022, including those mapped later.
+4.6. Limitations and Future Work
+The network predicts the density of the material as if each
+object were solid, while a hollow object such as a box or
+a cup has a lower effective density, and the content of a
+container such as the water in a bottle changes its mass
+without being visible. Propagation can also wrongly carry
+the correction to look-alike objects that differ inside or in
+structure, such as an empty and a filled box in our real cap-
+tures. On the scenes the measurements are reference values,
+and Young’s modulus and Poisson’s ratio are compared only
+with reference values, since measuring them requires tests
+on cut samples of each material. Obtaining the measure-
+ments from contact during mapping and estimating friction,
+8
+
+
+which depends on the contact pair, are left to future work.
+5. Conclusion
+We presented PhysMap, which estimates the density,
+Young’s modulus, and Poisson’s ratio of every object during
+Gaussian splatting SLAM by fusing an appearance estimate
+with a category prior according to their uncertainty and by
+propagating measured values with a Gaussian process. It is
+more accurate than appearance-based methods at a fraction
+of their cost, so the map can be simulated while it is being
+built. Measuring three objects per scene chosen by the same
+process lowers the errors of the others by over 25%.
+References
+[1] Michael F Ashby and Lorna J Gibson. Cellular solids: struc-
+ture and properties.
+Press Syndicate of the University of
+Cambridge, Cambridge, UK, pages 175–231, 1997. 2, 5
+[2] Luca Barsellotti, Lorenzo Bianchi, Nicola Messina, Fabio
+Carrara, Marcella Cornia, Lorenzo Baraldi, Fabrizio Falchi,
+and Rita Cucchiara.
+Talking to dino:
+Bridging self-
+supervised vision backbones with language for open-
+vocabulary segmentation. In 2025 IEEE/CVF International
+Conference on Computer Vision (ICCV), pages 22025–
+22035. IEEE, 2025. 2, 4
+[3] Jeannette Bohg, Karol Hausman, Bharath Sankaran, Oliver
+Brock,
+Danica Kragic,
+Stefan Schaal,
+and Gaurav S
+Sukhatme. Interactive perception: Leveraging action in per-
+ception and perception in action.
+IEEE Transactions on
+Robotics, 33(6):1273–1291, 2017. 2, 3
+[4] Carlos Campos, Richard Elvira, Juan J G´omez Rodr´ıguez,
+Jos´e MM Montiel, and Juan D Tard´os.
+Orb-slam3: An
+accurate open-source library for visual, visual–inertial, and
+multimap slam. IEEE transactions on robotics, 37(6):1874–
+1890, 2021. 1
+[5] Samarth Chopra, Jing Liang, Gershom Seneviratne, and
+Dinesh Manocha.
+Physgs:
+Bayesian-inferred gaussian
+splatting for physical property estimation.
+arXiv preprint
+arXiv:2511.18570, 2025. 3, 6, 10
+[6] Thomas Cover and Peter Hart. Nearest neighbor pattern clas-
+sification. IEEE transactions on information theory, 13(1):
+21–27, 1967. 7, 10, 11
+[7] Brian Curless and Marc Levoy. A volumetric method for
+building complex models from range images. In Proceedings
+of the 23rd annual conference on Computer graphics and
+interactive techniques, pages 303–312, 1996. 3, 7
+[8] Rishit Dagli, Donglai Xiang, Vismay Modi, Charles Loop,
+Clement Fuji Tsang, Anka He Chen, Anita Hu, Gavriel
+State, David IW Levin, and Maria Shugrina. Vomp: Predict-
+ing volumetric mechanical property fields. arXiv preprint
+arXiv:2510.22975, 2025. 2, 3, 5, 6, 1, 7, 11
+[9] Angela Dai, Angel X Chang, Manolis Savva, Maciej Hal-
+ber, Thomas Funkhouser, and Matthias Nießner. Scannet:
+Richly-annotated 3d reconstructions of indoor scenes.
+In
+Proceedings of the IEEE Conference on Computer Vision
+and Pattern Recognition, 2017. 5
+[10] Department of Engineering, University of Cambridge. Ma-
+terials data book, 2011. 5
+[11] Laura Downs, Anthony Francis, Nate Koenig, Brandon Kin-
+man, Ryan Hickman, Krista Reymann, Thomas B McHugh,
+and Vincent Vanhoucke. Google scanned objects: A high-
+quality dataset of 3d scanned household items. In 2022 in-
+ternational conference on robotics and automation (ICRA),
+pages 2553–2560. Ieee, 2022. 5
+[12] Jensen Gao, Bidipta Sarkar, Fei Xia, Ted Xiao, Jiajun Wu,
+Brian Ichter, Anirudha Majumdar, and Dorsa Sadigh. Phys-
+ically grounded vision-language models for robotic manipu-
+lation. In 2024 IEEE International Conference on Robotics
+and Automation (ICRA), pages 12462–12469. IEEE, 2024. 2
+[13] Xiangjun Gao, Xiaoyu Li, Yiyu Zhuang, Qi Zhang, Wenbo
+Hu, Chaopeng Zhang, Yao Yao, Ying Shan, and Long Quan.
+Mani-gs: Gaussian splatting manipulation with triangular
+mesh.
+In 2025 IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 21392–21402.
+IEEE, 2025. 2
+[14] Seongbo Ha, Jiung Yeon, and Hyeonwoo Yu. Rgbd gs-icp
+slam.
+In European conference on computer vision, pages
+180–197. Springer, 2024. 1, 3
+[15] Seongbo Ha, Sibaek Lee, Kyungsu Kang, Joonyeol Choi, Se-
+ungjun Tak, and Hyeonwoo Yu.
+Langgs-slam: Real-time
+language-feature gaussian splatting slam.
+arXiv preprint
+arXiv:2602.06991, 2026. 2
+[16] Iain Haughton, Edgar Sucar, Andre Mouton, Edward Johns,
+and Andrew J Davison. Real-time mapping of physical scene
+properties with an autonomous robot experimenter. arXiv
+preprint arXiv:2210.17325, 2022. 3, 7, 8, 10, 11
+[17] Kaiming He, Georgia Gkioxari, Piotr Doll´ar, and Ross Gir-
+shick. Mask r-cnn. In Proceedings of the IEEE international
+conference on computer vision, pages 2961–2969, 2017. 3
+[18] Tianyu Huang, Haoze Zhang, Yihan Zeng, Zhilu Zhang, Hui
+Li, Wangmeng Zuo, and Rynson WH Lau. Dreamphysics:
+Learning physics-based 3d dynamics with video diffusion
+priors. arXiv preprint arXiv:2406.01476, 2024. 3
+[19] Hanxiao Jiang, Hao-Yu Hsu, Kaifeng Zhang, Hsin-Ni Yu,
+Shenlong Wang, and Yunzhu Li.
+Phystwin:
+Physics-
+informed reconstruction and simulation of deformable ob-
+jects from videos. In 2025 IEEE/CVF International Confer-
+ence on Computer Vision (ICCV), pages 7219–7230. IEEE,
+2025. 2, 3
+[20] Ying Jiang, Chang Yu, Tianyi Xie, Xuan Li, Yutao Feng,
+Huamin Wang, Minchen Li, Henry Lau, Feng Gao, Yin
+Yang, et al. Vr-gs: A physical dynamics-aware interactive
+gaussian splatting system in virtual reality.
+In ACM SIG-
+GRAPH 2024 conference papers, pages 1–1, 2024. 2
+[21] Sanghun Jung, Jingjing Zheng, Ke Zhang, Nan Qiao, Al-
+bert YC Chen, Lu Xia, Chi Liu, Yuyin Sun, Xiao Zeng,
+Hsiang-Wei Huang, Byron Boots, Min Sun, and Cheng-Hao
+Kuo. Details matter for indoor open-vocabulary 3d instance
+segmentation.
+In Proceedings of the IEEE/CVF Interna-
+tional Conference on Computer Vision, 2025. 4
+[22] Saimouli Katragadda, Cho-Ying Wu, Yuliang Guo, Xinyu
+Huang, Guoquan Huang, and Liu Ren.
+Online language
+splatting. In 2025 IEEE/CVF International Conference on
+9
+
+
+Computer Vision (ICCV), pages 25882–25892. IEEE, 2025.
+2
+[23] Nikhil Keetha, Jay Karhade, Krishna Murthy Jatavallab-
+hula, Gengshan Yang, Sebastian Scherer, Deva Ramanan,
+and Jonathon Luiten. Splatam: Splat, track & map 3d gaus-
+sians for dense rgb-d slam. In 2024 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+21357–21366. IEEE, 2024. 1, 8
+[24] Marc C Kennedy and Anthony O’Hagan. Bayesian calibra-
+tion of computer models. Journal of the Royal Statistical
+Society: Series B (Statistical Methodology), 63(3):425–464,
+2001. 2, 5
+[25] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+George Drettakis, et al. 3d gaussian splatting for real-time
+radiance field rendering. ACM Trans. Graph., 42(4):139–1,
+2023. 1, 3
+[26] Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao,
+Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer White-
+head, Alexander C Berg, Wan-Yen Lo, et al. Segment any-
+thing. In 2023 IEEE/CVF international conference on com-
+puter vision (ICCV), pages 3992–4003. IEEE, 2023. 1
+[27] Andreas Krause, Ajit Singh, and Carlos Guestrin.
+Near-
+optimal sensor placements in gaussian processes: Theory,
+efficient algorithms and empirical studies. Journal of Ma-
+chine Learning Research, 9(2), 2008. 3, 5
+[28] Long Le, Ryan Lucas, Chen Wang, Chuhao Chen, Dinesh Ja-
+yaraman, Eric Eaton, and Lingjie Liu. Pixie: Fast and gener-
+alizable supervised learning of 3d physics from pixels. arXiv
+preprint arXiv:2508.17437, 2025. 2, 3, 6, 1, 7, 11
+[29] Sibaek Lee, Seongbo Ha, Kyeongsu Kang, Joonyeol Choi,
+Seungjun Tak, and Hyeonwoo Yu. Lego-slam: Language-
+embedded gaussian optimization slam.
+arXiv preprint
+arXiv:2511.16144, 2025. 1, 2, 3, 8
+[30] Xuan Li, Yi-Ling Qiao, Peter Yichen Chen, Krishna Murthy
+Jatavallabhula, Ming Lin, Chenfanfu Jiang, and Chuang
+Gan.
+Pac-nerf: Physics augmented continuum neural ra-
+diance fields for geometry-agnostic system identification.
+arXiv preprint arXiv:2303.05512, 2023. 2, 3
+[31] Yue Li, Qi Ma, Runyi Yang, Huapeng Li, Mengjiao Ma,
+Bin Ren, Nikola Popovic, Nicu Sebe, Ender Konukoglu,
+Theo Gevers, et al.
+Scenesplat: Gaussian splatting-based
+scene understanding with vision-language pretraining.
+In
+2025 IEEE/CVF International Conference on Computer Vi-
+sion (ICCV), pages 4961–4972. IEEE, 2025. 2
+[32] Yuchen Lin, Chenguo Lin, Jianjin Xu, and Yadong Mu.
+Omniphysgs: 3d constitutive gaussians for general physics-
+based dynamics generation. In International Conference on
+Learning Representations, pages 70160–70187, 2025. 3
+[33] Lorenzo Liso,
+Erik Sandstr¨om,
+Vladimir Yugay,
+Luc
+Van Gool, and Martin R Oswald. Loopy-slam: Dense neural
+slam with loop closures. In Proceedings of the IEEE/CVF
+conference on computer vision and pattern recognition,
+pages 20363–20373, 2024. 8
+[34] Fangfu Liu, Hanyang Wang, Shunyu Yao, Shengjun Zhang,
+Jie Zhou, and Yueqi Duan. Physics3d: Learning physical
+properties of 3d gaussians via video diffusion. arXiv preprint
+arXiv:2406.04338, 2024. 3
+[35] Hidenobu Matsuki, Riku Murai, Paul HJ Kelly, and An-
+drew J Davison. Gaussian splatting slam. In 2024 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 18039–18048. IEEE, 2024. 1, 8
+[36] MatWeb, LLC. MatWeb: Online materials information re-
+source. https://www.matweb.com, 2025. 5
+[37] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2021.
+1
+[38] Ben Moran, Mauro Comi, Arunkumar Byravan, Steven Bo-
+hez, Tom Erez, Zhibin Li, and Leonard Hasenclever. Splat-
+ting physical scenes: End-to-end real-to-sim from imperfect
+robot data. arXiv preprint arXiv:2506.04120, 2025. 3
+[39] Anastasiya Pechko, Piotr Borycki, Joanna Waczy´nska,
+Daniel Barczyk, Agata Szyma´nska, Sławomir Tadeja, and
+Przemysław Spurek. Gs-verse: Mesh-based gaussian splat-
+ting for physics-aware interaction in virtual reality. arXiv
+preprint arXiv:2510.11878, 2025. 2
+[40] Minghan Qin, Wanhua Li, Jiawei Zhou, Haoqian Wang, and
+Hanspeter Pfister. Langsplat: 3d language gaussian splatting.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 20051–20060, 2024.
+2
+[41] Ri-Zhao Qiu, Ge Yang, Weijia Zeng, and Xiaolong Wang.
+Feature splatting: Language-driven physics-based scene syn-
+thesis and editing. arXiv preprint arXiv:2404.01223, 2024.
+2
+[42] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang
+Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman
+R¨adle, Chloe Rolland, Laura Gustafson, et al. Sam 2: Seg-
+ment anything in images and videos. In International Con-
+ference on Learning Representations, pages 28085–28128,
+2025. 5
+[43] Robert J Ross et al. Wood handbook: wood as an engineering
+material. USDA Forest Service, Forest Products Laboratory,
+General Technical Report FPL-GTR-190, 190, 2010. 2, 5
+[44] Erik Sandstr¨om, Yue Li, Luc Van Gool, and Martin R Os-
+wald. Point-slam: Dense neural point cloud-based slam. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, pages 18433–18444, 2023. 8
+[45] Maximilian Seitzer, Arash Tavakoli, Dimitrije Antic, and
+Georg Martius. On the pitfalls of heteroscedastic uncertainty
+estimation with probabilistic neural networks. arXiv preprint
+arXiv:2203.09168, 2022. 6, 1
+[46] Ozan Sener and Silvio Savarese. Active learning for convolu-
+tional neural networks: A core-set approach. arXiv preprint
+arXiv:1708.00489, 2017. 3, 8, 7, 10, 11
+[47] Yinghao Shuai, Ran Yu, Yuantao Chen, Zijian Jiang, Xi-
+aowei Song, Nan Wang, Jv Zheng, Jianzhu Ma, Meng Yang,
+Zhicheng Wang, et al. Pugs: Zero-shot physical understand-
+ing with gaussian splatting. In 2025 IEEE International Con-
+ference on Robotics and Automation (ICRA), pages 4478–
+4485. IEEE, 2025. 3, 7, 10, 11
+[48] Oriane Sim´eoni, Huy V Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+10
+
+
+Marc Szafraniec, Seungeun Yi, Micha¨el Ramamonjisoa,
+et al. Dinov3. arXiv preprint arXiv:2508.10104, 2025. 2,
+3
+[49] Trevor Standley, Ozan Sener, Dawn Chen, and Silvio
+Savarese.
+image2mass: Estimating the mass of an object
+from its image.
+In Conference on Robot Learning, pages
+324–333, 2017. 10
+[50] Julian Straub, Thomas Whelan, Lingni Ma, Yufan Chen, Erik
+Wijmans, Simon Green, Jakob J Engel, Raul Mur-Artal, Carl
+Ren, Shobhit Verma, et al. The replica dataset: A digital
+replica of indoor spaces. arXiv preprint arXiv:1906.05797,
+2019. 5
+[51] J¨urgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram
+Burgard, and Daniel Cremers. A benchmark for the evalua-
+tion of rgb-d slam systems. In 2012 IEEE/RSJ international
+conference on intelligent robots and systems, pages 573–580.
+IEEE, 2012. 5
+[52] Edgar Sucar, Shikun Liu, Joseph Ortiz, and Andrew J Davi-
+son. imap: Implicit mapping and positioning in real-time.
+In 2021 IEEE/CVF International Conference on Computer
+Vision (ICCV), pages 6209–6218. IEEE, 2021. 1
+[53] The Engineering ToolBox.
+The engineering toolbox.
+https://www.engineeringtoolbox.com, 2024. 5,
+1
+[54] Geoffrey S Watson. Smooth regression analysis. Sankhy¯a:
+The Indian Journal of Statistics, Series A, pages 359–372,
+1964. 7, 10, 11
+[55] Chong Xia, Kai Zhu, Zizhuo Wang, Fangfu Liu, Zhizheng
+Zhang, and Yueqi Duan.
+Simrecon: Simready composi-
+tional scene reconstruction from real videos. arXiv preprint
+arXiv:2603.02133, 2026. 3
+[56] Hongchi Xia, Chih-Hao Lin, Hao-Yu Hsu, Quentin Leboutet,
+Katelyn Gao, Michael Paulitsch, Benjamin Ummenhofer,
+and Shenlong Wang.
+Holoscene: Simulation-ready inter-
+active 3d worlds from a single video. Advances in Neural
+Information Processing Systems, 38:32501–32524, 2026. 3
+[57] Tianyi Xie, Zeshun Zong, Yuxing Qiu, Xuan Li, Yutao Feng,
+Yin Yang, and Chenfanfu Jiang.
+Physgaussian: Physics-
+integrated 3d gaussians for generative dynamics. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 4389–4398, 2024. 2
+[58] Mingqiao Ye, Martin Danelljan, Fisher Yu, and Lei Ke.
+Gaussian grouping: Segment and edit anything in 3d scenes.
+In European conference on computer vision, pages 162–179.
+Springer, 2024. 2
+[59] Albert J Zhai, Yuan Shen, Emily Y Chen, Gloria X Wang,
+Xinlei Wang, Sheng Wang, Kaiyu Guan, and Shenlong
+Wang.
+Physical property understanding from language-
+embedded feature fields.
+In 2024 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+28296–28305. IEEE, 2024. 2, 3, 5, 6, 7, 10, 11
+[60] Shijie Zhou, Haoran Chang, Sicheng Jiang, Zhiwen Fan, Ze-
+hao Zhu, Dejia Xu, Pradyumna Chari, Suya You, Zhangyang
+Wang, and Achuta Kadambi. Feature 3dgs: Supercharging
+3d gaussian splatting to enable distilled feature fields. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, pages 21676–21685, 2024. 2
+[61] Liyuan Zhu, Yue Li, Erik Sandstr¨om, Shengyu Huang, Kon-
+rad Schindler, and Iro Armeni. Loopsplat: Loop closure by
+registering 3d gaussian splats. In 2025 International Confer-
+ence on 3D Vision (3DV), pages 156–167. IEEE, 2025. 8
+[62] Siting Zhu, Guangming Wang, Hermann Blum, Jiuming Liu,
+Liang Song, Marc Pollefeys, and Hesheng Wang. Sni-slam:
+Semantic neural implicit slam. In 2024 IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 21167–21177. IEEE, 2024. 1, 2
+[63] Siting Zhu, Renjie Qin, Guangming Wang, Jiuming Liu, and
+Hesheng Wang. Semgauss-slam: Dense semantic gaussian
+splatting slam. In 2025 IEEE/RSJ International Conference
+on Intelligent Robots and Systems (IROS), pages 21174–
+21181. IEEE, 2025. 1, 2
+[64] Xiaojin Zhu, Zoubin Ghahramani, and John D Lafferty.
+Semi-supervised learning using gaussian fields and harmonic
+functions. In Proceedings of the 20th International confer-
+ence on Machine learning (ICML-03), pages 912–919, 2003.
+7, 10, 11
+[65] Zihan Zhu, Songyou Peng, Viktor Larsson, Weiwei Xu, Hu-
+jun Bao, Zhaopeng Cui, Martin R Oswald, and Marc Polle-
+feys. Nice-slam: Neural implicit scalable encoding for slam.
+In 2022 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 12776–12786. IEEE, 2022.
+1, 5
+11
+
+
+PhysMap: Online Gaussian Splatting Mapping of Physical Parameters for
+Interactive Scenes
+Supplementary Material
+This supplementary material gives the details that the
+main paper leaves out. Sec. A gives further details of the
+method, Sec. B describes the data and the evaluation pro-
+tocols together with our real-world captures, and Sec. C re-
+ports further results and the full tables.
+A. Method Details
+A.1. Network h and Training Data
+The network h predicts 15 material classes and their param-
+eters from DINOv3 ViT-L/16 patch features and is trained
+on three sources. The first is the GVM set of VoMP [8],
+1,553 objects made of 3,555 parts, each labeled with a ma-
+terial and its values. We render each object from 48 views,
+or from 144 views if its main material is rare. The second
+is PIXIEVERSE [28], from which we use the 751 objects
+of four indoor categories rendered from 200 views each to
+add the rubber and thin metal objects that are rare in the first
+source. For both, the features are lifted to object voxels and
+averaged over the views, and a training sample is the aver-
+aged feature of one voxel. The third is a set of object images
+generated with FLUX.1-dev and segmented with SAM [26]
+to cover materials that are rare in 3D asset collections. Its
+samples are the features of single patches, and it is used
+for training only. GVM keeps its official split and PIXIEV-
+ERSE is split 90/5/5 by object, so that validation and test
+objects share no group with the training objects.
+The values of the two 3D sources lean in opposite di-
+rections. The moduli of PIXIEVERSE are presets of its
+simulator and lie up to 700 times below measured values.
+GVM gives at least 1 GPa to 90% of the 3,555 parts we use.
+Even its fabric and leather parts, such as the covers of sofas
+and armchairs, are labeled at about 0.1 GPa, 60 to 70 times
+the foam reference in Table S5. This is consistent with the
+soft predictions of PIXIE and the stiff predictions of VoMP
+in Fig. 3 of the main paper. We therefore keep only the
+material labels of PIXIEVERSE and sample its values, like
+those of the generated images, from the material ranges of
+the Engineering ToolBox [53]. Training batches are bal-
+anced over classes, then over objects, then over samples, so
+that the many stiff parts of GVM do not outweigh the soft
+classes. With this balance the predicted class distribution
+approximates the class likelihood up to a constant, so its
+product with the category prior in Eq. (3) of the main paper
+acts as a posterior.
+The network normalizes its input with a layer normaliza-
+tion and passes it through a three-layer trunk of 512 units
+with layer normalization, GELU, and a dropout of 0.1. One
+head gives the 15 class logits, and the other gives for every
+class a mean and a log-variance of (log ρ, log E, ν), with
+ν bounded to (0, 0.5) by a scaled sigmoid.
+For a sam-
+ple of ground-truth class c∗with standardized targets zd,
+d = 1, 2, 3, let ˆµd and sd be the predicted mean and stan-
+dard deviation at the slot of c∗in the same units. The loss
+is the cross-entropy plus the β-weighted Gaussian negative
+log-likelihood [45]
+L = −log p(c∗)+ 1
+3
+3
+X
+d=1
+sg
+ s2β
+d
+(ˆµd −zd)2
+2s2
+d
++ 1
+2 log s2
+d
+
+,
+(S1)
+where p is the predicted class distribution, sg stops the gra-
+dient, and β = 0.5. The log-variance is clipped to [−6, 4]
+so that sd stays between 0.05 and 7.4 and cannot collapse to
+zero. After training, the deviation used by the map is
+σ = τ s,
+τ = 1
+2 Q0.95
+|ˆµlog E −ylog E|
+slog E
+
+,
+(S2)
+where s is the predicted deviation and y the target in the
+original units, and Q0.95 is the 95% quantile over the held-
+out objects. The resulting τ = 2.60 scales all three param-
+eters, and two scaled deviations cover 95% of the held-out
+errors of log E. The class temperature T = 1.5 minimizes
+the negative log-likelihood of the classes on the validation
+objects.
+The network is trained with AdamW at a learning rate
+of 3 × 10−4 with cosine decay and a weight decay of 10−4
+for 40 epochs of 200 batches of 4,096 samples, with a label
+smoothing of 0.05. We keep the epoch with the lowest sum
+of the class-averaged error rate and the mean absolute errors
+of log ρ, log E, and ν/0.05 on the validation objects. Since
+the features within one part or object are nearly identical, at
+most 200 samples are drawn from each. The training split
+holds 455,317 GVM, 139,800 PIXIEVERSE, and 90,000
+generated samples.
+A.2. Physics Map on the Gaussians
+We set τd = 6 cm and τα = 0.1 for the visibility test of
+Sec. 3.2 of the main paper. For the object votes, each Gaus-
+sian keeps eight slots instead of a count for every object,
+and each slot holds one object and its number of votes. A
+vote for an object without a slot takes over the slot with
+the fewest votes and adds one to its count. In a synthetic
+test with 25% of the votes spread at random over 40 ob-
+jects, this gives the same assignment as counting every ob-
+1
+
+
+ject. Only objects with at least 20 assigned Gaussians re-
+ceive an estimate. The object estimates are recomputed ev-
+ery 10 keyframes during mapping and once more at the end
+of the sequence, and the accumulation takes 2 to 8 ms per
+keyframe.
+Each Gaussian also receives its own values from the fu-
+sion with the prior of its object. For a Gaussian gi of object
+o with the accumulated distribution pi, means µi,c, and de-
+viations σi,c of Eq. (1) of the main paper,
+ci = arg max
+c∈C pi(c) πo(c),
+θi =
+σ−2
+i,ci ⊙µi,ci + r−2
+o
+⊙mo
+σ−2
+i,ci + r−2
+o
+,
+(S3)
+with the category prior πo, mo, and ro of the object. Gaus-
+sians of the background and of objects with fewer than 20
+Gaussians use ci = arg maxc pi(c) and θi = µi,ci without
+a prior. These per-Gaussian values give the cell densities of
+the ABO-500 protocol in Sec. B.3.
+A.3. Category Prior
+The vocabulary contains 82 common object names, 47 of
+which are annotation classes of Replica or ScanNet. Names
+that match an annotation class exactly cover 76% of the la-
+beled objects on Replica and 77% on ScanNet. The prior
+table is generated with a large language model from gen-
+eral engineering knowledge, without access to the reference
+values of Sec. B.2, and kept fixed. It assigns each name a
+distribution over the 15 material classes, a range of log10 E,
+and a range of log10 ρ, and the range of ν follows from the
+ν ranges of its materials weighted by this distribution. On
+the 270 labeled objects whose ground-truth class is in the
+vocabulary, the most likely material of the table matches
+the labeled material for 70% of the objects. The center of
+the table range differs from the reference value by 0.55 dex
+in the median for Young’s modulus, a factor of 3.5, and by
+0.11 dex for density, and 24% and 8% of the references lie
+outside the range.
+The table gives a range for each parameter without a
+stated confidence. To fuse it in closed form with the normal
+estimate of the network, we treat it as a normal distribution
+centered on the range with the half-width as its standard de-
+viation, and this choice is not tuned. Table S1 scales this
+standard deviation by a factor k. For every k from 0.5 to
+4, the density and modulus errors stay below those of the
+appearance-based methods in Table 1 of the main paper.
+Table S2 lists the 82 names with their entries. Every class
+receives an additional weight of 0.01 before the material
+distribution of a name is normalized, so that no material is
+excluded.
+The text embedding tj of a name in Eq. (2) of the
+main paper is the normalized average over five prompt tem-
+plates, each encoded by the CLIP ViT-B/16 text encoder
+Replica
+ScanNet
+k
+ρ
+E
+ν
+ρ
+E
+ν
+0.5
+0.350
+1.377
+0.021
+0.322
+1.201
+0.016
+1 (ours)
+0.360
+1.359
+0.022
+0.290
+1.063
+0.017
+2
+0.394
+1.291
+0.023
+0.324
+0.979
+0.018
+4
+0.426
+1.298
+0.024
+0.362
+0.978
+0.018
+Table S1. Sensitivity to the width of the category prior, whose
+standard deviation is k times the half-width of its range. ALDE of
+ρ and E and MAE of ν on the objects of Table 1 of the main paper.
+and mapped into the space of the DINOv3 ViT-L/16 patch
+features by the released projection of Talk2DINO [2]. The
+object feature ¯fo is the normalized mean of the normalized
+patch features at the visible Gaussians that fall into the mask
+of the object.
+The prior of an object mixes the table entries of its five
+most likely names Jo with the renormalized weights wj =
+qo(j)/ P
+j′∈Jo qo(j′) of Eq. (2) of the main paper. With the
+material distribution πj of name j and its range [lj,d, uj,d]
+of parameter d,
+πo = P
+j∈Jo wj πj,
+mo,d = P
+j∈Jo wj 1
+2(lj,d + uj,d),
+ro,d = max
+  P
+j∈Jo wj 1
+2(uj,d −lj,d), rmin
+d
+
+,
+(S4)
+where the minimum half-widths rmin
+d
+are 0.15 for log ρ, 0.3
+for log E, and 0.03 for ν.
+A.4. Support Relation
+The object process keeps the 3D extent of each object in a
+gravity-aligned frame, the range of its points between the
+2nd and 98th percentiles along each axis. Another object
+qualifies as a supporting candidate when the bottom of the
+object lies above the bottom of the candidate by at least
+min(max(5 cm, 0.25h), 0.5h) for a candidate of height h
+and at most 15 cm above its top, and when at least half of
+the footprint of the object lies inside the footprint of the
+candidate enlarged by 5 cm. This excludes neighbors on the
+same floor and chairs pushed under a table. Thin objects
+on walls, whose thinnest axis is horizontal and below 6 cm,
+take no part. With ground-truth instance maps, objects of
+wall-mounted classes such as pictures, windows, and doors
+are also excluded by their class.
+After each keyframe, the object process selects at most
+one supporting candidate for every observed object. The
+supporting object is set once the same candidate is selected
+in 3 of the last 5 keyframes that observe the object and is
+removed once 3 of the last 5 find no candidate.
+Table S3 removes the support term of Eq. (2) of the main
+paper by setting λ = 0. The row with λ = 0 is computed
+2
+
+
+Name
+Materials
+log10 E
+log10 ρ
+sofa
+Fa .70 Le .30
+5.5–7.7
+2.1–2.6
+armchair
+Fa .60 Le .30 Wd .10
+5.5–7.7
+2.1–2.6
+chair
+Wd .40 Fa .25 Pl .20 Le .10 Al .05
+6.0–10.5
+2.3–3.0
+stool
+Wd .50 Fa .25 Pl .15 Al .10
+6.0–10.5
+2.3–3.0
+bench
+Wd .70 Fa .20 Al .10
+8.0–10.5
+2.5–3.0
+ottoman
+Fo .40 Fa .40 Le .20
+5.0–7.0
+2.0–2.5
+table
+Wd .70 Gl .15 Al .10 Pl .05
+9.0–10.8
+2.6–3.0
+coffee table
+Wd .70 Gl .20 Al .10
+9.0–10.8
+2.6–3.0
+side table
+Wd .70 Gl .15 Al .15
+9.0–10.8
+2.6–3.0
+desk
+Wd .80 Al .10 Pl .10
+9.0–10.5
+2.6–3.0
+nightstand
+Wd .90 Pl .10
+9.0–10.5
+2.6–3.0
+cabinet
+Wd .80 Al .10 Pl .10
+9.0–10.5
+2.6–3.0
+shelf
+Wd .70 Al .20 Pl .10
+9.0–10.8
+2.6–3.0
+bookshelf
+Wd .90 Al .10
+9.0–10.5
+2.6–3.0
+cushion
+Fo .70 Fa .25 Le .05
+4.0–5.7
+1.6–2.1
+pillow
+Fo .70 Fa .30
+4.0–5.7
+1.6–2.1
+blanket
+Fa .95
+4.5–6.0
+1.9–2.5
+mattress
+Fo .80 Fa .20
+4.0–5.7
+1.6–2.1
+bed
+Fa .70 Wd .30
+4.5–6.5
+1.9–2.5
+curtain
+Fa .95
+5.0–6.5
+2.0–2.5
+rug
+Fa .95
+5.5–7.0
+2.3–2.6
+towel
+Fa .95
+4.5–6.0
+2.0–2.5
+clothes
+Fa .90 Le .10
+4.5–6.0
+2.0–2.5
+bag
+Fa .50 Le .30 Pl .20
+6.0–8.0
+2.3–2.8
+backpack
+Fa .70 Pl .20 Le .10
+6.0–8.0
+2.3–2.8
+shoes
+Le .50 Fa .30 Ru .20
+6.0–8.0
+2.5–3.0
+lamp
+Fa .35 Al .25 Gl .20 Pl .20
+8.0–10.5
+2.4–3.0
+ceiling light
+Gl .40 Al .30 Pl .30
+9.0–11.0
+2.8–3.4
+blinds
+Pl .50 Al .30 Fa .20
+8.5–10.5
+2.6–3.0
+window
+Gl .80 Wd .10 Al .10
+10.0–11.0
+3.3–3.5
+door
+Wd .80 Al .10 Gl .10
+9.0–10.5
+2.6–3.0
+mirror
+Gl .90
+10.0–11.0
+3.3–3.5
+picture frame
+Wd .40 Pa .30 Gl .20 Al .10
+8.5–10.5
+2.5–3.0
+whiteboard
+Pl .50 Al .30 Gl .20
+9.0–10.5
+2.6–3.0
+television
+Pl .60 Gl .30 Al .10
+9.5–11.0
+2.8–3.2
+monitor
+Pl .70 Gl .30
+9.5–11.0
+2.8–3.2
+keyboard
+Pl .90
+9.0–9.7
+2.9–3.1
+book
+Pa .90 Le .10
+8.0–9.7
+2.7–3.0
+box
+Pa .70 Pl .20 Wd .10
+8.0–9.7
+2.3–2.9
+cardboard box
+Pa .95
+8.0–9.5
+2.3–2.8
+tissue box
+Pa .80 Pl .20
+8.0–9.5
+2.3–2.8
+Name
+Materials
+log10 E
+log10 ρ
+basket
+Or .50 Pl .30 Al .20
+8.0–9.5
+2.5–3.0
+laundry basket
+Pl .80 Or .20
+8.5–9.7
+2.8–3.0
+trash bin
+Pl .70 Al .30
+8.5–10.5
+2.9–3.4
+bottle
+Pl .50 Gl .50
+9.0–11.0
+2.9–3.4
+vase
+Ce .60 Gl .30 Sn .10
+9.5–11.0
+3.3–3.5
+potted plant
+Or .80 Ce .20
+6.5–8.0
+2.5–3.0
+plant stand
+Wd .50 Al .50
+9.0–11.0
+2.6–3.4
+pot
+Ce .60 Pl .20 Al .20
+9.0–11.0
+3.0–3.4
+plate
+Ce .80 Gl .10 Pl .10
+9.5–11.0
+3.3–3.5
+bowl
+Ce .70 Gl .20 Pl .10
+9.5–11.0
+3.3–3.5
+cup
+Ce .70 Gl .20 Pl .10
+9.5–11.0
+3.3–3.5
+candle
+Or .90
+6.0–7.0
+2.9–3.0
+clock
+Pl .60 Al .20 Wd .20
+9.0–11.0
+2.9–3.4
+scale
+Pl .60 Gl .20 Al .20
+9.0–11.0
+2.9–3.4
+refrigerator
+St .80 Pl .20
+10.0–11.5
+3.3–3.9
+microwave
+St .70 Pl .30
+10.0–11.5
+3.3–3.9
+toaster
+St .70 Pl .30
+10.0–11.5
+3.3–3.9
+toaster oven
+St .80 Gl .20
+10.0–11.5
+3.3–3.9
+sink
+Ce .60 St .40
+10.0–11.5
+3.3–3.9
+toilet
+Ce .95
+10.0–11.0
+3.3–3.5
+bathtub
+Ce .60 Pl .40
+10.0–11.0
+3.0–3.5
+dish rack
+St .60 Pl .40
+9.5–11.5
+2.9–3.9
+guitar
+Wd .90
+9.0–10.5
+2.6–2.9
+guitar case
+Pl .50 Fa .50
+8.0–9.5
+2.5–3.0
+bicycle
+Al .60 St .40
+10.5–11.5
+3.4–3.9
+ball
+Ru .70 Le .30
+6.0–7.5
+2.0–3.0
+toy
+Pl .50 Ru .30 Fa .20
+6.0–9.5
+2.0–3.0
+crate
+Al .50 Pl .30 Wd .20
+9.0–11.0
+2.6–3.5
+pallet
+Wd .80 Pl .20
+9.5–10.5
+2.6–3.0
+container
+St .50 Pl .50
+9.0–11.5
+2.9–3.9
+drum
+St .60 Pl .40
+9.0–11.5
+2.9–3.9
+bucket
+Pl .80 Al .20
+9.0–10.8
+2.9–3.4
+traffic cone
+Ru .60 Pl .40
+7.0–9.5
+2.9–3.1
+ladder
+Al .70 Wd .30
+10.0–11.0
+2.6–3.4
+railing
+St .60 Al .30 Wd .10
+10.0–11.5
+2.6–3.9
+statue
+Sn .50 Br .30 Ce .20
+10.0–11.3
+3.2–3.9
+fruit
+Or .95
+6.0–7.5
+2.9–3.1
+spatula
+Pl .50 St .30 Wd .20
+9.0–11.5
+2.9–3.9
+spoon
+St .70 Pl .30
+9.0–11.5
+2.9–3.9
+fork
+St .80 Pl .20
+9.0–11.5
+2.9–3.9
+cutting board
+Wd .70 Pl .30
+9.0–10.5
+2.6–3.0
+Table S2. Category prior table. Each name lists its material distribution and the ranges of log10 E with E in Pa and of log10 ρ with ρ in
+kg/m3. Al aluminum, St steel, Br bronze and brass, Pl plastic, Wd wood, Pa cardboard and paper, Gl glass, Fa fabric, Le leather, Ru rubber,
+Ce ceramic, Sn stone, Co concrete, Or organic, Fo foam.
+Replica
+ScanNet
+Acc
+ρ
+E
+ν
+Acc
+ρ
+E
+ν
+λ = 0
+66.3
+0.455
+1.423
+0.019
+65.1
+0.311
+1.110
+0.017
+λ = 0.7 (ours)
+77.9
+0.360
+1.359
+0.022
+66.9
+0.290
+1.063
+0.017
+Table S3. Effect of the support term of the category prior on the
+labeled objects of Replica and ScanNet. Material accuracy in %,
+ALDE of ρ and E, MAE of ν.
+offline from the final maps. Only the objects with a sup-
+port change, and their category is recomputed from features
+saved in a repeated run. Without the support term the ma-
+terial accuracy on Replica drops from 77.9% to 66.3% and
+the density error rises from 0.360 to 0.455, as small objects
+on furniture take the name of their support. On ScanNet,
+where fewer objects rest on others, the gain is smaller.
+A.5. Measurement Propagation and Selection
+The kernel of Eq. (5) of the main paper is positive semi-
+definite. Its material term is a block matrix of ones over
+the materials, and kf is a squared exponential kernel, since
+1 −cos equals half the squared distance between unit-norm
+features. Their sum with nonnegative weights stays posi-
+tive semi-definite when scaled by σoσo′. We use the same
+settings on every dataset without tuning. The measurement
+noise σn is 0.05 dex for log ρ and log E and 0.01 for ν, the
+weight w is 0.5, and the length scale ℓis half the median of
+1 −cos(¯fo,¯fo′) over all pairs of objects.
+Before any measurement the covariance Σd of parame-
+ter d is the matrix Kd of Eq. (5) of the main paper over all
+objects of the map. The conditional variance in Eq. (7) of
+the main paper is the Schur complement of Σd given the
+noisy measurements of the other unmeasured objects, and
+all candidates are scored at once from one inverse per pa-
+3
+
+
+rameter,
+Σd(m, m | ¯
+Mm) + σ2
+n,d =
+h Σd,UU + σ2
+n,dI
+−1i−1
+mm,
+(S5)
+where U holds all unmeasured objects including m. The
+greedy selection adds the candidate with the largest gain
+to the measured set and updates every covariance by the
+measurement of that object m∗,
+Σd ←Σd −
+Σd,·m∗Σd,m∗·
+Σd(m∗, m∗) + σ2
+n,d
+,
+(S6)
+which is Eq. (6) of the main paper for one new measure-
+ment. The measured values enter neither step, so the whole
+sequence of objects can be chosen before the first interac-
+tion.
+A.6. Loop Closure
+Loop detection and correction.
+Loops are detected with
+a codebook of 64 DINOv3 feature clusters, built once by
+spherical k-means from 6.3 million patch features of 27,210
+ADE20K and COCO images, none of them from the evalua-
+tion scenes. Each tracking keyframe is described by the nor-
+malized histogram of the nearest codewords of its patches,
+and earlier keyframes with a histogram similarity above 0.7
+and a camera center within 1 m are candidates. A candi-
+date is verified by registering the depth points of the new
+keyframe to its Gaussians with a coarse and then a fine gen-
+eralized ICP, and the loop is accepted when more than 90%
+of the projected points agree in depth. Each accepted loop
+rebuilds a pose graph over all keyframes, and the correc-
+tion of each keyframe moves the Gaussians anchored to it
+rigidly.
+Coarse alignment by materials.
+With the physics map,
+the coarse generalized ICP of the verification is replaced
+by an alignment of material distributions. Each Gaussian
+keeps the running mean of the material distributions p of
+its patches over the keyframes in which it passes the visi-
+bility test of Sec. A.2. Up to 8,000 observed Gaussians of
+the candidate submap that project into the new keyframe
+are sampled, and the 6-DoF pose of the keyframe is opti-
+mized with Adam to minimize the mean squared Hellinger
+distance 1 −P
+c
+√sc gc between the distribution s sampled
+bilinearly from the 48 × 48 class map of the new keyframe
+at the projection of a Gaussian and the distribution g of that
+Gaussian. Two stages of 30 iterations run on the class map
+blurred by 2 and then 0.5 patches, and the result initial-
+izes the fine generalized ICP with the acceptance test un-
+changed. Candidates with fewer than 200 such Gaussians
+are skipped. The class maps come from the network h that
+already runs on every keyframe, so the alignment adds no
+feature computation.
+Scene
+G-ICP coarse
+Material coarse
+scene0000 00
+5.47
+5.23
+scene0059 00
+10.80
+7.80
+scene0106 00
+9.00
+8.15
+scene0169 00
+7.23
+7.46
+scene0181 00
+13.59
+13.00
+scene0207 00
+6.23
+6.06
+Mean
+8.72
+7.95
+Table S4. ATE RMSE in cm on ScanNet with the coarse loop
+alignment by generalized ICP or by the material distributions,
+mean of three runs.
+Table S4 gives the trajectory error on ScanNet with and
+without this alignment. It lowers the error on five of the six
+scenes, most on scene0059, where more loops are accepted.
+On Replica almost no loop closes, and on TUM fr1 desk
+and fr2 xyz close no loop and fr3 office closes one per run,
+so the alignment changes little there.
+B. Data and Protocols
+B.1. Material Labels
+Scene-level SLAM datasets have no material ground truth,
+so we label every mapped object with one of the 15 material
+classes of the network h. Each object is labeled on a crop
+of the frame in which its ground-truth instance mask covers
+the most pixels, with the mask outlined, and the labels are
+verified by the authors on the same crops. The following
+rules apply:
+• The label is the dominant visible surface material, for ex-
+ample a fabric-covered sofa is fabric and laminate furni-
+ture is wood.
+• Cushions, pillows, mattresses, and comforters are labeled
+foam, since their stiffness and mass come from the filling
+rather than from the cover.
+• Display devices such as monitors, televisions, and tablets
+are labeled by their housing, which dominates their mass
+and stiffness, as the glass is only a thin layer on the frame.
+• An object is left unlabeled when its material cannot be
+judged from the images, when the mask covers a differ-
+ent object, or when two materials are mixed without a
+dominant one.
+Of the mapped objects, 181 are labeled on Replica and 172
+on ScanNet, and the other 94 and 32 are left out.
+B.2. Reference Values
+No dataset provides the modulus and Poisson’s ratio of the
+objects in indoor scenes. Both are measured by loading cut
+samples of a material in a testing machine, and an object
+such as a sofa combines a frame, foam, and fabric, so it
+has no single modulus. We therefore take the reference val-
+4
+
+
+Default (source)
+MatWeb
+Cambridge
+Eng. ToolBox
+Class
+ρ
+E
+ν
+ρ
+E
+ρ
+E
+ρ
+E
+aluminum
+2520 (M)
+7.8e10 (M)
+0.33 (M)
+2520
+7.8e10
+2700
+7.5e10
+2712
+6.9e10
+steel
+7790 (M)
+2.0e11 (M)
+0.29 (M)
+7790
+2.0e11
+7850
+2.0e11
+7200
+1.9e11
+bronze and brass
+8510 (M)
+1.1e11 (M)
+0.33 (M)
+8510
+1.1e11
+8935
+1.3e11
+8790
+1.1e11
+plastic
+1130 (M)
+2.8e9 (M)
+0.34 (T)
+1130
+2.8e9
+1152
+2.8e9
+1195
+2.8e9
+wood
+700 (C)
+1.1e10 (C)
+0.35 (W)
+–
+–
+700
+1.1e10
+675
+9.9e9
+cardboard and paper
+812 (T)
+–
+–
+–
+–
+–
+–
+812
+–
+glass
+2358 (C)
+6.6e10 (C)
+0.23 (T)
+–
+–
+2358
+6.6e10
+2405
+6.7e10
+fabric
+–
+–
+–
+–
+–
+–
+–
+–
+–
+leather
+930 (C)
+2.2e8 (C)
+–
+–
+–
+930
+2.2e8
+860
+–
+rubber
+1230 (M)
+1.7e7 (M)
+0.50 (M)
+1230
+1.7e7
+1035
+2.1e6
+1100
+3.2e7
+ceramic
+2400 (T)
+–
+–
+–
+–
+–
+–
+2400
+–
+stone
+2750 (C)
+3.5e10 (C)
+0.25 (T)
+–
+–
+2750
+3.5e10
+2700
+5.2e10
+concrete
+2400 (C)
+1.9e10 (C)
+0.15 (T)
+–
+–
+2400
+1.9e10
+1500
+1.7e10
+organic
+440 (C)
+6.6e8 (C)
+–
+–
+–
+440
+6.6e8
+225
+–
+foam
+54 (C)
+1.7e6 (C)
+0.33 (G)
+–
+–
+54
+1.7e6
+30
+–
+Table S5. Reference values with ρ in kg/m3 and E in Pa. The default takes each property from the first source listing it, marked M for
+MatWeb, C for Cambridge, T for Engineering ToolBox, W for Wood Handbook, and G for Gibson and Ashby. – means no value.
+ues for Replica and ScanNet from material databases, which
+are measured on such samples, and test the density against
+weighed objects on ABO-500 and our captures.
+Each material class receives one reference density, mod-
+ulus, and Poisson’s ratio from public material databases, the
+same from which VoMP [8] builds its training materials. A
+class takes each property from the first of MatWeb [36], the
+Cambridge Materials Data Book [10], and the Engineering
+ToolBox [53] that lists it, as the median over the typical
+indoor materials of the class. Wood moduli are taken along
+the grain in every source. The three sources list no Poisson’s
+ratio for wood and foam, which we take from the Wood
+Handbook [43] and Gibson and Ashby [1]. A class without
+a value for a property is not scored for that property, and
+fabric has no value in any source. Table S5 lists the values
+and their sources.
+To test this choice of sources, Table S6 repeats the scores
+of Table 1 of the main paper under each source alone. Our
+density is the most accurate under every source on both
+datasets, and so is our modulus except under MatWeb alone
+on Replica, where VoMP is more accurate on the 38 objects
+with a reference value. For Poisson’s ratio VoMP gives the
+lowest error in most rows, as with the default reference. Un-
+der this reference all but one of the 202 objects scored for
+ν have a value between 0.29 and 0.35, and a constant of
+0.34 would give a lower error than any method, so ν sep-
+arates the methods little on these scenes. VoMP predicts a
+nearly constant value, with a standard deviation of 0.021 on
+Replica and 0.013 on ScanNet against 0.031 and 0.025 for
+ours, which matches this narrow band.
+B.3. ABO-500 Protocol
+ABO-500 [59] provides for each product 30 posed views at
+1024×1024 with object masks, a NeRF reconstruction with
+rendered depth, and the catalog weight. It is split into 300
+training, 100 validation, and 100 test objects. All methods
+share the geometry, the volume, and the integration of the
+mass, and differ only in the predicted density.
+Our method runs on a grid of 643 cells over the bounding
+cube of the NeRF points. The cells that contain points are
+occupied and take the place of the Gaussians of an object
+in Sec. 3.3 of the main paper. Each view is encoded by DI-
+NOv3 at 768 × 768 as a keyframe, and a cell receives the
+mean patch feature over the views in which it is seen, where
+its depth agrees with the NeRF depth within 2 cm. The net-
+work h, the category prior, and the fusion are applied as in
+the main paper with the same temperature and calibration,
+without the support term since each product stands alone.
+The volume is carved from the masks and the NeRF
+depth of all 30 views on a 1283 grid, as in the carving
+model of NeRF2Physics. This model needs only a den-
+sity. Its thickness model also needs a thickness for each
+material, which NeRF2Physics asks from a language model
+and which the other sources could obtain only by the same
+query. The mass is the sum over the carved cells of the den-
+sity of the nearest seen cell times the cell volume and the
+factor 0.6 of NeRF2Physics for hollow and concave parts.
+For the fitted variant, the mass with the factor 0.6 is mul-
+tiplied for each source by exp
+ median log(m/ ˆm)
+
+of the
+catalog mass m and the predicted mass ˆm over the valida-
+tion objects, and Table S12 lists this multiplier after each
+source. PIXIE lifts CLIP features of the 30 views into the
+5
+
+
+Replica
+ScanNet
+Reference
+n
+NeRF2Physics
+PIXIE
+VoMP
+Ours
+n
+NeRF2Physics
+PIXIE
+VoMP
+Ours
+ALDE ρ ↓
+Default
+127
+0.723
+0.977
+0.902
+0.360
+123
+0.633
+0.804
+0.733
+0.290
+MatWeb only
+38
+0.522
+0.888
+0.377
+0.253
+53
+0.659
+1.134
+1.257
+0.351
+Cambridge only
+105
+0.842
+0.997
+0.996
+0.411
+114
+0.663
+0.796
+0.714
+0.300
+Eng. ToolBox only
+127
+0.875
+1.077
+1.083
+0.508
+123
+0.624
+0.801
+0.737
+0.299
+ALDE E ↓
+Default
+105
+2.781
+6.928
+2.564
+1.359
+114
+2.521
+10.158
+1.329
+1.063
+MatWeb only
+38
+2.918
+8.285
+0.524
+0.932
+53
+3.138
+9.513
+1.245
+0.892
+Cambridge only
+105
+2.782
+6.934
+2.565
+1.356
+114
+2.527
+10.164
+1.328
+1.064
+Eng. ToolBox only
+62
+2.504
+8.873
+0.905
+0.753
+111
+2.516
+10.188
+1.192
+1.003
+MAE ν ↓
+Default
+90
+0.040
+0.038
+0.019
+0.022
+112
+0.041
+0.031
+0.017
+0.017
+MatWeb only
+2
+0.026
+0.031
+0.013
+0.047
+15
+0.011
+0.017
+0.041
+0.024
+Cambridge only
+0
+–
+–
+–
+–
+0
+–
+–
+–
+–
+Eng. ToolBox only
+39
+0.040
+0.042
+0.018
+0.024
+53
+0.032
+0.027
+0.020
+0.026
+Table S6. Scores of Table 1 of the main paper under the default reference and under each source alone. n is the number of objects whose
+class has a value in that reference. Bold marks the best per row and dataset. The Cambridge Materials Data Book lists no Poisson’s ratio,
+marked –.
+same cells and predicts their densities with its released net-
+works. VoMP takes the 30 views as its renderings and pre-
+dicts the densities at the occupied cells. NeRF2Physics asks
+GPT-3.5 Turbo, as in its code, for candidate materials with
+their densities from the caption released with ABO-500 and
+assigns them to the NeRF points by CLIP similarity. This
+is a new query and not the material proposals released with
+the benchmark.
+The rows reported with their own volume models in
+Table S12 are taken from Table 1 of NeRF2Physics [59]
+for Image2mass and NeRF2Physics and from Table 1
+of PhysGS [5].
+We also re-run the released code of
+NeRF2Physics with its thickness and carving volume mod-
+els and the material proposals released with the benchmark,
+and evaluate its predicted mass range at the middle. Our
+shared protocol uses a new query for the proposals and its
+own carving grid, so its carving row differs from that of
+the re-run. The re-run with the thickness model reproduces
+the reported errors on the test split, with an ALDE of 0.779
+against 0.771. For the carved volume, NeRF2Physics re-
+ports an ALDE of 0.749 on the validation split, while the
+released code gives 1.677 with its default factor 0.6 and
+0.885 with a refitted factor, so that ablation appears to use
+settings other than the released defaults. With its own thick-
+ness model NeRF2Physics reaches a lower mass error than
+any source under the shared volume, as the thickness pro-
+posed by the language model accounts for hollow objects,
+while the shared protocol compares the densities alone.
+1.84 kg
+Capture
+2 desks × 2 captures
+Mesh volume
+V = 31.6 L
+Weighing
+m = 1.84 kg
+Hand check
+33.1 L
+Kettle
+Cup
+Soda can
+Tissue
+box
+Tissue
+box
+Carton
+A4 box
+Cushion
+Toolbox
+Fire ext.
+Figure S1. Ground truth of the real captures. Top, the carton of
+one capture with its mesh volume V , its weighed mass m, and the
+volume measured by hand as a check. Bottom, the meshes of the
+evaluated objects.
+B.4. Real-World Captures
+Captures and camera poses.
+We capture two desks with
+a handheld Intel RealSense L515.
+A black desk carries
+seven weighed objects and a white desk six, with the fire
+extinguisher on both, and each desk is captured twice at
+960 × 540 with a partly different set of these objects.
+The room of Fig. 1 of the main paper is captured once at
+1280 × 720 and carries no weighed object. All captures
+are recorded at 30 Hz and tracked online by an RGB-D vi-
+sual odometry that follows direct sparse odometry with the
+measured depth and selects the keyframes. Its poses serve
+as the reference trajectory. The desk captures give 129 to
+378 keyframes out of 2,039 to 3,584 frames, and our sys-
+tem maps these keyframes with their reference poses. The
+room capture keeps all 9,229 frames, and our full system
+6
+
+
+tracks and maps every tenth frame on its own.
+Measured mass and volume.
+Each object is weighed on
+a scale. For the volume, the keyframes of each capture are
+fused with their reference poses into a TSDF mesh [7] with
+4 mm voxels and a 4 cm truncation. The table plane is fitted
+by RANSAC, each object is cut out above it, its open bottom
+is closed on the plane, and the volume enclosed by the mesh
+is taken. An object seen in several captures takes the median
+over them, and all methods share this volume to turn their
+predicted densities into masses. Fig. S1 shows these steps
+for the carton. For the A4 paper box, the carton, the tissue
+boxes, and the soda can, we also measure the dimensions by
+hand to check the mesh volume. The mesh volume differs
+from the volume of these dimensions by −4.5 to +1.2% on
+the two large boxes and by +2 to +32% on the small ob-
+jects, since the fused surface widens a small object by about
+1 cm on each side. With these hand-measured volumes, or
+with any of 15 mesh settings with voxels of 3 to 5 mm and
+truncations of 1.5 to 5 cm on each desk, our ALDE stays the
+lowest under both factors in all 225 combinations.
+Objects and matching to the map.
+Each capture is
+mapped with SAM 2 masks, and the mapped objects are
+matched to the weighed objects on renderings of the object
+labels. An object split into several mapped objects takes
+the log mean of their predictions weighted by their numbers
+of Gaussians. The monitor is left out, since its thin screen
+gives no closed volume at the common mesh setting, and
+so are the wet wipes, which match no mapped object. This
+leaves ten objects in 19 object-capture pairs. Four of their
+names, fire extinguisher, kettle, soda can, and toolbox, are
+not in the vocabulary of 82 names.
+B.5. Compared Methods
+The appearance-based methods run on the objects of our
+maps. NeRF2Physics [59] is given the annotated class name
+of each object as its caption and GPT-4o mini as its lan-
+guage model on the scenes, with Young’s modulus added
+to its density prompt, and its Poisson’s ratio is fixed at
+0.3. PIXIE [28] and VoMP [8] run their released networks,
+VoMP on 150 renderings of each object mesh.
+The Robot Experimenter [16] releases no code, so we
+reimplement its regression head and its selection on our ob-
+ject features, with the disagreement of an ensemble of five
+heads in place of its softmax entropy, which is not defined
+for continuous values. The interpolation and graph meth-
+ods [6, 54, 64] propagate the errors of our fused estimates,
+and PUGS [47] and the core-set selection [46] run on our
+object features.
+The compared propagation methods are
+tuned on the two datasets on which they are not evaluated,
+while our kernel keeps the settings of Sec. A.5 on every
+Predicted σ
+|∆µ| from clean
+Input
+log ρ
+log E
+ν
+log ρ
+log E
+ν
+Clean
+0.149
+0.416
+0.026
+0.000
+0.000
+0.000
+Blur 2 px
+0.154
+0.427
+0.027
+0.010
+0.027
+0.002
+Blur 4 px
+0.161
+0.442
+0.028
+0.018
+0.049
+0.003
+Blur 8 px
+0.176
+0.481
+0.029
+0.032
+0.085
+0.006
+Blur 16 px
+0.198
+0.551
+0.032
+0.050
+0.135
+0.009
+Noise 15
+0.161
+0.446
+0.027
+0.021
+0.056
+0.004
+Noise 30
+0.169
+0.465
+0.028
+0.027
+0.073
+0.005
+Brightness 0.5
+0.148
+0.415
+0.026
+0.005
+0.013
+0.001
+Brightness 0.25
+0.148
+0.417
+0.026
+0.010
+0.030
+0.002
+Brightness 0.1
+0.152
+0.430
+0.026
+0.018
+0.054
+0.004
+Table S7. Predicted uncertainty under image degradation. Median
+over 499,545 patches with an instance label in 228 frames of the
+14 scenes, at the material class predicted on the clean image.
+clean
+blur 16 px
+noise 30
+brightness 0.1
+0
+2
+4
+8
+16
+blur σ (px)
+0.00
+0.05
+0.10
+0.15
+dex
+Blur
+0
+15
+30
+noise std
+Noise
+1
+0.5
+0.25
+0.1
+brightness factor
+Darkening
+Δσ, logE
+|Δμ|, logE
+Δσ, logρ
+|Δμ|, logρ
+Figure S2. Predicted uncertainty under image degradation. Top,
+a crop of a Replica frame at the strongest levels. Bottom, the in-
+crease of the predicted standard deviation ∆σ and the change of
+the prediction |∆µ| in dex.
+dataset, and scenes with fewer than four objects are skipped
+for selection.
+C. Additional Results
+C.1. Predicted Uncertainty under Degradation
+The fusion of Sec. 3.3 of the main paper relies on the pre-
+dicted standard deviation growing when the appearance is
+less informative. We degrade frames of the 14 scenes by
+Gaussian blur, additive Gaussian noise, and a global reduc-
+tion of brightness and run the network h on each version.
+For every patch with an instance label we record the pre-
+dicted standard deviation and the change of the predicted
+value from the clean image. Fig. S2 and Table S7 show that
+7
+
+
+Keyframes
+10%
+25%
+50%
+75%
+100%
+Objects
+213
+308
+438
+476
+476
+|∆log10 E|
+0.049
+0.036
+0.022
+0.009
+0.000
+|∆log10 ρ|
+0.016
+0.012
+0.007
+0.003
+0.000
+Table S8. Median difference in dex between the online estimates
+and the final map over the 14 scenes, at the online query nearest to
+each share of the keyframes. Objects are those present in both.
+the predicted standard deviation grows with blur roughly as
+much as the prediction moves and with noise by about two
+thirds of it, while the change stays well within the predicted
+standard deviation. Darkening raises the standard deviation
+by less than 4% and moves the prediction less than blur or
+noise at their strongest levels.
+C.2. Estimates During Mapping
+Table S8 shows that the online estimates of Sec. A.2, com-
+puted every 10 keyframes with the same fusion as the final
+map, stay within 0.05 dex of the final map from a tenth of
+the keyframes on. The final map repeats the estimate with
+the object list and the support relations that the object pro-
+cess completes at the end of the sequence. In 9 of the 14
+scenes the last online query equals the final map exactly, and
+in the others a few objects are added or removed or change
+their supporting object. The online errors of the main paper
+come from a repeated run and are scored on the objects that
+every source estimates, so their final values differ from the
+errors of Table 1 of the main paper.
+For the measurement during mapping in Sec. 4.5 of
+the main paper, up to three objects are chosen after 30
+keyframes among the mapped objects that have a reference
+value, which serves as the measurement. In the final map,
+the other objects mapped by that time improve from 0.365
+to 0.291 for the density and from 1.312 to 1.029 for the
+modulus, and those that enter the map later improve from
+0.296 to 0.264 and from 1.070 to 1.012. The errors without
+the measurement, 0.337 and 1.215, differ slightly from the
+0.342 and 1.265 of the online estimates in the main paper,
+since these runs repeat the mapping and are scored on the
+final map without the measured objects.
+C.3. Ground-Truth and SAM 2 Masks
+The evaluation of the main paper maps each scene with the
+ground-truth instance masks, so that every labeled object is
+one object of the map. Here the 14 scenes are mapped again
+with the SAM 2 masks used on the real captures, and the
+same labeled objects are scored. The SAM 2 objects are as-
+signed to the ground-truth objects by an automatic rule. The
+mesh of a SAM 2 object is projected into 30 evenly spaced
+keyframes of its own run, every vertex whose depth agrees
+with the dataset depth within 5 cm votes for the ground-truth
+Replica, 130 objects
+ScanNet, 127 objects
+Method
+Acc
+ρ
+E
+ν
+Acc
+ρ
+E
+ν
+NeRF2Physics 53.3 0.920 2.698 0.040 55.5 0.628
+2.476
+0.042
+PIXIE
+–
+1.095 6.407 0.036
+–
+0.722 10.188 0.032
+VoMP
+–
+1.208 3.359 0.019
+–
+0.666
+1.292
+0.017
+Ours
+80.8 0.433 1.488 0.021 66.1 0.294
+1.175
+0.014
+Ours, SAM 2
+79.2 0.466 1.427 0.022 65.4 0.330
+1.306
+0.015
+Table S9. Ground-truth and SAM 2 masks on the labeled objects
+with assigned SAM 2 objects. Material accuracy in %, ALDE of
+ρ and E, MAE of ν. Only the last row uses SAM 2 masks.
+instance at its pixel, and the object goes to the instance with
+the most votes if that instance holds at least 30% of them.
+As a check, the rule is applied to the runs with ground-truth
+masks, where the instance of every object is known, and
+it returns that instance for 274 of the 275 mapped objects
+of Replica and 190 of the 204 of ScanNet. When several
+SAM 2 objects are assigned to one ground-truth object, their
+densities and moduli are combined by a log mean weighted
+by their numbers of Gaussians, their Poisson’s ratios by the
+weighted mean, and the material is that of the largest ob-
+ject. For simulation, a post-processing step after mapping
+can join such SAM 2 objects by the contact of their meshes
+and the similarity of their DINOv3 features.
+Table S9 compares the two masks on the labeled objects
+with assigned SAM 2 objects. With SAM 2 masks the den-
+sity error grows by 0.03 on Replica and 0.04 on ScanNet,
+and the modulus error falls by 0.06 on Replica and grows
+by 0.13 on ScanNet, while the error of Poisson’s ratio and
+the material accuracy barely change. The compared meth-
+ods keep the ground-truth masks, and against them our map
+with SAM 2 masks still gives the lowest density error and
+the highest material accuracy on both datasets and the low-
+est modulus error on Replica. VoMP gives a modulus error
+lower by 0.014 only on ScanNet.
+C.4. Simulation
+Replica and ScanNet scenes.
+The cushion and the toi-
+let of Fig. 3 of the main paper are simulated with Warp
+by an explicit tetrahedral FEM with a Neo-Hookean ma-
+terial on cubes of 3 cm, with the Lam´e parameters and node
+masses from the estimated E, ν, and density. An object
+whose modulus lies above 90 MPa has all its nodes fixed
+and keeps its shape and position, since leather and stiffer
+materials would strain by less than 0.1% under these forces.
+The force acts on the nodes around a load point, rises lin-
+early from zero at 1 s, and is released on the cushion at
+5 s. With the parameters of PIXIE the toilet collapses un-
+der its own weight before the force starts, and the force then
+pushes it to the left. The sofa under the cushion is a rigid
+body with our parameters for every source, and the cushion
+nodes nearest the sofa move with it. The floor is a plane, the
+8
+
+
+Figure S3. Further interactions in the real captures. Each frame gives the time after the start of its simulation. Top, the pillow of the room
+pressed down by 9.5 cm and released, where red marks the deformation. Bottom, a chain of five paper reams in a separate capture.
+Measured
+Predicted density (kg/m3)
+Object
+Captures
+Mass (kg)
+Volume (L)
+Density (kg/m3)
+NeRF2Physics
+PIXIE
+VoMP
+Ours
+Fire extinguisher
+4
+5.00
+4.71
+1063
+2983
+321
+726
+1175
+Carton
+1
+1.84
+31.57
+58
+1457
+287
+953
+679
+A4 paper box
+2
+13.10
+19.62
+668
+812
+865
+741
+646
+Blue cushion
+2
+0.348
+14.18
+25
+298
+398
+1018
+146
+Toolbox
+1
+3.50
+17.68
+198
+598
+1443
+854
+861
+Kettle
+2
+2.05
+3.08
+665
+3032
+618
+690
+3692
+Cup
+1
+0.174
+0.60
+290
+2519
+320
+596
+2651
+Soda can
+2
+0.52
+0.64
+812
+2164
+479
+626
+1099
+Tissue box, pink
+2
+0.22
+1.75
+126
+990
+187
+692
+683
+Tissue box, green
+2
+0.23
+1.78
+129
+991
+249
+931
+653
+Table S10. Objects of the real captures. The volume is the median mesh volume over the captures of an object and the density is the mass
+over this volume. Predictions are geometric means over the captures before the factor 0.6 or the fitted factor is applied.
+rest of the scene is only rendered, and the Gaussians of the
+object follow the deformation of its tetrahedra.
+Real captures.
+The interactions of Fig. 1 of the main pa-
+per use the room capture and treat the air purifier, the pa-
+per box, and the chair as rigid bodies, since their estimated
+moduli lie above 90 MPa. Each has a collision mesh from
+the convex hull of its Gaussians with a flat bottom and a
+mass from its estimated density. A push is a change of ve-
+locity of 2.6, 1.5, and 1.6 m/s, applied from 0.5 s for 0.2 s as
+the force that produces it at a point on the back of the object.
+Fig. S3 shows two further interactions. The pillow of
+the room has an estimated modulus of 2.1 × 105 Pa and is
+simulated as a deformable body with the FEM above on
+cubes of 2.5 cm. A sphere with a radius of 10 cm presses it
+from above with a force that rises from 1 s and is released
+at 4 s. The pillow is 25 cm high, is dented by 9.5 cm, and
+returns to its rest shape. The chain of paper reams uses
+a separate capture of 3,130 frames, which our full system
+tracks and maps on its own. Five reams stand in a row on
+a table, and each is a rigid box fitted to its Gaussians with
+a mass of 1.8 to 2.4 kg from the estimated densities. The
+pillow on the floor next to the table is an elastic body with
+the parameters estimated in this capture. The first ream is
+pushed with 6 N for 0.25 s, the five reams fall in turn, and
+the last one drops from the table onto the pillow, bounces
+off it, and falls to the floor. The chain also completes for
+pushes of 3 to 10 N, while the path of the last ream after the
+table varies.
+C.5. Real-World Results
+Per-object results.
+Table S10 lists the measured values
+of each object and the densities that each method predicts.
+Our predictions are close to the effective density of the filled
+paper box and fire extinguisher and are the closest of all
+methods for the cushion. They exceed it by a factor of 5 to
+12 for hollow objects such as the cup, the carton, and the
+tissue boxes, whose material is much denser than the object
+as a whole. PIXIE predicts low densities for most objects,
+which suits the hollow objects but not the filled ones. The
+APE of the mass on the real captures is 2.89, 1.57, 3.97,
+and 1.77 for NeRF2Physics, PIXIE, VoMP, and ours with
+the factor 0.6, and 0.58, 1.15, 1.12, and 0.74 with the fitted
+factor.
+Measurement propagation and selection.
+Each capture
+has four to six weighed objects, so we measure one or two
+9
+
+
+K=1
+K=2
+Propagation of random measurements
+Before measurement
+0.911
+0.911
+Kernel regression [54]
+1.186
+1.101
+Nearest neighbors [6]
+1.177
+1.105
+Harmonic propagation [64]
+0.934
+0.945
+Robot Experimenter [16]
+1.683
+1.409
+PUGS [47]
+1.683
+1.414
+Ours
+0.922
+0.924
+Selection, with our propagation
+Random
+0.922
+0.924
+Uncertainty sampling
+1.016
+0.962
+Core-set [46]
+0.947
+1.062
+Variance reduction
+1.051
+1.004
+Robot Experimenter [16]
+0.924
+0.926
+Ours
+0.822
+0.928
+Table S11. Measurement propagation and selection on the real
+captures. ALDE of the mass on the weighed objects that are not
+measured, with the factor 0.6.
+of them and evaluate the others of the same capture. The
+measured value of an object is its mass divided by 0.6 times
+its volume as on ABO-500, and the errors are averaged over
+the captures. The error before measurement is 0.911 as the
+mean over the captures and 0.910 in Table 1 of the main pa-
+per as the mean over the 19 object-capture pairs. For propa-
+gation every choice of the measured objects is averaged, and
+for selection each rule makes its own choice. The compared
+methods use the settings chosen for ScanNet. Table S11
+shows that our propagation is more accurate than the com-
+pared methods, but it does not change the error before mea-
+surement by more than 0.02 on average. A measurement
+corrects objects that are filled or hollow in the same way, as
+measuring one tissue box lowers the error of the other from
+1.19 to 0.25, but misleads look-alike objects that differ in-
+side, as measuring the empty carton raises the error of the
+filled paper box from 0.56 to 2.02. With one measurement
+our selection lowers the error from 0.911 to 0.822, and with
+two measurements it is within 0.004 of a random choice and
+of the Robot Experimenter.
+C.6. Full Tables
+Table S12 extends the ABO-500 columns of Table 1 of the
+main paper with APE and with the reported and re-run rows
+described in Sec. B.3, and Table S13 extends its Replica and
+ScanNet columns with the material accuracy and MnRE.
+Tables S14 and S15 give all compared propagations and se-
+lections with the MAE of ν. In Table S14, Class-wise mean
+adds to each unmeasured object the mean correction of the
+measured objects of its material, and Ours w/o material term
+keeps only the feature term of our kernel.
+Method
+Volume
+ADE ↓
+ALDE ↓APE ↓MnRE ↑
+Reported, own volume model
+Image2mass [49]
+own
+12.496
+1.792
+0.976
+0.341
+NeRF2Physics [59]
+own
+8.730
+0.771
+1.061
+0.552
+PhysGS [5]
+own
+8.254
+0.999
+0.819
+0.474
+NeRF2Physics, released code re-run by us
+NeRF2Physics
+thickness
+9.871
+0.779
+1.148
+0.551
+NeRF2Physics
+carving
+351.689
+1.901
+20.337
+0.258
+Shared protocol: carving volume, factor 0.6
+NeRF2Physics
+carving
+424.848
+1.958
+23.749
+0.252
+PIXIE
+carving
+177.957
+1.505
+11.225
+0.368
+VoMP
+carving
+429.114
+1.884
+27.160
+0.283
+Ours
+carving
+71.308
+1.248
+5.261
+0.392
+Shared protocol, 0.6 times a multiplier fitted on val
+NeRF2Physics (×0.20) carving
+76.364
+1.168
+4.475
+0.438
+PIXIE (×0.61)
+carving
+105.777
+1.482
+6.836
+0.379
+VoMP (×0.22)
+carving
+87.615
+1.241
+5.800
+0.424
+Ours (×0.46)
+carving
+27.953
+0.991
+2.279
+0.481
+Table S12. ABO-500 columns of Table 1 of the main paper with
+APE, the rows reported with their own volume models, and the
+released code of NeRF2Physics re-run by us. ADE in kg. Bold
+marks the best in each shared-protocol block.
+10
+
+
+Replica, 8 scenes
+ScanNet, 6 scenes
+Time / scene
+ρ
+E
+ν
+ρ
+E
+ν
+Method
+Acc↑
+ALDE↓
+MnRE↑
+ALDE↓
+MnRE↑
+MAE↓
+Acc↑
+ALDE↓
+MnRE↑
+ALDE↓
+MnRE↑
+MAE↓
+Replica / ScanNet
+NeRF2Physics [59]
+51.8
+0.723
+0.568
+2.781
+0.131
+0.040
+48.7
+0.633
+0.567
+2.521
+0.208
+0.041
+48 s / 61 s
+PIXIE [28]
+–
+0.977
+0.433
+6.928
+0.051
+0.038
+–
+0.804
+0.534
+10.158
+0.001
+0.031
+26 s / 26 s
+VoMP [8]
+–
+0.902
+0.566
+2.564
+0.348
+0.019
+–
+0.733
+0.591
+1.329
+0.459
+0.017
+70 min / 69 min
+Ours
+77.9
+0.360
+0.746
+1.359
+0.416
+0.022
+66.9
+0.290
+0.802
+1.063
+0.551
+0.017
+0.8 s / 1.5 s
+Table S13. Replica and ScanNet columns of Table 1 of the main paper with the material accuracy and MnRE. Same objects and protocol.
+PIXIE and VoMP predict no material class, so they have no material accuracy.
+Replica
+ScanNet
+ABO-500
+Time (ms)
+K=3
+K=10
+K=3
+K=10
+K=10 K=50 scene / ABO
+Method
+ρ
+E
+ν
+ρ
+E
+ν
+ρ
+E
+ν
+ρ
+E
+ν
+mass
+mass
+Before measurement
+0.357 1.348 0.0229 0.357 1.348 0.0229 0.290 1.052 0.0170 0.290 1.052 0.0170
+1.248
+1.248
+–
+Kernel regression [54]
+0.389 1.356 0.0241 0.298 1.089 0.0208 0.370 1.231 0.0188 0.301 1.016 0.0130
+0.971
+0.864
+0.02 / 0.20
+Nearest neighbors [6]
+0.427 1.495 0.0252 0.362 1.290 0.0227 0.381 1.248 0.0217 0.340 1.163 0.0156
+1.152
+0.929
+0.03 / 0.29
+Harmonic propagation [64] 0.336 1.214 0.0216 0.280 1.069 0.0206 0.297 0.994 0.0164 0.289 0.963 0.0137
+1.093
+0.861
+0.16 / 10
+Robot Experimenter [16]
+0.747 2.203 0.0099 0.397 1.200 0.0055 0.542 1.037 0.0130 0.405 0.824 0.0090
+1.037
+0.764
+105 / 108
+PUGS [47]
+0.638 1.947 0.0095 0.292 0.843 0.0049 0.515 0.973 0.0117 0.327 0.673 0.0069
+1.132
+0.807
+0.02 / 0.22
+Class-wise mean
+0.315 1.094 0.0174 0.270 0.901 0.0135 0.269 0.825 0.0150 0.244 0.617 0.0127
+1.213
+1.033
+0.02 / 0.10
+Ours w/o material term
+0.323 1.179 0.0215 0.274 1.029 0.0198 0.277 0.940 0.0164 0.275 0.921 0.0136
+1.052
+0.881
+0.03 / 0.87
+Ours
+0.305 1.106 0.0194 0.251 0.886 0.0157 0.258 0.802 0.0150 0.225 0.616 0.0118
+1.099
+0.860
+0.03 / 0.87
+Table S14. Full version of Table 2 of the main paper with all compared propagations and the MAE of ν. Same protocol.
+Replica
+ScanNet
+ABO-500
+Time (ms)
+K=3
+K=10
+K=3
+K=10
+K=10 K=50
+scene / ABO
+Method
+ρ
+E
+ν
+ρ
+E
+ν
+ρ
+E
+ν
+ρ
+E
+ν
+mass
+mass
+Random
+0.305 1.106 0.0194 0.251 0.886 0.0157 0.258 0.802 0.0150 0.225 0.616 0.0118
+1.099
+0.860
+0.00 / 0.00
+Uncertainty sampling
+0.355 1.317 0.0200 0.264 0.910 0.0159 0.243 0.761 0.0136 0.233 0.596 0.0117
+1.194
+0.996
+0.27 / 78
+Core-set [46]
+0.292 1.056 0.0192 0.246 0.904 0.0157 0.268 0.883 0.0142 0.241 0.654 0.0115
+1.173
+0.949
+0.25 / 56
+Variance reduction
+0.302 1.093 0.0179 0.243 0.850 0.0154 0.219 0.664 0.0130 0.227 0.583 0.0112
+0.955
+0.758
+0.69 / 168
+Robot Experimenter [16] 0.311 1.122 0.0195 0.246 0.869 0.0157 0.271 0.883 0.0147 0.232 0.629 0.0118
+1.132
+0.943
+2 659 / 32 846
+Ours
+0.259 0.929 0.0173 0.234 0.821 0.0152 0.212 0.679 0.0124 0.220 0.571 0.0107
+0.974
+0.688
+2.1 / 1 010
+Table S15. Full version of Table 3 of the main paper with the MAE of ν. Same protocol.
+11
