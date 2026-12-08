@@ -1,0 +1,1496 @@
+DriveRender: Geometry-Grounded Autoregressive
+Generative Rendering for Driving Scenes
+Jiayi Xu1,2,∗, Zekai Gu1,∗, Yingshuang Zou1, Jiahao Lu1, Li Ziang1, Tianyu Liu1,2
+Haiping Wang1, Wei Wu2, Sai-Kit Yeung1, Maosheng Ye2, Tongyi Cao2, Yuan Liu1,‡
+1The Hong Kong University of Science and Technology
+2DeepRoute
+∗Equal contribution
+‡Corresponding author
+(c) High-Fidelity Rendering in 1-4 Denoising Steps
+(d) Long-Horizon Video Generation
+(a) Large Viewpoint Changes with Temporal Consistency
+Source
+Novel
+(b) Quality–Efficiency Trade-off
+4 Steps
+2 Steps
+1 Step
+1s
+30s
+60s
+150
+200
+250
+300
+350
+400
+450
+500
+550
+600
+0
+400
+800
+1200
+1600
+Generation time (s) ↓
+FVD ↓
+FreeVS
+StreetCrafter
+GEN3C
+ReCamDriving
+Zoomed view (steps)
+0
+100
+200
+300
+200
+150
+FreeVS
+1
+2
+4
+1
+2
+4
+FreeVS
+StreetCrafter
+GEN3C
+ReCamDriving
+Ours-1.3B
+Ours-14B
+Scene01
+1s
+25s
+50s
+Scene02
+Figure 1. Overview of DriveRender. DriveRender synthesizes novel-view driving videos along user-specified camera
+trajectories, featuring (a) temporal consistency under large viewpoint changes, (b) flexible quality–efficiency trade-offs,
+(c) high-fidelity rendering in 1–4 denoising steps and (d) long-horizon autoregressive generation for up to 60 seconds.
+Abstract
+Novel-view synthesis (NVS) empowers realistic simulation
+along alternative camera trajectories in autonomous driv-
+ing. However, 3DGS approaches continue to struggle with
+per-scene parameter estimation and restricted visibility un-
+der large viewpoint variations. While video diffusion pri-
+ors offer a promising alternative, the iterative denoising
+incurs substantial computational costs, and autoregressive
+generation can lead to accumulating appearance drift over
+long sequences. In this paper, we present DriveRender, a
+geometry-grounded generative rendering framework for ef-
+ficient and continuous driving NVS. Our core insight is that
+explicit geometric conditioning from point-cloud projec-
+tions strictly constrains scene structure, allowing aggres-
+1
+arXiv:2611.40556v1  [cs.CV]  30 Nov 2026
+
+
+sive denoising step reduction without sacrificing fidelity.
+Built upon a coverage-aware warping strategy and a staged
+distillation pipeline, our framework preserves long-horizon
+temporal coherence with minimal inference steps. Exten-
+sive experiments on diverse driving datasets demonstrate
+that DriveRender achieves high-quality, temporally consis-
+tent novel-trajectory synthesis in only 1–4 denoising steps,
+unlocking efficient data generation for autonomous driving
+simulation.
+1. Introduction
+Novel-view synthesis (NVS) from recorded driving se-
+quences enables the exploration of real-world driving en-
+vironments along alternative camera trajectories, provid-
+ing valuable capabilities for autonomous driving simula-
+tion [3, 26, 32, 37, 38, 42, 53]. Given a recorded drive,
+the goal is to synthesize observations from novel viewpoints
+while preserving the geometry, appearance, and dynamics
+of the original scene. This allows recorded driving data to
+be reused across diverse ego-motion scenarios without re-
+peated data collection [27].
+Traditional driving NVS methods mainly rely on scene
+reconstruction [12, 15, 31, 33, 34, 49],
+particularly
+NeRF [18] and 3DGS [9], but often suffer from degraded
+rendering quality under large viewpoint changes due to in-
+sufficient multi-view observations [37, 39, 53]. To deal with
+this limitation, recent approaches integrate generative priors
+into reconstruction pipelines to recover plausible content in
+under-observed regions [3, 16, 42]. Beyond refining explicit
+reconstructions, a promising direction is to directly employ
+video diffusion models as geometry-conditioned renderers,
+leveraging pretrained generative priors to synthesize plausi-
+ble appearances in unseen regions [13, 21, 46]. These works
+demonstrated strong performance on the short-term render-
+ing of limited-sized scenes, but how to generalize such gen-
+erative rendering techniques to long-term and dynamic driv-
+ing scenes still requires additional exploration.
+Specifically, applying generative models to driving NVS
+presents three key challenges. (1) Scene fidelity. Despite
+their strong generative priors, video generation models may
+hallucinate content or introduce geometric inconsistencies,
+failing to faithfully preserve the recorded scene under novel
+camera trajectories [21, 35, 38]. (2) Long-horizon con-
+sistency.
+Existing generative NVS methods often oper-
+ate within short temporal windows [11, 38], while extend-
+ing generation autoregressively can accumulate errors and
+cause appearance and structural drift over time [48, 50]. (3)
+Rendering efficiency.
+High-quality diffusion-based ren-
+dering typically requires many iterative denoising steps, re-
+sulting in substantial inference costs [11, 21, 38] that be-
+come increasingly prohibitive for long driving sequences.
+Addressing these challenges requires a generative renderer
+that is scene-faithful, temporally consistent over extended
+trajectories, and computationally efficient.
+Motivated by these challenges, we propose DriveRen-
+der, a geometry-grounded autoregressive generative render-
+ing framework for efficient and continuous driving NVS.
+Built upon a pretrained video diffusion model, DriveRender
+leverages geometric and appearance cues from the recorded
+driving video to guide novel-view synthesis, while gener-
+ating video chunks autoregressively to support continuous
+navigation along new camera trajectories.
+To ensure scene fidelity, we design complementary ge-
+ometric and reference video conditions that anchor genera-
+tion to the recorded environment. While point-cloud pro-
+jections establish pixel-level spatial correspondences, di-
+rectly aggregating multiple point clouds introduces geomet-
+ric conflicts [38], whereas relying on a single frame leaves
+large uncovered regions [21, 23, 36]. We therefore adopt a
+coverage-aware warping strategy that selectively fills miss-
+ing regions using additional source frames, improving spa-
+tial coverage while reducing artifacts from inconsistent ob-
+servations. Moreover, geometric projections can be incom-
+plete or fragmented due to occlusions and reconstruction er-
+rors, losing fine appearance and semantic details. We there-
+fore complement them with reference video frames and en-
+code their viewing geometry through Pl¨ucker ray embed-
+dings in a shared coordinate system with the target views.
+Together, these conditions provide complementary spatial
+guidance and appearance cues for faithful scene rendering.
+To achieve efficient and long-horizon rendering, we
+develop a staged distillation strategy tailored to geometry-
+conditioned generation.
+We first combine joint text–
+geometry guidance distillation with progressive step re-
+duction to preserve visual details with only 1–4 denoising
+steps. For long-horizon consistency, we further introduce
+geometry-anchored rollout distillation. Unlike general au-
+toregressive video generation [2, 6, 40, 52, 54], where scene
+consistency relies heavily on generated histories, our ren-
+derer continuously receives geometric and appearance an-
+chors from the recorded scene. Exploiting this property, we
+distill short consecutive segments sampled from extended
+autoregressive rollouts, using a bidirectional teacher to pro-
+vide joint supervision under the same scene conditions.
+This enables efficient rollout adaptation without requiring
+the teacher to process the entire generation history, while
+mitigating accumulated appearance drift.
+Extensive experiments on driving datasets demonstrate
+that DriveRender achieves high-quality novel-trajectory
+synthesis with improved scene consistency and long-
+horizon temporal coherence while substantially reducing
+diffusion sampling costs. Our results show that a geometry-
+grounded diffusion model can be efficient for recorded driv-
+ing environments. With only 1 to 4 denoising steps, Driv-
+eRender reduces the computational cost of novel-trajectory
+2
+
+
+video synthesis, enabling more efficient data generation for
+driving simulation.
+2. Related Work
+2.1. Driving Novel View Synthesis
+Driving scene reconstruction methods based on neural
+fields [28, 39, 41] and Gaussian representations [1, 37, 53]
+enable realistic rendering but often struggle with poorly ob-
+served regions beyond recorded trajectories. To improve
+view extrapolation, several approaches incorporate gener-
+ative priors into scene optimization [3, 8, 19, 42, 51, 55].
+A complementary direction directly conditions video gen-
+eration on geometric evidence [10].
+FreeVS [32] and
+StreetCrafter [38] leverage projected LiDAR observations
+for novel-view generation, while ReCamDriving [11] em-
+ploys 3DGS renderings and cross-trajectory supervision.
+GEN3C [21] introduces a point-cloud cache to provide per-
+sistent geometric guidance, and GeoV2V [36] combines Li-
+DAR and depth-derived geometry with source-video condi-
+tioning. Despite their advances in viewpoint control and
+visual realism, these methods have yet to fully address the
+combined demands of efficient rendering and consistent
+scene appearance over extended camera trajectories.
+2.2. Autoregressive Video Diffusion and Distillation
+Diffusion acceleration has been explored through progres-
+sive distillation [22], guidance distillation [17], consistency
+models [24], and distribution matching distillation [43, 44].
+Recent methods extend these techniques to autoregres-
+sive video generation, including teacher–student distilla-
+tion [45], on-policy training [6], and few-step distilla-
+tion [52, 54]. Long-horizon generation is further explored
+through attention-based memory mechanisms [14, 40] and
+improved autoregressive training [2]. Helios [47] combines
+history-conditioned autoregressive generation with context
+compression and few-step distillation to enable real-time
+long-video synthesis. However, unlike general video gener-
+ation, geometry-conditioned rendering benefits from strong
+spatial constraints that reduce the burden of scene synthe-
+sis, creating opportunities for more aggressive sampling re-
+duction. Directly applying existing distillation strategies to
+this setting still blurs fine details and introduces appearance
+drift over extended rollouts. Motivated by these challenges,
+DriveRender adopts a staged distillation strategy that first
+preserves scene details under reduced sampling budgets and
+then adapts the renderer to self-generated histories through
+geometry-anchored rollout distillation, promoting temporal
+consistency across generation windows.
+3. Method
+3.1. Overview
+Task Formulation. Given a recorded driving video I =
+{Ii}N
+i=1, our goal is to enable virtual navigation through the
+recorded environment along a user-specified camera trajec-
+tory Ptar = {Ptar
+t }T
+t=1. Specifically, we aim to synthesize a
+novel-view video bV that follows the target trajectory while
+preserving the scene geometry, appearance, and dynamics
+observed in the source video:
+bV = Rθ(I, Ptar, ctext),
+(1)
+where Rθ denotes our generative renderer and ctext is a
+global text condition. We first employ Pi3X [34] to estimate
+colored 3D point clouds from the source video, providing an
+initial geometric scaffold for novel-view rendering.
+Framework Overview. As illustrated in Fig. 2, we pro-
+pose DriveRender, a geometry-conditioned autoregressive
+video generation framework built upon a pretrained video
+diffusion transformer [20, 30]. At each generation window,
+the model synthesizes a video chunk conditioned on three
+complementary sources of information: (1) pixel-aligned
+geometric projections that establish spatial correspondences
+with the recorded scene, (2) reference video frames that pro-
+vide appearance and semantic context, and (3) previously
+generated frames that maintain temporal continuity. The
+generated chunk is then incorporated into the history for
+subsequent autoregressive rendering, enabling continuous
+synthesis along the target trajectory.
+In the following, we introduce how we construct the
+3D geometric condition (Sec. 3.2). Then, to achieve effi-
+cient generation, we apply joint guidance distillation and
+progressive step reduction to obtain a few-step renderer
+(Sec. 3.3). Finally, we perform autoregressive rollout distil-
+lation to mitigate accumulated errors and appearance drift
+during long-horizon generation (Sec. 3.4).
+3.2. Geometric Condition Construction
+To faithfully render the recorded scene from novel view-
+points, we construct pixel-aligned geometric conditions that
+establish spatial correspondences between source observa-
+tions and target views. We further incorporate reference
+video frames to provide complementary appearance and se-
+mantic information, improving scene consistency when ge-
+ometric projections are incomplete.
+Coverage-Aware Geometric Warping. A straightforward
+approach is to aggregate point clouds from multiple source
+frames and project them into the target view.
+However,
+imperfect geometric reconstruction and alignment across
+frames can introduce conflicting observations, leading to
+ghosting and degraded rendering quality. Alternatively, pro-
+jecting only the temporally closest source frame avoids such
+3
+
+
+Source Video
+Geometry construction
+Depth / Poses / Dynamic masks
+History
+Few-Step
+Renderer
+Current window
+Update 
+history
+Few-Step
+Renderer
+Next window
+Geometry-Grounded Autoregressive Rendering 
+Few-Step Distillation
+Input
+Full conditions
+Joint
+guidance
+Teacher
+Student
+Joint Guidance Distillation
+Progressive Step Reduction
+2
+32 steps
+16 steps
+8 steps
+1 step
+2 steps
+4 steps
+Geometry-Anchored Rollout Distillation
+3
+Student
+Teacher
+Velocity MSE
+Window 0
+Window 1
+Window N
+Window 
+Randomly supervise
+consecutive windows
+ Text
+Geometry-Aware
+Reference
+Conditioning
+Autoregressive generation
+shared renderer across windows
+Text dropped
+Geometry dropped
+1
+Teacher update 1
+Update 2
+Student one step update
+Aligned
+geometry +
+reference
+condtion
+Coverage-Aware
+Geometric Warping
+Initial pixels
+Uncovered pixels 
+Full pixels
+Figure 2. Overview of DriveRender. Top: Geometry-conditioned autoregressive rendering from a recorded driving video, using projected
+geometry, reference images, and generated history to synthesize consecutive video windows along a target camera trajectory. Bottom:
+Three-stage distillation comprising joint guidance distillation, progressive step reduction for few-step sampling, and geometry-anchored
+rollout distillation.
+conflicts but often leaves large unobserved regions, partic-
+ularly when the target camera trajectory deviates signifi-
+cantly from the recorded trajectory.
+To balance spatial coverage and geometric consistency,
+we adopt a coverage-aware warping strategy.
+We first
+project the point cloud from the temporally closest source
+frame into the target view, obtaining an initial warped im-
+age Gt and validity mask Mt. We then progressively in-
+corporate additional source frames, filling only previously
+uncovered pixels:
+Gt ←Mt ⊙Gt + (1 −Mt) ⊙Wi→t,
+(2)
+where Wi→t denotes the projection from source frame i,
+and the validity mask Mt is updated after each projec-
+tion. This selective aggregation improves geometric cover-
+age while reducing artifacts from inconsistent multi-frame
+projections. To avoid ghosting from moving objects, we re-
+tain dynamic points only from the temporally correspond-
+ing frame and use static points from other frames as shown
+in Fig. 3.
+Geometry-Aware Reference Conditioning. Although ge-
+ometric warping provides pixel-level spatial correspon-
+dences, its projections can be incomplete or fragmented due
+to occlusions and reconstruction errors, often losing impor-
+tant object appearance and semantic details. We therefore
+additionally condition the renderer on reference frames se-
+Pointcloud
+Generated
+All frames
+Current frame
+Ours
+The electric 
+poles are gone.
+Holes on the 
+ground
+Figure 3. Qualitative comparisons with different warping strate-
+gies.
+lected from the recorded video, which provide more com-
+plete visual evidence of the scene.
+However, reference frames are captured from differ-
+ent viewpoints and are not directly aligned with the target
+video. To provide viewpoint-aware conditioning, we asso-
+ciate each reference token with a Pl¨ucker ray embedding
+computed from its camera intrinsics and pose. These rays
+are expressed in the same coordinate system as the target-
+view rays, providing geometric cues about the viewing di-
+rection and camera location of each observation. The ray
+embeddings are projected into the hidden feature space and
+added to the token features before self-attention in each
+transformer block.
+4
+
+
+3.3. Few-Step Distillation
+Although explicit geometric conditioning reduces the un-
+certainty of novel-view synthesis, high-quality video diffu-
+sion models still require multiple denoising steps and guid-
+ance evaluations, resulting in high rendering costs.
+We
+therefore adopt a two-stage distillation strategy to acceler-
+ate rendering while preserving visual fidelity.
+Joint Text and Geometry Guidance Distillation. Geo-
+metric guidance encourages consistency with the recorded
+scene, while text guidance leverages the pretrained genera-
+tive prior for plausible completion. Since geometric projec-
+tions may contain holes and reconstruction errors, we sep-
+arately control the strengths of these two guidance signals
+and distill their combined prediction into a single student
+model. Specifically, the guided teacher prediction is
+bvψ = vbase + wtext [vψ(ctext, cg) −vψ(∅, cg)]
++ wg [vψ(ctext, cg) −vψ(ctext, ∅)] ,
+(3)
+where ctext and cg denote the text and geometry-related
+conditions, respectively, and vψ is the frozen teacher. We
+define vbase = αvψ(∅, cg) + (1 −α)vψ(ctext, ∅), where
+α = wtext/(wtext + wg). The student matches the guided
+teacher prediction, reducing three network evaluations to
+one per step.
+Progressive Step Reduction (PSR). We further reduce the
+denoising cost through progressive distillation, following
+prior work on guided diffusion distillation. Rather than di-
+rectly distilling the model to a few sampling steps, which
+can degrade fine details, we progressively halve the sam-
+pling budget from 32 to 1 step. At each stage, an M-step
+student is initialized from a frozen 2M-step teacher and
+trained to reproduce two teacher updates in a single step,
+under identical conditions and ground-truth video histories.
+This provides a high-fidelity few-step initialization for sub-
+sequent autoregressive adaptation.
+3.4. Autoregressive Rollout Distillation
+While few-step distillation enables efficient rendering, au-
+toregressive generation remains susceptible to accumulated
+errors, as each window depends on previously generated
+frames. Existing forcing approaches [5, 6, 52, 54] address
+this issue through on-policy rollout distillation, while long-
+context methods further model extended histories to pre-
+serve temporal consistency. However, unlike open-ended
+video generation, our driving NVS task benefits from per-
+sistent geometric and reference conditions derived from the
+recorded scene. These scene-specific anchors reduce the re-
+liance on generated histories for maintaining scene consis-
+tency, allowing us to adopt a simpler and potentially more
+efficient rollout distillation strategy.
+Geometry-Anchored Rollout Distillation. We first gener-
+ate an extended video autoregressively, where each gener-
+ated window is fed back as history for subsequent genera-
+tion, exposing the student to its own accumulated errors. We
+then randomly sample S = 3 consecutive windows from
+the rollout and concatenate their latents into a single video
+segment. While the student generates these windows se-
+quentially, a frozen bidirectional teacher jointly processes
+the entire segment under the corresponding geometric and
+reference conditions. Following the distribution matching
+distillation (DMD), we compare the teacher’s predictions
+with those of an auxiliary denoiser trained on student out-
+puts, and use their difference to update the autoregressive
+student. Since these conditions provide persistent scene in-
+formation independent of the generated history, the teacher
+can provide scene-grounded supervision without process-
+ing the entire autoregressive rollout. This allows us to re-
+strict distillation to short sampled segments while exposing
+the student to accumulated errors at different rollout stages,
+encouraging long-horizon consistency with limited teacher
+supervision cost.
+4. Experiments
+4.1. Experiment Settings
+Implementation Details. We build DriveRender upon the
+pretrained Wan2.1-T2V-1.3B and Wan2.1-T2V-14B mod-
+els [30].
+During training, we sample three consecutive
+autoregressive windows, each comprising five video latent
+frames, conditioned on three history latent frames and two
+reference images. We first train the models at 384p resolu-
+tion for 20k steps, followed by fine-tuning at 480p resolu-
+tion for an additional 10k steps. Further details are provided
+in the supplementary material.
+4.2. Novel View Synthesis Quality
+Baselines.
+We compare DriveRender with seven repre-
+sentative baselines, categorized into two groups based on
+their technical design: (1) Optimization-based methods:
+EmerNeRF [39] models dynamic driving scenes using de-
+coupled static-dynamic neural fields with scene flow, while
+Street Gaussians [37] represents static backgrounds and dy-
+namic actors using 3D Gaussian splatting. (2) Diffusion-
+based methods: Difix3D+ [35] uses a single-step diffu-
+sion model to restore coarse renderings. FreeVS [32] and
+StreetCrafter [38] condition video diffusion on colored Li-
+DAR point projections; GEN3C [21] leverages renderings
+from a depth-derived 3D cache; and ReCamDriving [11]
+combines source-video conditioning with camera trajecto-
+ries and target 3DGS renderings.
+Datasets and Metrics. We evaluate on 20 diverse scenes
+from the Waymo Open Dataset (WOD) [25] test split,
+comprehensively covering subtle (1m) to large trajectory
+shifts (3m) across both short-term (nearly 5s) and long-
+horizon rollouts (nearly 15s) and evaluate generation per-
+5
+
+
+Table 1. Performance comparisons on the WOD dataset for short and long sequences under lateral shifts of ±1 m and ±3 m. IQ denotes
+Imaging Quality, while NTA and NTL denote NTA-IoU and NTL-IoU. The best and second-best results are highlighted among all
+compared methods within each sequence setting.
+Sequence
+Method
+Lateral shift ±1 m
+Lateral shift ±3 m
+Visual Quality
+Consistency
+Visual Quality
+Consistency
+FID↓
+FVD↓
+IQ↑
+NTA↑
+NTL↑
+CLIP-V↑FID↓
+FVD↓
+IQ↑
+NTA↑
+NTL↑
+CLIP-V↑
+Short
+(50 frames)
+Optimization-based
+EmerNeRF [39]
+33.19
+283.63
+52.94
+0.442
+51.09
+94.07
+48.64
+598.81
+49.78
+0.348
+50.43
+91.33
+Street Gaussians[37]
+42.48
+561.24
+63.03
+0.537
+49.86
+91.23
+92.38
+1115.65
+60.95
+0.483
+48.35
+85.13
+Diffusion-based
+FreeVS [32]
+31.72
+321.50
+61.58
+0.537
+52.62
+89.22
+41.29
+556.97
+61.97
+0.522
+52.62
+86.96
+StreetCrafter [38]
+30.00
+273.87
+59.90
+0.557
+52.26
+92.31
+41.64
+522.34
+60.24
+0.501
+52.39
+90.02
+Difix3D+ [35]
+29.63
+314.67
+70.10
+0.560
+52.92
+91.31
+41.05
+542.90
+69.70
+0.525
+52.71
+89.39
+GEN3C [21]
+46.55
+488.37
+55.39
+0.380
+50.71
+90.93
+59.47
+683.10
+54.93
+0.276
+49.46
+89.21
+ReCamDriving [11]
+26.62
+245.95
+65.94
+0.548
+52.54
+94.34
+37.01
+374.28
+66.04
+0.524
+51.30
+92.01
+Ours
+23.85
+230.74
+70.25
+0.562
+52.88
+94.73
+35.84
+466.40
+70.27
+0.526
+52.84
+92.58
+Long
+(152 frames)
+Optimization-based
+EmerNeRF [39]
+20.38
+178.23
+52.92
+0.499
+49.82
+94.41
+30.07
+412.38
+50.11
+0.424
+49.42
+91.97
+Street Gaussians[37]
+23.87
+351.25
+62.27
+0.557
+49.06
+92.19
+61.73
+827.07
+60.33
+0.503
+47.93
+87.15
+Diffusion-based
+FreeVS [32]
+19.23
+161.55
+60.60
+0.577
+51.07
+89.05
+24.85
+274.22
+61.25
+0.561
+51.16
+86.81
+StreetCrafter [38]
+18.25
+143.09
+59.54
+0.593
+50.86
+92.43
+24.85
+264.11
+59.80
+0.561
+50.95
+90.20
+Difix3D+ [35]
+17.84
+156.29
+69.08
+0.592
+51.23
+91.66
+24.22
+259.13
+69.62
+0.571
+51.40
+89.79
+GEN3C [21]
+34.96
+409.12
+56.41
+0.438
+49.81
+90.73
+44.90
+537.61
+55.74
+0.307
+49.00
+88.86
+Ours
+13.56
+129.08
+69.69
+0.594
+51.25
+94.76
+20.17
+227.25
+69.70
+0.563
+51.32
+92.78
+Street Gaussians
+Street Gaussians
+Street Gaussians
+Source Trajectory
+Source Trajectory
+Source Trajectory
+Ours
+Ours
+Ours
+EmerNeRF
+EmerNeRF
+EmerNeRF
+StreetCrafter
+StreetCrafter
+StreetCrafter
+Difix3D+
+Difix3D+
+Difix3D+
+Full View
+Full View
+Full View
+Zoomed-in
+Zoomed-in 
+Zoomed-in 
+Full View
+Full View
+Full View
+Zoomed-in
+Zoomed-in 
+Zoomed-in 
+Figure 4. Qualitative comparisons on WOD [25] along novel trajectories against optimization-based methods (NeRF and 3DGS) and
+diffusion-based methods. Zoomed-in views of the highlighted regions reveal differences in geometric consistency and visual detail.
+formance across two key dimensions: (1) Visual Quality,
+using Fr´echet Inception Distance (FID) [4], Fr´echet Video
+Distance (FVD) [29], and Imaging Quality (IQ) [7] to eval-
+uate image- and video-level distributional fidelity; and (2)
+Consistency, following DriveDreamer4D [51] to compute
+NTA-IoU and NTL-IoU for target-view agent and lane ge-
+ometric alignment, alongside frame-wise CLIP similarity
+(CLIP-V) [11] to measure cross-view semantic consistency
+as proposed in ReCamDriving [11].
+Quantitative Comparisons. Table 1 reports quantitative
+results on WOD across short and long sequences under
+±1 m and ±3 m m shifts. Long-sequence results for Re-
+CamDriving are omitted because its fixed temporal posi-
+tional embeddings prevent generation beyond its supported
+temporal window. Our method outperforms the baselines
+on most metrics. Although ReCamDriving achieves lower
+FVD on short ±3 m sequences, it incurs a substantial com-
+putational overhead and struggles to scale to long-horizon
+scenarios. Similarly, while Difix3D+ yields slightly higher
+NTL-IoU via frame-wise refinement, our joint multi-frame
+modeling achieves superior overall visual quality and tem-
+poral consistency. Table 2 further evaluates the quality–
+6
+
+
+Table 2. Efficiency comparison on WOD. Backbone sizes are re-
+ported in billions of parameters (B), and NFE denotes the number
+of denoising network evaluations per generation window, count-
+ing classifier-free guidance branches. All runtimes are measured
+for 121 frames (12s) generation on an NVIDIA H20 GPU, exclud-
+ing VAE encoding and decoding.
+Method
+Params. (B)
+NFE
+Time ↓
+FID↓
+FVD↓
+FreeVS [32]
+1.5
+50
+188.42 s
+56.12
+168.74
+StreetCrafter [38]
+1.5
+100
+824.61 s
+24.57
+153.34
+GEN3C [21]
+7.0
+70
+1122 s
+36.72
+434.47
+ReCamDriving [11]
+1.3
+50
+1576.58 s
+18.64
+164.39
+1
+14.35 s
+25.16
+222.01
+Ours-1.3B
+1.3
+2
+25.00 s
+16.84
+159.86
+4
+46.74 s
+15.78
+147.46
+1
+70.71 s
+23.72
+219.28
+Ours-14B
+14
+2
+137.37 s
+18.61
+183.70
+4
+269.94 s
+14.88
+135.89
+efficiency trade-off on the same WOD dataset, with all
+methods evaluated on 121-frame generation. With just two
+denoising steps per window, our 1.3B variant outperforms
+FreeVS in both FID and FVD, and achieves much better
+FID and comparable FVD to StreetCrafter at about 33×
+faster speed. With four steps, it surpasses all baselines on
+both metrics while remaining substantially faster. Even with
+a single denoising step, our model outperforms GEN3C in
+both FID and FVD at substantially lower runtime, while
+the four-step 14B variant achieves the best FID and FVD
+among the compared configurations.
+Qualitative Comparisons.
+As illustrated in Fig. 4, we
+present qualitative comparisons along novel trajectories lat-
+erally shifted by 3 m from the source trajectories.
+We
+first compare our method with representative optimization-
+based methods, including EmerNeRF and Street Gaus-
+sians. These methods suffer from degraded rendering qual-
+ity when extrapolating to laterally shifted viewpoints, where
+insufficient multi-view observations lead to blurred road
+markings and distorted textures. We also compare against
+diffusion-based methods, which can produce unclear lane
+markings and inconsistent road structures, particularly in
+the second example.
+In contrast, our method produces
+clearer road markings and more coherent lane boundaries
+across both examples, better preserving fine details and the
+overall road layout under lateral viewpoint shifts.
+More
+comprehensive visual comparisons with all the baselines
+and results on longer trajectories are provided in the sup-
+plementary material.
+4.3. Long-Horizon Comparison
+Baselines. Existing diffusion-based driving NVS methods
+do not explicitly target long-horizon generation. We there-
+fore select HorizonDrive [48] and Epona [50], two closely
+related methods for long-horizon driving video generation,
+as baselines. HorizonDrive introduces scheduled rollout re-
+Table 3. Full-55-second performance under novel trajectories.
+Left 2m return
+Right 2m return
+Method
+FID ↓
+FVD ↓
+FID ↓
+FVD ↓
+Epona
+214.97
+2267.75
+170.93
+1392.92
+HorizonDrive
+92.29
+616.03
+100.33
+545.58
+Ours (14B)
+23.08
+112.74
+24.67
+125.97
+5s
+55s
+Ours
+Epona
+HorizonDrive
+20s
+41s
+Figure 5. Qualitative comparison over a long-horizon rollout at
+5, 20, 41, and 55 seconds. DriveRender preserves scene structure
+and visual details throughout the sequence, while other methods
+exhibit visual artifacts over time.
+covery and teacher rollout distribution matching distillation
+(DMD) to mitigate error accumulation during autoregres-
+sive generation. Epona is an autoregressive diffusion world
+model that decouples temporal dynamics modeling from
+visual generation and integrates trajectory prediction with
+video synthesis.
+Datasets and Metrics.
+We evaluate 55-second rollouts
+on 15 independent front-view sequences from our inter-
+nal dataset, using valid trajectories that shift laterally by
+2 m and then return: leftward and rightward. All genera-
+tive models use pretrained checkpoints, with no training or
+fine-tuning on this internal dataset. We report FID [4] and
+FVD [29] over the generated sequences, excluding the ini-
+tial 10 frames.
+Quantitative and Qualitative Comparisons. As shown in
+Tab. 3, our method achieves substantially lower FID and
+FVD than Epona and HorizonDrive under both leftward and
+rightward shift-and-return trajectories. These results indi-
+cate better visual quality and video-level fidelity over the
+full 55-second rollouts under novel camera trajectories. The
+qualitative results in Fig. 5 further show better preservation
+of scene structure and visual details over time. Together,
+these results demonstrate stable long-horizon generation on
+an unseen dataset and suggest that explicit geometric con-
+ditioning helps constrain structural drift by providing a per-
+sistent reference throughout the rollout.
+4.4. Ablation Study
+Ablation on Reference Conditioning. Tab. 4 shows that
+reference image conditioning consistently improves visual
+quality and temporal consistency, suggesting that reference
+7
+
+
+Blurred at 
+low steps
+CD Init
+32
+16
+8
+4
+2
+1
+Sampling Steps   
+Sharp even 
+at 1 step
+Ours
+1
+2
+4
+8
+16
+32
+20
+30
+40
+50
+70
+100
+150
+Sampling steps  →
+FID
+↓
+CD Init
+PSR (Ours)
+S1 (50-step reference)
+S1 direct
+Figure 6. Comparisons on progressive step reduction. Left: CD Init produces blurry results at low sampling budgets, while PSR preserves
+sharper visual details even at a single step. Right: FID curves across sampling budgets. CD Init denotes initialization via consistency
+distillation; S1 direct denotes direct sampling from the checkpoint obtained after joint text and geometry guidance distillation, without
+progressive step reduction; S1 (50-step reference) denotes sampling from the same checkpoint with 50 denoising steps.
+Prefix-only DMD
+Ours
+Source
+After PSR
+CD Init + DMD
+Window-wise DMD
+Figure 7. Comparison of distillation strategies on WOD.
+frames provide complementary appearance and scene infor-
+mation that benefits scene-consistent rendering.
+Table 4. Ablation of reference image conditioning.
+Reference
+FID ↓
+FVD ↓
+CLIP-V ↑
+NTL ↑
+Disabled
+68.32
+669.03
+83.59
+63.72
+Enabled (Ours)
+32.23
+377.57
+91.23
+73.75
+Ablation on Distillation Strategy. Tab. 5 examines the ef-
+fects of initialization, rollout sampling, and DMD supervi-
+sion. Our full method achieves the best performance across
+all reported metrics at both evaluation horizons. Replac-
+ing our initialization with CD Init while retaining the same
+extended sampling and joint supervision degrades FVD,
+CLIP-V, and NTA, indicating that a stronger initialization
+benefits subsequent distillation. As shown in Fig. 6, PSR
+preserves sharper details and achieves lower FID than CD
+Init as sampling steps decrease, highlighting its robustness
+under aggressive step reduction. Starting from the same
+PSR initialization, Prefix-only DMD improves all metrics
+over After PSR, demonstrating the benefit of additional dis-
+tillation, but remains inferior to our full method, highlight-
+ing the importance of sampling beyond the initial rollout
+Table 5. Ablation of distillation strategies on 17 challenging WOD
+scenes with randomly sampled lateral shifts of 3–4 m, evaluated
+over the first 114 and 190 frames. Prefix sampling uses only the
+initial three-window rollout; extended sampling includes segments
+beyond this prefix. Joint supervision evaluates three consecutive
+windows together. NTA denotes NTA-IoU.
+114 frames
+190 frames
+Setting
+Init.
+Rollout
+sampling
+DMD
+supervision
+FVD↓
+CLIP-V↑
+NTA↑
+FVD↓
+CLIP-V↑
+NTA↑
+CD Init + DMD
+CD
+Extended
+Joint
+684.49
+83.92
+0.423
+523.42
+83.80
+0.471
+After PSR
+PSR
+–
+–
+656.08
+85.21
+0.418
+528.63
+81.45
+0.470
+Prefix-only DMD
+PSR
+Prefix
+Joint
+619.80
+87.66
+0.422
+489.12
+86.89
+0.477
+Window-wise DMD
+PSR
+Extended
+Window-wise
+601.44
+87.93
+0.415
+461.13
+87.01
+0.473
+Ours
+PSR
+Extended
+Joint
+595.76
+88.09
+0.430
+420.15
+87.16
+0.478
+prefix. Meanwhile, Window-wise DMD improves FVD and
+CLIP-V over prefix-only supervision but reduces NTA, in-
+dicating that improved visual and temporal scores alone do
+not guarantee stronger geometric consistency. Jointly su-
+pervising consecutive windows improves all three metrics
+over window-wise supervision, with a more pronounced
+FVD advantage at the longer evaluation horizon.
+Fig. 7
+provides complementary qualitative evidence, showing bet-
+ter preservation of scene structures in the highlighted re-
+gions with our full method. The full method also exhibits
+a smaller decline in CLIP-V than the model without DMD,
+consistent with reduced appearance drift over longer roll-
+outs.
+Together, these results support the complementary
+roles of a strong initialization, extended rollout sampling,
+and joint cross-window supervision in maintaining long-
+horizon rendering quality and consistency.
+5. Conclusion
+In this paper, we presented DriveRender, a geometry-
+grounded autoregressive video diffusion framework for
+8
+
+
+faithful, long-horizon, and efficient novel-view synthesis in
+driving scenes. By combining coverage-aware point-cloud
+warping with viewpoint-aware reference video condition-
+ing, our method anchors generation to the recorded environ-
+ment, suppressing geometric hallucinations and preserving
+fine details under large viewpoint shifts. Furthermore, our
+staged distillation pipeline integrating joint guidance distil-
+lation with geometry-anchored rollout supervision enables
+continuous autoregressive synthesis with minimal drift in
+just 1–4 denoising steps. Extensive experiments confirm
+that DriveRender outperforms prior reconstruction and gen-
+erative baselines in visual fidelity, temporal coherence, and
+inference efficiency, offering a scalable solution for au-
+tonomous driving simulation.
+6. LLM Usage Statement
+The authors used ChatGPT to assist with English language
+editing and grammatical corrections in the manuscript. All
+AI-assisted revisions were reviewed and verified by the
+authors, who take full responsibility for the final content.
+References
+[1] Ziyu Chen, Jiawei Yang, Jiahui Huang, Riccardo De Lutio,
+Janick Martinez Esturo, Boris Ivanovic, Or Litany, Zan Goj-
+cic, Sanja Fidler, Marco Pavone, et al. Omnire: Omni urban
+scene reconstruction. In International Conference on Learn-
+ing Representations, pages 85508–85527, 2025. 3
+[2] Jiaxing Cui, Jie Wu, Ming Li, Tao Yang, Xiaojie Li, Rui
+Wang, Andrew Bai, Yuanhao Ban, and Cho-Jui Hsieh. Self-
+forcing++: Towards minute-scale high-quality video gener-
+ation. In International Conference on Learning Representa-
+tions, pages 85802–85822, 2026. 2, 3
+[3] Lue Fan, Hao Zhang, Qitai Wang, Hongsheng Li, and Zhaox-
+iang Zhang. Freesim: Toward free-viewpoint camera sim-
+ulation in driving scenes. In 2025 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+12004–12014. IEEE, 2025. 2, 3
+[4] Martin Heusel, Hubert Ramsauer, Thomas Unterthiner,
+Bernhard Nessler, and Sepp Hochreiter. Gans trained by a
+two time-scale update rule converge to a local nash equilib-
+rium. Advances in neural information processing systems,
+30, 2017. 6, 7
+[5] Qixin Hu, Shuai Yang, Wei Huang, Song Han, and
+Yukang Chen. Longlive-rag: A general retrieval-augmented
+framework for long video generation.
+arXiv preprint
+arXiv:2606.02553, 2026. 5
+[6] Xun Huang, Zhengqi Li, Guande He, Mingyuan Zhou, and
+Eli Shechtman. Self forcing: Bridging the train-test gap in
+autoregressive video diffusion. Advances in Neural Informa-
+tion Processing Systems, 38:167283–167308, 2026. 2, 3, 5
+[7] Ziqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si,
+Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin,
+Nattapol Chanpaisit, et al. Vbench: Comprehensive bench-
+mark suite for video generative models. In 2024 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 21807–21818. IEEE, 2024. 6
+[8] Sungwon Hwang, Min-Jung Kim, Taewoong Kang, Jayeon
+Kang, and Jaegul Choo. Vegs: View extrapolation of urban
+scenes in 3d gaussian splatting using learned priors. In Euro-
+pean Conference on Computer Vision, pages 1–18. Springer,
+2024. 3
+[9] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+George Drettakis, et al. 3d gaussian splatting for real-time
+radiance field rendering. ACM Trans. Graph., 42(4):139–1,
+2023. 2
+[10] Bohan Li, Jiazhe Guo, Hongsi Liu, Yingshuang Zou, Yikang
+Ding, Xiwu Chen, Hu Zhu, Feiyang Tan, Chi Zhang, Tiancai
+Wang, et al. Uniscene: Unified occupancy-centric driving
+scene generation. In 2025 IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 11971–
+11981. IEEE, 2025. 3
+[11] Yaokun Li, Shuaixian Wang, Mantang Guo, Jiehui Huang,
+Taojun Ding, Mu Hu, Kaixuan Wang, Shaojie Shen,
+and Guang Tan.
+Recamdriving:
+Lidar-free camera-
+controlled novel trajectory video generation. arXiv preprint
+arXiv:2512.03621, 2025. 2, 3, 5, 6, 7
+[12] Haotong Lin, Sili Chen, Junhao Liew, Donny Y Chen,
+Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth
+anything 3: Recovering the visual space from any views.
+arXiv preprint arXiv:2511.10647, 2025. 2
+[13] Kuan Heng Lin, Zhizheng Liu, Pablo Salamanca, Yash
+Kant, Ryan Burgert, Yuancheng Xu, Koichi Namekata, Yi-
+wei Zhao, Bolei Zhou, Micah Goldblum, et al.
+Vista4d:
+Video reshooting with 4d point clouds. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 32671–32682, 2026. 2
+[14] Kunhao Liu, Wenbo Hu, Jiale Xu, Ying Shan, and Shijian
+Lu. Rolling forcing: Autoregressive long video diffusion in
+real time. In International Conference on Learning Repre-
+sentations, pages 91177–91196, 2026. 3
+[15] Jiahao Lu, Tianyu Huang, Peng Li, Zhiyang Dou, Cheng Lin,
+Zhiming Cui, Zhen Dong, Sai-Kit Yeung, Wenping Wang,
+and Yuan Liu. Align3r: Aligned monocular depth estimation
+for dynamic videos. In 2025 IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 22820–
+22830. IEEE, 2025. 2
+[16] Jiahao Lu, Minghao Yin, Wenbo Hu, Hengyu Liu, Wang
+Zhao, Sai-Kit Yeung, Ying Shan, and Yuan Liu. Gae: Learn-
+ing a geometry-native latent space for 3d-consistent world
+generation. arXiv preprint arXiv:2609.24981, 2026. 2
+[17] Chenlin Meng, Robin Rombach, Ruiqi Gao, Diederik
+Kingma, Stefano Ermon, Jonathan Ho, and Tim Sali-
+mans.
+On distillation of guided diffusion models.
+In
+2023 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 14297–14306. IEEE, 2023.
+3
+[18] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2021.
+2
+9
+
+
+[19] Chaojun Ni, Guosheng Zhao, Xiaofeng Wang, Zheng Zhu,
+Wenkang Qin, Guan Huang, Chen Liu, Yuyin Chen, Yida
+Wang, Xueyang Zhang, et al. Recondreamer: Crafting world
+models for driving scene reconstruction via online restora-
+tion. In 2025 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 1560–1569. IEEE,
+2025. 3
+[20] William Peebles and Saining Xie. Scalable diffusion models
+with transformers. In 2023 IEEE/CVF International Confer-
+ence on Computer Vision (ICCV), pages 4172–4182. IEEE,
+2023. 3
+[21] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling,
+Yifan Lu, Merlin Nimier-David, Thomas M¨uller, Alexan-
+der Keller, Sanja Fidler, and Jun Gao. Gen3c: 3d-informed
+world-consistent video generation with precise camera con-
+trol. In 2025 IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 6121–6132. IEEE, 2025.
+2, 3, 5, 6, 7
+[22] Tim Salimans and Jonathan Ho.
+Progressive distillation
+for fast sampling of diffusion models.
+arXiv preprint
+arXiv:2202.00512, 2022. 3
+[23] Tianchang
+Shen,
+Sherwin
+Bahmani,
+Kai
+He,
+Sangeetha Grama Srinivasan, Tianshi Cao, Jiawei Ren,
+Ruilong Li, Zian Wang, Nicholas Sharp, Zan Gojcic, et al.
+Lyra 2.0: Explorable generative 3d worlds. arXiv preprint
+arXiv:2604.13036, 2026. 2
+[24] Yang Song, Prafulla Dhariwal, Mark Chen, and Ilya
+Sutskever.
+Consistency
+models.
+arXiv
+preprint
+arXiv:2303.01469, 2023. 3
+[25] Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aurelien
+Chouard, Vijaysai Patnaik, Paul Tsui, James Guo, Yin Zhou,
+Yuning Chai, Benjamin Caine, Vijay Vasudevan, Wei Han,
+Jiquan Ngiam, Hang Zhao, Aleksei Timofeev, Scott Ettinger,
+Maxim Krivokon, Amy Gao, Aditya Joshi, Sheng Zhao,
+Shuyang Cheng, Yu Zhang, Jonathon Shlens, Zhifeng Chen,
+and Dragomir Anguelov. Scalability in perception for au-
+tonomous driving: Waymo open dataset. arXiv, 2019. 5,
+6
+[26] Shuo Sun, Zekai Gu, Tianchen Sun, Jiawei Sun, Chen-
+gran Yuan, Yuhang Han, Dongen Li, and Marcelo H Ang.
+Drivescenegen: Generating diverse and realistic driving sce-
+narios from scratch. IEEE Robotics and Automation Letters,
+9(8):7007–7014, 2024. 2
+[27] Haochen Tian, Tianyu Li, Haochen Liu, Jiazhi Yang, Yihang
+Qiu, Guang Li, Junli Wang, Yinfeng Gao, Zhang Zhang,
+Liang Wang, et al. Simscale: Learning to drive via real-world
+simulation at scale. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+36365–36374, 2026. 2
+[28] Adam Tonderski, Carl Lindstr¨om, Georg Hess, William
+Ljungbergh, Lennart Svensson, and Christoffer Petersson.
+Neurad:
+Neural rendering for autonomous driving.
+In
+2024 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 14895–14904. IEEE, 2024.
+3
+[29] Thomas Unterthiner, Sjoerd Van Steenkiste, Karol Kurach,
+Raphael Marinier, Marcin Michalski, and Sylvain Gelly. To-
+wards accurate generative models of video: A new metric &
+challenges. arXiv preprint arXiv:1812.01717, 2018. 6, 7
+[30] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao,
+Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianxiao
+Yang, et al. Wan: Open and advanced large-scale video gen-
+erative models. arXiv preprint arXiv:2503.20314, 2025. 3,
+5
+[31] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea
+Vedaldi, Christian Rupprecht, and David Novotny.
+Vggt:
+Visual geometry grounded transformer. In 2025 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 5294–5306. IEEE, 2025. 2
+[32] Qitai Wang, Lue Fan, Yuqi Wang, Yuntao Chen, and Zhaox-
+iang Zhang. Freevs: Generative view synthesis on free driv-
+ing trajectory. In International Conference on Learning Rep-
+resentations, pages 58640–58662, 2025. 2, 3, 5, 6, 7
+[33] Shuzhe Wang,
+Vincent Leroy,
+Yohann Cabon,
+Boris
+Chidlovskii, and Jerome Revaud. Dust3r: Geometric 3d vi-
+sion made easy. In 2024 IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 20697–
+20709. IEEE, 2024. 2
+[34] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. pi3: Permutation-equivariant visual
+geometry learning. arXiv preprint arXiv:2507.13347, 2025.
+2, 3
+[35] Jay Zhangjie Wu, Yuxuan Zhang, Haithem Turki, Xuanchi
+Ren, Jun Gao, Mike Zheng Shou, Sanja Fidler, Zan Goj-
+cic, and Huan Ling.
+Difix3d+: Improving 3d reconstruc-
+tions with single-step diffusion models. In 2025 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 26024–26035. IEEE, 2025. 2, 5, 6
+[36] Yuchen Xi, Yuhan Guo, Chenwei Hou, Zixu Liu, Jin Fang,
+Jason Liu, and Ruigang Yang. Geov2v: Geometry-grounded
+video diffusion model for driving scene generation. In Eu-
+ropean Conference on Computer Vision, pages 656–673.
+Springer, 2026. 2, 3
+[37] Yunzhi Yan, Haotong Lin, Chenxu Zhou, Weijie Wang,
+Haiyang Sun, Kun Zhan, Xianpeng Lang, Xiaowei Zhou,
+and Sida Peng. Street gaussians: Modeling dynamic urban
+scenes with gaussian splatting. In European Conference on
+Computer Vision, pages 156–173. Springer, 2024. 2, 3, 5, 6
+[38] Yunzhi Yan, Zhen Xu, Haotong Lin, Haian Jin, Haoyu Guo,
+Yida Wang, Kun Zhan, Xianpeng Lang, Hujun Bao, Xiaowei
+Zhou, et al. Streetcrafter: Street view synthesis with control-
+lable video diffusion models. In 2025 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+822–832. IEEE, 2025. 2, 3, 5, 6, 7
+[39] Jiawei Yang, Boris Ivanovic, Or Litany, Xinshuo Weng, Se-
+ung Wook Kim, Boyi Li, Tong Che, Danfei Xu, Sanja Fi-
+dler, Marco Pavone, et al.
+Emernerf: Emergent spatial-
+temporal scene decomposition via self-supervision. In In-
+ternational Conference on Learning Representations, pages
+16739–16766, 2024. 2, 3, 5, 6
+[40] Shuai Yang, Wei Huang, Ruihang Chu, Yicheng Xiao,
+Yuyang Zhao, Xianbang Wang, Muyang Li, Enze Xie, Ying-
+cong Chen, Yao Lu, et al. Longlive: Real-time interactive
+10
+
+
+long video generation.
+arXiv preprint arXiv:2509.22622,
+2025. 2, 3
+[41] Ze Yang, Yun Chen, Jingkang Wang, Sivabalan Mani-
+vasagam, Wei-Chiu Ma, Anqi Joyce Yang, and Raquel Ur-
+tasun. Unisim: A neural closed-loop sensor simulator. In
+2023 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 1389–1399. IEEE, 2023. 3
+[42] Zeyu Yang, Zijie Pan, Yuankun Yang, Xiatian Zhu, and Li
+Zhang.
+Driving view synthesis on free-form trajectories
+with generative prior. In 2025 IEEE/CVF International Con-
+ference on Computer Vision (ICCV), pages 28083–28092.
+IEEE, 2025. 2, 3
+[43] Tianwei Yin, Micha¨el Gharbi, Taesung Park, Richard Zhang,
+Eli Shechtman, Fredo Durand, and William T Freeman. Im-
+proved distribution matching distillation for fast image syn-
+thesis. Advances in neural information processing systems,
+37:47455–47487, 2024. 3
+[44] Tianwei Yin, Micha¨el Gharbi, Richard Zhang, Eli Shecht-
+man, Fredo Durand, William T Freeman, and Taesung Park.
+One-step diffusion with distribution matching distillation. In
+2024 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 6613–6623. IEEE, 2024. 3
+[45] Tianwei Yin, Qiang Zhang, Richard Zhang, William T Free-
+man, Fredo Durand, Eli Shechtman, and Xun Huang. From
+slow bidirectional to fast autoregressive video diffusion mod-
+els. In 2025 IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 22963–22974. IEEE,
+2025. 3
+[46] Mark Yu, Wenbo Hu, Jinbo Xing, and Ying Shan.
+Tra-
+jectorycrafter: Redirecting camera trajectory for monocular
+videos via diffusion models.
+In 2025 IEEE/CVF Interna-
+tional Conference on Computer Vision (ICCV), pages 100–
+111. IEEE, 2025. 2
+[47] Shenghai Yuan, Yuanyang Yin, Zongjian Li, Xinwei Huang,
+Xiao Yang, and Li Yuan. Helios: Real real-time long video
+generation model. arXiv preprint arXiv:2603.04379, 2026.
+3
+[48] Conglang Zhang, Yifan Zhan, Qingjie Wang, Zhanpeng
+Ouyang, Yu Li, Zihao Yang, Xiaoyang Guo, Weiqiang Ren,
+Qian Zhang, Zhen Dong, et al. Horizondrive: Self-corrective
+autoregressive world model for long-horizon driving simula-
+tion. arXiv preprint arXiv:2605.11596, 2026. 2, 7
+[49] Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jam-
+pani, Forrester Cole, Deqing Sun, Ming-Hsuan Yang, et al.
+Monst3r: A simple approach for estimating geometry in the
+presence of motion. In International Conference on Learn-
+ing Representations, pages 82863–82886, 2025. 2
+[50] Kaiwen Zhang, Zhenyu Tang, Xiaotao Hu, Xingang Pan,
+Xiaoyang Guo, Yuan Liu, Jingwei Huang, Li Yuan, Qian
+Zhang, Xiao-Xiao Long, et al.
+Epona:
+Autoregressive
+diffusion world model for autonomous driving.
+In 2025
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 27220–27230. IEEE, 2025. 2, 7
+[51] Guosheng Zhao, Chaojun Ni, Xiaofeng Wang, Zheng Zhu,
+Xueyang Zhang, Yida Wang, Guan Huang, Xinze Chen,
+Boyuan Wang, Youyi Zhang, et al. Drivedreamer4d: World
+models are effective data machines for 4d driving scene rep-
+resentation. In 2025 IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 12015–12026.
+IEEE, 2025. 3, 6
+[52] Min Zhao, Hongzhou Zhu, Kaiwen Zheng, Zihan Zhou,
+Bokai Yan, Xinyuan Li, Xiao Yang, Chongxuan Li, and Jun
+Zhu. Causal forcing++: Scalable few-step autoregressive dif-
+fusion distillation for real-time interactive video generation.
+arXiv preprint arXiv:2605.15141, 2026. 2, 3, 5
+[53] Xiaoyu Zhou, Zhiwei Lin, Xiaojun Shan, Yongtao Wang,
+Deqing Sun, and Ming-Hsuan Yang.
+Drivinggaussian:
+Composite gaussian splatting for surrounding dynamic au-
+tonomous driving scenes. In 2024 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+21634–21643. IEEE, 2024. 2, 3
+[54] Hongzhou Zhu, Min Zhao, Guande He, Hang Su, Chongx-
+uan Li, and Jun Zhu. Causal forcing: Autoregressive diffu-
+sion distillation done right for high-quality real-time inter-
+active video generation. arXiv preprint arXiv:2602.02214,
+2026. 2, 3, 5
+[55] Yingshuang Zou, Yikang Ding, Chuanrui Zhang, Jiazhe
+Guo, Bohan Li, Xiaoyang Lyu, Feiyang Tan, Xiaojuan Qi,
+and Haoqian Wang. Mudg: Taming multi-modal diffusion
+with gaussian splatting for urban scene reconstruction. arXiv
+preprint arXiv:2503.10604, 2025. 3
+11

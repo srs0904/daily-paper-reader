@@ -1,0 +1,1361 @@
+1
+USGLoc: Uncertainty-Aware Visual Localization
+via 3D Evidential Semantic Gaussian Splatting
+Thanh Nguyen Canh , Graduate Student Member, IEEE, Xiem HoangVan
+and Nak Young Chong , Senior
+Member, IEEE
+Abstract—Visual localization should estimate both camera pose
+and its uncertainty to enable principled fusion in Bayesian
+state estimators. Recent semantic 3D Gaussian Splatting (3DGS)
+localizers achieve high accuracy but return only point esti-
+mates, while uncertainty-aware mapping approaches quantify
+map reliability without performing localization. We present
+USGLoc, an evidential visual localizer that propagates map
+uncertainty throughout the localization pipeline and into the
+final pose estimate. USGLoc represents the environment with an
+evidential semantic Gaussian map, where each Gaussian stores a
+Dempster–Shafer belief over open-vocabulary semantics together
+with an explicit vacuity mass encoding epistemic uncertainty.
+Query observations are embedded in the same evidential space.
+Vacuity guides 2D–3D semantic matching, transforming retrieval
+ambiguity into multiple pose hypotheses, and further regulates
+correspondence selection and rendering residuals during pose
+refinement. A tempered Laplace approximation estimates the
+covariance of each refined hypothesis, producing a Gaussian-
+mixture posterior on SE(3) that is reduced to a single Gaussian
+for downstream filtering. Without an external pose prior, USGLoc
+achieves average localization errors of 0.83cm/0.26◦on 7Scenes
+and 0.62cm/0.26◦on 12Scenes. On the most confident queries in
+7Scenes, USGLoc attains 0.30cm positional error, outperforming
+a strong scene-coordinate baseline ranked by PnP covariance
+(0.46cm). These results demonstrate that leveraging semantic
+map uncertainty improves both localization accuracy and pose
+uncertainty estimation.
+Index Terms—Visual Localization, 3D Gaussian Splatting, Ev-
+idential Learning, Dempster–Shafer Theory, Semantic Mapping,
+Pose Uncertainty Estimation, Bayesian State Estimation.
+I. INTRODUCTION
+V
+ISUAL localization estimates the 6-DoF pose of a
+camera within a previously mapped scene [1]–[3]. In
+most robotic systems, however, visual localization serves as a
+measurement source within a Bayesian state estimator rather
+than as an end in itself. Filters such as the EKF and UKF fuse
+visual poses with inertial and other sensor measurements, and
+their performance depends critically on the accuracy of the
+associated uncertainty estimate. Without a pose covariance,
+the filter must assume a fixed measurement noise model
+that cannot reflect changing localization conditions caused by
+ambiguity, occlusion, scene changes, or weak texture. Visual
+Thanh Nguyen Canh, and Nak Young Chong are with the School of
+Information Science, Japan Advanced Institute of Science and Technology,
+Ishikawa, 923-1211, Japan. {thanhnc, haolan.z, nakyoung}@jaist.ac.jp; Nak
+Young Chong is also with the Department of Robotics, Hanyang University,
+Gyeonggi-do, 15588, Korea. nychong@hanyang.ac.kr
+Xiem HoangVan is with the University of Engineering and Technology,
+Vietnam National University, Hanoi, 10000, Vietnam. xiemhoang@vnu.edu.vn
+Code and video are publicly available at https://anonymous.4open.science/
+r/usgloc-E66E/.
+query image
+0.45 cm
+USGLoc (ours)
+3.94 cm
+ACE
+2.78 cm
+Marepo
+estimated pose
+true pose
+covariance (2σ)
+σt 4.8 cm
+error 0.45 cm
+USGLoc: every query returns a pose and its covariance
+100
+101
+102
+reported σt [cm]
+Fig. 1. USGLoc returns a pose and its covariance. Left: a 7Scenes Fire query
+and the map rendered at each method’s pose, with the translation error. Right:
+every test query, colored by its predicted σt, and for the query on the left the
+estimate, the true pose and the 2σ covariance.
+localization should therefore estimate not only camera pose
+but also a calibrated distribution over pose, enabling principled
+sensor fusion and more reliable state estimation.
+Feature-based pipelines match 2D keypoints [4] to a 3D
+model and solve the Perspective-n-Point (PnP) problem within
+RANSAC. Absolute pose regression (APR) [5], [6] predicts
+the pose directly from the image, while scene coordinate re-
+gression (SCR) [7], [8] predicts 2D–3D correspondences from
+which RANSAC recovers the pose. 3D Gaussian Splatting
+(3DGS) [9] introduced a scene representation that supports
+photorealistic rendering in real time. Building on this repre-
+sentation, 3DGS localizers refine camera poses by inverting
+the renderer or matching against rendered views [10]–[13].
+Semantic variants seek greater robustness. SGLoc [1] retrieves
+a coarse pose by aligning scene-level semantic descriptors
+of the image and the map, while Chu and Kim [14] use a
+language model to select “stable” objects for a robust submap.
+Despite their accuracy, these methods share two limitations.
+They return a single pose and say nothing about its reliability,
+and they handle scene change implicitly or by hard object
+selection, which cannot express graded confidence.
+Even methods that model uncertainty stop short of returning
+a pose distribution. Wu and Campbell [15] learn measurement-
+error distributions for 2D retrieval-based localization, while
+UGS-Loc [16] uses Fisher information to quantify uncertainty
+internally but still returns a point estimate. Evidential semantic
+mapping [17] propagates per-observation uncertainty using
+Evidential Deep Learning (EDL) [18] and Dempster–Shafer
+theory (DST), yet does not carry this uncertainty through to
+the pose estimate used by the robot. To our knowledge, no
+existing method returns a pose distribution from a Gaussian-
+splatting map.
+USGLoc addresses this gap through a simple principle:
+arXiv:2612.01170v1  [cs.CV]  1 Dec 2026
+
+
+2
+map uncertainty should guide every stage of localization and
+remain explicit in the final pose estimate. To achieve this, each
+object-level Gaussian primitive stores its geometry, a feature
+embedding, and a Dempster–Shafer belief with an explicit
+vacuity mass. Query observations are encoded using the same
+evidential representation, placing map and query uncertainty
+on a common scale. Vacuity first guides 2D–3D seman-
+tic matching, transforming retrieval ambiguity into multiple
+weighted pose hypotheses. It then regulates correspondence
+selection during pose correction and is rasterized alongside
+scene attributes to provide per-pixel confidence weights for
+photometric refinement. Finally, a tempered Laplace approx-
+imation estimates the covariance of each refined hypothesis,
+producing a Gaussian-mixture posterior on SE(3) that can be
+condensed into a single Gaussian for downstream Bayesian
+filtering. Our main contributions are summarized as follows:
+• Probabilistic localization with 3D Gaussian Splatting.
+We present the first 3DGS localizer that outputs a pos-
+terior over SE(3), represented as a Gaussian mixture
+obtained from Laplace approximations around refined
+pose hypotheses and condensed into a single Gaussian
+for downstream filtering.
+• End-to-end uncertainty propagation from map to
+pose. We introduce an evidential semantic Gaussian
+map in which Dempster–Shafer vacuity explicitly models
+epistemic uncertainty and consistently governs retrieval,
+correspondence selection, residual weighting, and pose
+uncertainty estimation.
+• Accurate localization without pose priors. We develop
+a vacuity-aware descriptor-field refinement framework
+that corrects pose hypotheses directly from the map,
+enabling robust and highly accurate localization without
+requiring an external pose prior.
+II. RELATED WORK
+A. Visual Localization
+APR methods [5], [6] regress camera pose directly from
+an image. They are fast and compact, but their lack of
+explicit geometric constraints makes accuracy sensitive to the
+training distribution. SCR methods [7], [8] predict 2D–3D cor-
+respondences and recover the pose using PnP and RANSAC.
+Their geometric formulation supports high accuracy on indoor
+benchmarks, although they typically require scene-specific
+training. Feature-based pipelines [4] remain competitive but
+depend on local appearance, making them sensitive to lighting
+changes and weak texture. These pipelines typically return
+point estimates and confidence indicators alone do not provide
+a calibrated pose covariance.
+B. Rendering-Based Localization
+NeRF-based localizers refine camera poses through view
+synthesis, but their rendering cost limits efficiency. 3DGS [9]
+supports fast rendering and has enabled several localization
+approaches. iComMa [10] inverts the renderer through gradient
+descent, while GS-CPR [12], GSplatLoc [11], and STD-
+Loc [13] refine poses by matching the query against rendered
+images or features. UGS-Loc [16] is the closest to our work.
+It refines an SCR pose prior using Monte Carlo pose particles
+weighted by a rendered Fisher-information uncertainty map,
+which also guides PnP-RANSAC sampling. Its uncertainty is
+estimated post hoc from geometry and used internally and it
+returns a single pose without covariance or calibration and
+does not incorporate semantic evidence. SGLoc [1] introduces
+semantic 2D–3DGS retrieval to obtain a coarse pose without
+an external prior, while Chu and Kim [14] suppress dynamic
+content by retaining robust objects selected by a language
+model. These semantic approaches use discrete selection,
+whereas USGLoc continuously weights matches and residuals
+using the map’s own evidence. The methods above return point
+estimates. USGLoc propagates graded uncertainty through
+localization and returns a pose distribution whose covariance
+scale is calibrated by a single temperature.
+C. Uncertainty in Localization and Semantic Mapping
+Bayesian and ambiguity-aware pose regressors estimate un-
+certainty but typically rely on static training scenes and dense
+pose supervision. EDL has also been applied to SCR using
+NeRF-derived uncertainty [19], without requiring a metric map
+at query time. Wu and Campbell [15] learn measurement-error
+distributions for 2D retrieval-based localization and show that
+Gaussian mixtures capture errors under adverse conditions.
+We adopt this distributional view for camera poses on SE(3).
+Our focus is on carrying this evidential map uncertainty
+through localization to the output pose distribution. Where a
+mapper uses evidence to weight observations, USGLoc uses
+it to weight correspondences and pixel residuals, preserving
+uncertainty in the final pose estimate.
+III. USGLOC METHODOLOGY
+A. Problem Formulation and Overview
+Given a pre-built semantic Gaussian map M and a query
+RGB image Iq, conventional localizers estimate a single pose
+ˆT ∈SE(3). Instead, we seek a posterior distribution, p
+ T |
+Iq, M
+
+, where T = [R | t] maps world coordinates to camera
+coordinates. Our goal is a calibrated uncertainty estimate, such
+that a credible region with nominal probability β contains the
+true pose in approximately a β fraction of queries. To this end,
+USGLoc models uncertainty in both the map and query obser-
+vations using a shared evidential semantic representation. The
+resulting vacuity measure captures ambiguity in either source
+and serves as a common uncertainty signal throughout the
+pipeline. It guides semantic instance matching, correspondence
+correction, and photometric refinement, enabling uncertainty
+to propagate from the map to the final pose estimate (Fig. 2).
+The map consists of object-level evidential primitives, M =
+{Gi}M
+i=1, together with the underlying 3DGS representation
+used for rendering. Each object-level primitive is defined as
+Gi =
+ µi, Σi, fi, pi, ui
+
+,
+(1)
+where µi ∈R3 and Σi ∈R3×3 parameterize the primitive ge-
+ometry, fi ∈Rd denotes a d-dimensional feature embedding,
+pi ∈∆C−1 is a belief distribution over C semantic categories,
+and ui ∈[0, 1] is the corresponding vacuity mass (Sec. III-B).
+Similarly, each query instance Qj = (xj, aj, fj, pj, uj), stores
+
+
+3
+Offline: evidential mapping
+Semantic 3DGS + EDL head
+(b, u)
+Evidential map
+u
+Gi = (µi, Σi, fi, pi, ui)
+Evidential query
+encoding
+query Iq
+Vacuity-gated
+matching
+render at T 0
+k
+top-K′ hypotheses
+˜π1
+˜π2
+˜π3
+{Qj}
+sij
+Matching
+correction
+kept
+gated out
+Vacuity-weighted
+refinement
+Ur
+w
+Calibrated pose
+posterior
+p(T | Iq, M)
+T ′
+k
+ξ⋆
+k
+{(T 0
+k , ˜πk)}
+M = {Gi}
+calibrate (τ)
+weight (Ur)
+gate ( ¯Ur ≤umax)
+one evidential channel
+Fig. 2. Overview of USGLoc. Offline: an evidential head assigns each Gaussian a semantic opinion (b, u), and these opinions are fused into object-level
+primitives Gi. Coarse localization: the same head encodes the query, and vacuity-gated matching retrieves the top-K′ pose hypotheses. Fine localization:
+each hypothesis undergoes gated correspondence correction and vacuity-weighted photometric refinement, followed by a tempered Laplace approximation. A
+shared vacuity channel (gold) guides matching and refinement; a fitted temperature adjusts the covariance scale.
+its instance centroid (xj), area (aj), and evidential semantic
+representation (fj, pj, uj) (Sec. III-C).
+Localization proceeds in a coarse-to-fine manner (Algo-
+rithm 1). First, vacuity-aware semantic matching retrieves K′
+anchor poses (Sec. III-D). Each hypothesis is then refined
+through a render-and-match correction stage that retains only
+correspondences passing a vacuity gate (Sec. III-E). During
+photometric refinement, rendered vacuity provides per-pixel
+confidence weights for the image residuals, while a tempered
+Laplace approximation estimates a covariance for each refined
+pose (Sec. III-F). The resulting Gaussian-mixture posterior
+captures both ambiguity across hypotheses and local uncer-
+tainty around each solution, and can be reduced to a single
+Gaussian for downstream filtering.
+B. Evidential Semantic Gaussian Map
+A semantic classifier with an evidential head [18] maps
+CLIP features to nonnegative evidence e = [e1, . . . , eC],
+which parameterizes a Dirichlet distribution via αc = ec + 1.
+Letting S = P
+c αc, the expected class probabilities, belief
+masses, and vacuity are
+ˆpc = αc
+S ,
+bc = αc −1
+S
+,
+u = C
+S ,
+(2)
+with u + P
+c bc = 1. Vacuity increases as the total evidence
+decreases, indicating semantic uncertainty. We first assign
+an evidential opinion to each Gaussian and then aggregate
+Gaussians into object-level primitives based on spatial and
+semantic affinity. For a cluster Ci, the geometry µi, Σi is
+computed from the member centroids, while the feature fi is
+obtained by confidence-weighted averaging.
+Semantic opinions are fused using Yager’s rule [20], which
+preserves conflict as ignorance. For two opinions (b1, u1) and
+(b2, u2),
+bc = bc
+1bc
+2 + bc
+1u2 + bc
+2u1,
+u = u1u2 + η,
+(3)
+where η = P
+x̸=y bx
+1by
+2 is the conflict mass. Unlike Dempster’s
+rule, Yager’s rule assigns conflict to ignorance, preventing
+overconfident beliefs under contradictory evidence. After fu-
+sion, semantic probabilities are recovered as pc
+i = bc
+i + ui/C.
+The resulting vacuity ui captures both insufficient evidence
+and semantic conflict. For efficient retrieval, the map is par-
+titioned into overlapping submaps centered at anchor poses
+sampled along the mapping trajectory.
+C. Evidential Query Encoding
+Given a query image Iq, FastSAM [21] extracts instance
+masks, and CLIP encodes each instance crop as a feature fj.
+To incorporate spatial information, lightweight MLPs encode
+the normalized instance centroid xj ∈[0, 1]2 and area aj,
+producing the query descriptor
+dj = MLP[ϕ(fj) ∥ψx(xj) ∥ψa(aj)] ,
+(4)
+where ϕ projects the CLIP feature into a shared descriptor
+space and ∥denotes concatenation. Map descriptors di are con-
+structed analogously from fi and geometric features derived
+from (µi, Σi). By using the same evidential head for both map
+and query representations, USGLoc places their uncertainties
+on a common scale, allowing vacuity to consistently guide
+subsequent matching and refinement stages.
+
+
+4
+D. Uncertainty-Weighted Matching and Pose Hypotheses
+Multi-head self-attention and a feed-forward network aggre-
+gate the instance descriptors of a query image or map submap:
+ˆd = Q + Attn(Q, K, V ),
+ˆD = ˆd + FFN( ˆd),
+A = softmax
+
+MLP( ˆD) −λuu
+
+,
+F =
+X
+n
+An ˆDn, (5)
+where n runs over the instances of the image or submap and
+u contains their instance vacuities (uj for queries and ui for
+map primitives), λu ≥0 controls the gating strength, and F
+is ℓ2-normalized.
+The cosine similarity between a query descriptor Fq and a
+submap descriptor Fa can be expressed as a weighted sum of
+map-query instance similarities. Each pair is modulated by an
+evidential gate,
+sij =
+cos
+ di, dj
+
+|
+{z
+}
+descriptor similarity
+· exp
+
+−λu(ui + uj)
+
+|
+{z
+}
+evidential gate
+,
+(6)
+which suppresses correspondences involving uncertain in-
+stances. A global feature descriptor of the query image first
+retrieves candidate anchors from the mapping trajectory. These
+candidates are then reranked using the scene-level similarity
+cos(Fq, Fa), and the top K′ submaps provide coarse pose hy-
+potheses. Retaining multiple hypotheses preserves competing
+explanations in ambiguous scenes, and their mixture weights
+are estimated after correction and refinement.
+The retrieval encoders are trained with a symmetric In-
+foNCE loss that aligns query and map descriptors. The ev-
+idential semantic head is trained using an evidential objective
+that combines the expected Brier loss under the predicted
+Dirichlet distribution with a KL regularizer that discourages
+unsupported evidence:
+LEDL =
+X
+c
+
+(yc −ˆpc)2 + ˆpc(1 −ˆpc)
+S + 1
+
++ λt KL[D( ˜α) ∥D(1)] ,
+(7)
+where ˜αc = yc + (1 −yc)αc removes evidence supporting the
+ground-truth class from the regularization term. This objective
+encourages accurate class predictions while assigning high
+vacuity to uncertain or ambiguous samples.
+E. Evidential Matching Correction
+Each retrieved hypothesis is initialized at a map anchor.
+To enlarge the basin of convergence, we perform a geometric
+correction before photometric refinement. Given a candidate
+pose T, a single rendering pass produces an RGB image Ir,
+expected depth Dr, and vacuity map Ur (10). A dense matcher
+establishes correspondences (xq
+k, xr
+k) between the query image
+and the render. Each render-side keypoint is back-projected
+into the world frame as
+Xk = T −1π−1(xr
+k, Dr(xr
+k)) ,
+(8)
+where π and π−1 denote projection and depth-based back-
+projection. The corrected pose is then obtained by
+T ′ = arg min
+˜
+T
+X
+k
+1
+ ¯Ur(xr
+k) ≤umax
+
+ρ
+π( ˜TXk) −xq
+k
+
+
+,
+(9)
+using PnP-RANSAC followed by Levenberg–Marquardt re-
+finement on the inliers. Here, ρ denotes a robust reprojection
+loss. To ensure that gating reflects uncertainty rather than vis-
+ibility, the rendered vacuity is normalized by the accumulated
+opacity, ¯Ur = Ur/αr, and correspondences exceeding the
+vacuity threshold umax are discarded.
+Each Gaussian stores a local descriptor obtained by aver-
+aging SuperPoint [4] descriptors projected from the training
+images. Over the remaining refinement rounds (up to R)
+in total), a descriptor field rendered at the current pose is
+matched against the query SuperPoint descriptor map. The
+round with the largest number of inlier matches yields the
+corrected pose T ′
+k and its inlier count nk. A hypothesis is
+considered registered if at least nmin vacuity-gated corre-
+spondences survive and the corrected pose produces a better
+rendering fit than the initial anchor. Registered hypotheses
+are ranked by rendering quality, merged when they agree
+within translation and rotation thresholds (δt, δr), and the top
+K are retained. Any remaining slots are filled by applying
+coarse-to-fine photometric refinement directly to the anchors
+of unregistered hypotheses.
+F. Uncertainty-Aware Refinement and Pose Covariance
+Photometric refinement optimizes each corrected hypoth-
+esis through differentiable rendering. We parameterize pose
+updates as T(ξ) = exp(ξ∧)T ′, where ξ ∈R6 and ξ∧∈se(3).
+Along with the rendered RGB image Ir(ξ), we render a per-
+pixel vacuity map by alpha-blending primitive vacuities:
+Ur(x) =
+X
+i
+ui αi(x)
+Y
+j<i
+ 1 −αj(x)
+
+,
+(10)
+where αi(x) is opacity contribution at pixel x ui is the vacuity
+associated with the object-level primitive containing Gaussian
+i. Refinement minimizes the weighted photometric objective
+E(ξ) =
+X
+x
+w(x) ∥Iq(x) −Ir(x; ξ)∥2 ,
+(11)
+with w(x) = exp
+
+−γUr(x)
+
+, where γ ≥0 controls the in-
+fluence of vacuity. Pixels supported by uncertain map content
+therefore contribute less to the optimization. To prevent the
+optimizer from reducing the objective by artificially increasing
+uncertainty, the weights are updated between iterations but
+treated as fixed when differentiating the residuals. Conse-
+quently, vacuity serves as a confidence signal derived from
+the map itself rather than from the current image residuals.
+Let T ⋆
+k denote the refined pose of hypothesis k. We linearize
+the pose locally as T = exp(δξ∧)T ⋆
+k , and form the stacked
+RGB residual vector r using the unweighted residuals. With
+the vacuity-based weights fixed at the solution, let J =
+∂r
+∂δξ
+
+0 ,
+and let W be the diagonal matrix obtained by repeating
+each pixel weight for its three color channels. A Laplace
+approximation based on the Gauss–Newton curvature yields
+δξ ∼N(0, Σξ,k),
+Σξ,k ≈ˆσ2
+k
+ J⊤WJ
+−1 ,
+(12)
+where ˆσ2
+k = r⊤W r
+n−6
+estimates the residual variance from the
+n stacked observations. Well-constrained poses yield smaller
+covariance, whereas weakly constrained directions result in
+larger uncertainty. Because correlated residuals, model mis-
+match, and non-Gaussian errors can make this approximation
+
+
+5
+overconfident, we apply a single positive temperature τto
+rescale the covariance.
+Each refined hypothesis contributes both a mode and a
+covariance to the pose posterior. Hypotheses whose renders
+are inconsistent with the query, as determined by PSNR
+and feature-similarity checks, are discarded. The remaining
+hypotheses define a Gaussian-mixture approximation,
+p(T | Iq, M) ≈
+X
+k
+πk NSE(3)(T; T ⋆
+k , τΣξ,k) ,
+(13)
+where πk is the mixture weight of hypothesis k, τ is the
+covariance temperature, and NSE(3)(T; T ⋆
+k , Σξ,k) denotes the
+local pose distribution induced by T = exp(δξ∧)T ⋆
+k , δξ ∼
+N(0, Σξ,k). The mixture captures both global ambiguity
+across competing hypotheses and local uncertainty around
+each refined pose. In addition, the mixture weights should
+reflect the quality of the corrected hypotheses rather than the
+initial retrieval scores, which may become unreliable after
+large pose corrections, especially in repetitive environments.
+We therefore define
+πk ∝sk max
+
+nk
+maxj nj
+, ϵ
+
+,
+X
+k
+πk = 1,
+(14)
+where ϵ > 0 assigns a small nonzero weight to hypotheses that
+fail to register, and sk is an anchor-agreement score that counts
+how many shortlisted anchors converge to the same refined
+pose. As a result, poses supported by multiple independent
+initializations receive higher probability. Render fidelity is
+used only to reject inconsistent hypotheses, since visually
+similar renders can arise from distinct poses in repetitive
+scenes.
+For downstream Bayesian filtering, the Gaussian-mixture
+posterior is reduced to a single Gaussian by moment matching
+in a common local chart. Let Tref be a reference pose
+and define the local coordinates of component k as mk =
+log
+ T ⋆
+k T −1
+ref
+∨. Strictly, Σξ,k should be transported to the
+reference tangent space through the SE(3) adjoint. Since the
+retained hypotheses are close after merging, we neglect this
+transport and use the first-order approximation Σ(ref)
+ξ,k
+≈Σξ,k.
+The matched Gaussian moments are
+µ =
+X
+k
+πkmk, Σ =
+X
+k
+πk
+h
+Σξ,k + (mk −µ)(mk −µ)⊤i
+.
+(15)
+The second term captures disagreement among hypotheses
+and increases the resulting uncertainty when multiple plau-
+sible poses exist. The corresponding pose mean is ¯T
+=
+exp(µ∧)Tref, while the covariance is expressed in the pertur-
+bation coordinates required by the downstream filter. In mul-
+timodal settings, ¯T may lie between distinct pose modes and
+therefore correspond to a low-probability solution, whereas ˆT
+always represents a valid posterior mode.
+IV. EXPERIMENTS
+A. Experimental Setup
+Datasets and baselines. We evaluate on 7Scenes [22] and
+12Scenes [23] using the SfM pseudo-ground-truth poses and
+associated per-scene focal lengths [24]. We compare with
+the absolute pose regressors PoseNet [5] and Marepo [6],
+Algorithm 1 USGLoc inference for one query image
+Require: Iq, map M, anchors {Ta, Fa}, temperature τ
+Ensure: p(T | Iq, M) (13), pose ˆT, covariance Σ
+Evidential query encoding
+1: {Qj} ←FastSAM, CLIP and EDL (2) per instance
+2: dj ←(4); Fq ←gated pooling (5)
+Vacuity-gated retrieval
+3: shortlist anchors by whole-image similarity, gate sij (6)
+4: {T 0
+k }K′
+k=1 ←top-K′ by cos(Fq, Fa)
+Matching correction
+5: for k = 1, . . . , K′ do
+6:
+(T ′
+k, nk) ←(9) from T 0
+k , ≤R rounds, ¯Ur ≤umax
+7: end for
+8: rank registered T ′
+k (nk ≥nmin) by fidelity
+9: merge T ′
+k within (δt, δr), sk ←count; keep the top K
+10: fill free slots: coarse-to-fine (11) from unregistered T 0
+k
+Vacuity-weighted refinement
+11: for each kept k do
+12:
+ξ⋆
+k ←arg min E(ξ) (11), w = e−γUr
+13:
+re-correct at ξ⋆
+k if fidelity improves
+14:
+Σξ,k ←ˆσ2
+k(J⊤WJ)−1 (12)
+15: end for
+Calibrated pose posterior
+16: πk ∝sk max(nk/ maxj nj, ϵ) (14)
+17: ˆT ←top mode; Σ ←(15)
+18: return p(T | Iq, M), ˆT, Σ
+the scene-coordinate regressors DSAC* [7] and ACE [8],
+and the Gaussian-splatting localizer GSplatLoc [11]. None of
+these baselines reports a pose covariance, so for uncertainty
+comparisons, we augment ACE with two confidence signals:
+its inlier count and a PnP covariance estimated from its scene-
+coordinate prediction.
+Metrics. We report median translation and rotation errors.
+Calibration is evaluated through empirical coverage at nominal
+levels of 68.3%, 95.4%, and 99.7%. A query is covered
+when its squared Mahalanobis pose error d2 is below the
+corresponding quantile χ2
+6 [15]. We also report expected
+calibration error (ECE) over 120 nominal levels, and the
+area under the sparsification error curve (AUSE) [25], which
+measures agreement between uncertainty-based and oracle
+error rankings.
+Implementation. We initialize gsplat maps from back-
+projected depth and optimize them with an L1 depth term.
+For each scene, training-side frames are used to select between
+initial fits at 320 × 240 and 640 × 480. The selected map is
+then fine-tuned at 640 × 480 with densification disabled to
+preserve the association between Gaussians and their distilled
+semantics. Every twentieth mapping frame supplies an anchor
+pose and semantic observations from FastSAM-s masks and
+CLIP ViT-B/16 crop embeddings. A two-layer evidential MLP
+over C = 25 indoor classes is trained separately for each
+benchmark and shared between map and query encoding. At
+query time, gated similarity reranks a CLIP shortlist of ten
+anchors. The top K′ = 8 hypotheses undergo correction, and
+the best K = 3 are refined and polished. We set λu = 2
+
+
+6
+TABLE I
+MEDIAN ERROR (CM/◦) ON 7SCENES DATASET. BOLD AND UNDERLINED VALUES MARK THE BEST AND SECOND-BEST RESULTS.
+Method
+Chess
+Fire
+Heads
+Office
+Pumpkin
+Kitchen
+Stairs
+Average
+PoseNet [5]
+13.54/4.43
+36.03/10.19
+19.56/13.06
+21.60/6.02
+23.46/4.19
+27.77/5.37
+43.70/10.86
+26.52/7.73
+Marepo [6]
+1.90/0.83
+2.30/0.92
+2.10/1.24
+2.90/0.93
+2.50/0.88
+2.90/0.98
+5.90/1.48
+2.90/1.04
+DSAC* [7]
+0.50/0.17
+0.78/0.29
+0.50/0.34
+1.19/0.35
+1.19/0.29
+0.72/0.21
+2.65/0.78
+1.07/0.35
+ACE [8]
+0.55/0.18
+0.83/0.33
+0.53/0.33
+1.05/0.29
+1.06/0.22
+0.77/0.21
+2.89/0.81
+1.10/0.34
+GSplatLoc [11]
+0.39/0.13
+0.91/0.29
+0.94/0.50
+1.41/0.32
+1.41/0.26
+1.32/0.29
+3.44/0.82
+1.40/0.37
+USGLoc
+0.39/0.13
+0.51/0.22
+0.48/0.30
+1.05/0.32
+1.04/0.23
+0.85/0.21
+1.47/0.43
+0.83/0.26
+query
+ground truth
+ACE
+6.79 cm
+Marepo
+8.20 cm
+USGLoc (ours)
+0.63 cm
+3DGS map view
+0.78 cm
+1.43 cm
+0.07 cm
+1.46 cm
+1.50 cm
+0.17 cm
+0.87 cm
+5.17 cm
+0.14 cm
+stairs
+chess
+redkitchen
+office
+Fig. 3. Map rendered at the pose of ACE, Marepo and USGLoc on the same queries, with a free-camera view (□ACE, ♢Marepo, △ours, ⃝true pose).
+and γ = 3 using training-side validation frames. The other
+parameters are fixed: R = 8, RM = 3, nmin = 8, umax = 0.9,
+δt = 1 cm, δr = 2◦, ϵ = 0.05 and NJ = 4096. For each
+scene, a scalar temperature is fitted on 30 training-side frames
+using τ = median(d2)/χ2
+6,0.5, where d2 is computed from
+the untempered covariance and χ2
+6,0.5 is the median of the
+reference distribution. The main evaluation uses 100 uniformly
+subsampled test frames per scene.
+B. Localization Accuracy
+Among the methods in Table I, USGLoc achieves the lowest
+average scene-median errors on 7Scenes, reaching 0.83 cm in
+translation and 0.26◦in rotation without an external pose prior.
+Its success rate at 2 cm/2◦is 87%. Its median translation error
+is best or tied for best on six of the seven scenes. Figs. 3 and 4
+show successful cases, comparing rendered alignments and
+illustrating pose refinement with vacuity-based pixel weights.
+On 12Scenes (Table II), USGLoc achieves an average scene-
+median translation error of 0.62 cm, compared with 0.70 cm
+for ACE. Its average rotation error is 0.26◦, tied with ACE at
+the reported precision. Translation error is strictly lower than
+all listed baselines on seven scenes and tied for best on one
+additional scene.
+query
+render at T 0
+38.1 cm
+render at ̂T
+0.71 cm
+vacuity Ur
+weight w
+3DGS map view
+29.4 cm
+0.21 cm
+seq-02/687
+seq-06/858
+Fig. 4. Localization stages: query, render at the retrieved pose T 0 and at the
+refined pose ˆT, vacuity Ur (bright: vacuous), weight w = e−γUr, and a map
+view of T 0 (orange), ˆT (green) and the true pose (white).
+C. Uncertainty Calibration
+Figure 5 and Table III report calibration on the 700 test
+queries from 7Scenes. The raw Laplace covariance covers no
+queries at the three reported nominal levels (Fig. 5a), indicat-
+ing severe underestimation of uncertainty. Per-scene tempera-
+ture scaling substantially improves coverage, with the nominal
+68.3% region containing 66.9% of queries. Coverage remains
+below nominal in the tails, however, reaching only 81.0%
+and 89.3% at the 95.4% and 99.7% levels. The uncertainty
+also carries information about localization error. The median
+translation error is 0.30 cm for the most confident 10% of
+queries and 1.62 cm for the least confident 10% (Fig. 6b). On
+scenes containing failures, the reported translation uncertainty
+
+
+7
+TABLE II
+MEDIAN ERROR (CM/◦) ON 7SCENES DATASET. BOLD AND UNDERLINED VALUES MARK THE BEST AND SECOND-BEST RESULTS.
+Method
+Apartment 1
+Apartment 2
+Office 1
+Office 2
+Avgarage
+Kitchen
+Living
+Bed
+Kitchen
+Living
+Luke
+Gates362
+Gates381
+Lounge
+Manolis
+5a
+5b
+PoseNet [5]
+11.53/5.89
+10.73/4.54
+13.98/4.60
+16.76/7.53
+11.94/6.85
+15.32/5.06
+7.45/4.21
+14.41/5.58
+12.67/4.27
+12.10/4.78
+14.96/5.06
+20.06/4.55
+13.49/5.24
+Marepo [6]
+1.90/1.20
+1.70/0.90
+2.00/1.00
+2.10/1.10
+1.80/0.90
+2.30/1.30
+1.70/0.90
+2.40/1.20
+1.90/1.00
+1.90/0.90
+2.00/0.90
+2.90/1.10
+2.10/1.04
+ACE [8]
+0.53/0.27
+0.60/0.19
+0.49/0.20
+0.63/0.26
+0.59/0.23
+0.76/0.27
+0.69/0.22
+0.81/0.32
+0.84/0.21
+0.76/0.28
+0.86/0.33
+0.82/0.28
+0.70/0.26
+GSplatLoc [11]
+1.47/0.66
+0.64/0.32
+1.22/0.49
+0.49/0.27
+0.73/0.35
+1.76/0.69
+1.60/0.52
+1.99/0.26
+1.91/0.81
+1.67/0.83
+2.76/1.08
+6.05/1.89
+1.85/0.72
+USGLoc
+0.44/0.24
+0.42/0.18
+0.49/0.22
+0.37/0.19
+0.65/0.27
+0.91/0.30
+0.59/0.26
+0.52/0.22
+0.93/0.36
+0.62/0.26
+0.68/0.30
+0.83/0.27
+0.62/0.26
+σt is 2.5–17 times larger for failures than for successes.
+Comparison with a scene-coordinate regressor. On the
+same query set, ACE and the DSAC∗solver has a pooled
+median translation error of 0.87 cm, compared with 0.77 cm
+for USGLoc (Table IV). We evaluate ACE’s inlier count and
+a Gauss–Newton PnP covariance computed from its scene-
+coordinate predictions. ACE’s tempered PnP covariance has
+a lower ECE than ours (0.038 versus 0.087) and a lower
+AUSE (0.076 versus 0.112). Ranking by ACE’s inlier count
+performs worse than either covariance-based ranking, with an
+AUSE of 0.170. Nevertheless, USGLoc retains lower absolute
+translation error at every retained fraction. On each method’s
+most confident 10% of queries, the median errors are 0.30 cm
+for USGLoc and 0.46 cm for ACE with PnP covariance.
+Selective rejection and downstream fusion. Translation
+uncertainty separates our failures beyond 5 cm from successful
+queries with a ROC AUC of 0.93. Retaining the most confident
+half reduces the pooled median error from 0.77 to 0.50 cm
+(Table IV). ACE’s confidence signals separate its own failures
+more effectively. On the other hand, we evaluate a constant-
+velocity EKF on one continuous sequence. Relative to a
+fixed covariance tuned on the other two sequences, per-query
+covariance reduces the median trajectory error on Chess from
+0.56 to 0.45 cm. It barely changes Kitchen (0.71 to 0.70 cm)
+and increases the error on Stairs from 2.05 to 2.43 cm.
+Sensitivity to map quality. We reduce the Chess mapping
+density from every fifth frame to every fortieth or eightieth
+frame, or reduce semantic observations from every twentieth
+frame to every eightieth or two-hundredth frame. Across these
+variants, the median error lies between 0.37 and 0.40 cm,
+against 0.39 cm for the full map, and every query is localized
+within 5 cm and 5◦. After temperature scaling, coverage at
+the nominal 95.4% level lies between 88% and 93%, against
+91% for the full map. Accuracy and calibration are therefore
+insensitive to these reductions.
+D. Ablation and Runtime
+Ablation studies. Table V ablates the three contributions on
+Office from 7Scenes and Lounge from 12Scenes. Without the
+correction, refinement starts from the retrieved anchors, and
+without the pose mixture a single hypothesis is kept (K=1).
+The prior-free correction carries the accuracy. Without it, the
+median error triples on Office and doubles on Lounge. The
+share of Office queries within 5 cm and 5◦falls from 100% to
+57%. The evidential channel and the pose mixture act mainly
+on calibration. On Lounge, removing them raises the ECE
+0.0
+0.5
+1.0
+credibility level
+0.0
+0.5
+1.0
+empirical coverage
+over-confident
+(a) coverage
+ideal
+ours
+raw Laplace
+1
+102
+104
+106
+d 2 = e ⊤Σ−1e
+0.0
+0.5
+1.0
+1.5
+density
+χ2
+6
+÷ τ
+(b) d 2 distribution
+Fig. 5. Calibration on 7Scenes. (a) Empirical coverage against the χ2
+6 cred-
+ibility level, with and without temperature scaling. (b) Squared Mahalanobis
+errors before and after temperature scaling, compared with the χ2
+6 reference.
+Scaling reduces the discrepancy, but tail undercoverage remains.
+0.0
+0.3
+0.6
+0.9
+fraction of queries removed
+0.0
+0.5
+1.0
+normalized mean error
+(a) sparsification (AUSE)
+ours, σt (0.112)
+1
+4
+7
+10
+decile (1 = most confident)
+0.3
+1
+3
+10
+median error (cm)
+Marepo (no conf.)
+DSAC* (no conf.)
+0.30
+0.46
+1.6
+3.6
+(b) error per decile
+ours, σt
+ACE, PnP σt
+ACE, inliers
+Fig. 6. Uncertainty quality on the 7Scenes query set. (a) Sparsification curve
+of USGLoc ranked by σt; the dashed curve shows the oracle ranking and
+the shaded area indicates AUSE. (b) Median translation error by confidence
+decile, with ACE ranked by PnP covariance or inlier count.
+from 0.115 to 0.173 and 0.202, respectively, while the median
+error changes little.
+Runtime. On an RTX 4070 Ti, localization in the seed-
+0 runs of Table I takes a median of 10.1 s per query, after
+query encoding with a median of 0.46 s. Table VI breaks
+the per-query time down in a separate profiling run with
+the GPU synchronized at every stage boundary; its mean
+is 12.19 s per query. Matching correction across K′ = 8
+hypotheses accounts for 78.2% of the profiled runtime, and
+the polish round accounts for another 14.0%. These stages are
+the principal targets for acceleration.
+E. Limitations
+The Gaussian approximation used for each pose hypothesis
+cannot fully capture heavy-tailed errors, and temperature scal-
+ing still exhibits undercoverage at high confidence levels. Es-
+timating covariance directly from correction correspondences
+
+
+8
+TABLE III
+CALIBRATION OF USGLOC ON 7SCENES OVER THE 700 QUERIES.
+Scene
+Cov. 68 (%)
+Cov. 95 (%) Cov. 99.7 (%)
+AUSE (t) ↓
+ECE ↓
+Ideal χ2 ref.
+68.3
+95.4
+99.7
+0.000
+0.000
+Chess
+75.0
+91.0
+94.0
+0.128
+0.063
+Fire
+60.0
+80.0
+90.0
+0.191
+0.078
+Heads
+76.0
+81.0
+87.0
+0.220
+0.189
+Office
+60.0
+71.0
+87.0
+0.170
+0.082
+Pumpkin
+71.0
+83.0
+89.0
+0.088
+0.084
+Kitchen
+70.0
+86.0
+89.0
+0.168
+0.090
+Stairs
+56.0
+75.0
+89.0
+0.143
+0.110
+Pooled
+66.9
+81.0
+89.3
+0.112
+0.087
+TABLE IV
+MEDIAN TRANSLATION ERROR (CM) WHEN IT KEEPS ITS
+MOST-CONFIDENT FRACTION ON 7SCENES OVER 700 QUERIES.
+Method
+Queries kept (%)
+100
+90
+70
+50
+30
+10
+Marepo [6]
+2.53
+2.53
+2.53
+2.53
+2.53
+2.53
+DSAC* [7]
+0.86
+0.86
+0.86
+0.86
+0.86
+0.86
+ACE [8], inlier count
+0.87
+0.82
+0.73
+0.70
+0.67
+0.67
+ACE [8], PnP covariance
+0.87
+0.81
+0.71
+0.60
+0.49
+0.46
+USGLoc
+0.77
+0.72
+0.62
+0.50
+0.41
+0.30
+is a promising direction for improving uncertainty calibration.
+The evidential representation also depends on the quality of
+the segmentation and feature-extraction models. Unsegmented
+regions cannot contribute to instance matching, and ambiguous
+features do not always yield high vacuity. In addition, scene-
+coordinate regression methods achieve higher accuracy on the
+Kitchen scene, while Pumpkin retains a noticeable failure
+tail. Finally, EKF experiments indicate that per-query pose
+covariances do not yet translate into consistent improvements
+in downstream trajectory accuracy.
+V. CONCLUSION
+We presented USGLoc, an evidential semantic 3DGS lo-
+calizer that estimates a distribution over camera pose rather
+than a single pose estimate. A shared evidential represen-
+tation propagates semantic uncertainty throughout the local-
+ization pipeline, guiding instance matching, correspondence
+selection, and pixel-wise refinement. Using tempered Laplace
+approximations, USGLoc assigns covariances to refined pose
+hypotheses, producing a Gaussian-mixture posterior on SE(3)
+that can be reduced to a single Gaussian for downstream
+Bayesian filtering. Experiments show that this uncertainty-
+aware formulation achieves highly accurate localization and
+consistently lower median translation errors than state-of-the-
+art baselines across all evaluated confidence levels. Future
+work will focus on improving uncertainty calibration, par-
+ticularly in the distribution tails, and translating improved
+pose uncertainty estimates into more consistent gains for
+downstream filtering. Additional directions include estimating
+covariance directly from correction correspondences, extend-
+ing the evidential representation to open-set semantics.
+TABLE V
+ABLATION OF THE THREE CONTRIBUTIONS: MEDIAN TRANSLATION
+ERROR (CM), SUCCESS RATE WITHIN 5 CM AND 5◦(SR5, %), AND ECE.
+WITHOUT THE EVIDENTIAL CHANNEL, THE HEAD IS A SOFTMAX HEAD
+AND NO VACUITY GATE OR PIXEL WEIGHT IS APPLIED.
+Variant
+Office
+Lounge
+med.
+SR5
+ECE
+med.
+SR5
+ECE
+USGLoc
+1.04
+100
+0.083
+0.93
+93
+0.115
+w/o prior-free correction
+3.40
+57
+0.174
+1.86
+80
+0.136
+w/o evidential channel
+1.25
+88
+0.109
+1.12
+88
+0.173
+w/o pose mixture
+1.18
+90
+0.096
+0.99
+91
+0.202
+TABLE VI
+TIME PER QUERY OF THE MAIN CONFIGURATION: MEAN SECONDS AND
+SHARE OF THE TOTAL.
+Stage
+Time (s)
+Share (%)
+Query encoding and shortlist
+0.49
+4.0
+Gated matching, retrieval and mixture weights
+<0.01
+<0.1
+Matching correction, K′=8
+9.54
+78.2
+Refinement and Laplace covariance, K=3
+0.45
+3.7
+Polish round
+1.71
+14.0
+Total
+12.19
+100
+REFERENCES
+[1] B. Xu, S. Zhu, and H. Wang, “SGLoc: Semantic localization system for
+camera pose estimation from 3D Gaussian splatting representation,” in
+Proc. IEEE/RSJ IROS.
+IEEE, 2025, pp. 8872–8878.
+[2] P. N. Xuan, T. N. Canh, H.-H. Nguyen, N. Y. Chong, and X. HoangVan,
+“A survey on collaborative slam with 3d gaussian splatting,” arXiv
+preprint arXiv:2510.23988, 2025.
+[3] T. N. Canh, H. Zhang, X. HoangVan, and N. Y. Chong, “Semantic visual
+simultaneous localization and mapping: A survey on state of the art,
+challenges, and future directions,” Robotics and Autonomous Systems,
+p. 105535, 2026.
+[4] D. DeTone, T. Malisiewicz, and A. Rabinovich, “SuperPoint: Self-
+supervised interest point detection and description,” in Proc. IEEE/CVF
+CVPR Workshops.
+IEEE, 2018, pp. 224–236.
+[5] A. Kendall, M. Grimes, and R. Cipolla, “PoseNet: A convolutional
+network for real-time 6-DOF camera relocalization,” in Proc. IEEE
+ICCV.
+IEEE, 2015, pp. 2938–2946.
+[6] S. Chen, T. Cavallari, V. A. Prisacariu, and E. Brachmann, “Map-relative
+pose regression for visual re-localization,” in Proc. IEEE/CVF CVPR.
+IEEE, 2024, pp. 20 665–20 674.
+[7] E. Brachmann and C. Rother, “Visual camera re-localization from RGB
+and RGB-D images using DSAC,” IEEE Trans. Pattern Anal. Mach.
+Intell., vol. 44, no. 9, pp. 5847–5865, 2022.
+[8] E. Brachmann, T. Cavallari, and V. A. Prisacariu, “Accelerated coordi-
+nate encoding: Learning to relocalize in minutes using RGB and poses,”
+in Proc. IEEE/CVF CVPR, 2023, pp. 5044–5053.
+[9] B. Kerbl, G. Kopanas, T. Leimk¨uhler, and G. Drettakis, “3D Gaussian
+splatting for real-time radiance field rendering,” ACM Trans. Graph.,
+vol. 42, no. 4, pp. 139:1–139:14, 2023.
+[10] Y. Sun, X. Wang, Y. Zhang, J. Zhang, C. Jiang, Y. Guo, and F. Wang,
+“iComMa: Inverting 3D Gaussian splatting for camera pose estimation
+via comparing and matching,” arXiv:2312.09031, 2023.
+[11] G. Sidorov, M. Mohrat, D. Gridusov, R. Rakhimov, and S. Kolyubin,
+“GSplatLoc: Grounding keypoint descriptors into 3D Gaussian splatting
+point clouds for improved visual localization,” in Proc. IEEE/RSJ IROS.
+IEEE, 2025, pp. 12 601–12 607.
+[12] C. Liu, S. Chen, Y. S. Bhalgat, S. Hu, M. Cheng, Z. Wang, V. A.
+Prisacariu, and T. Braud, “GS-CPR: Efficient camera pose refinement
+via 3D Gaussian splatting,” in Proc. ICLR, 2025, pp. 76 761–76 780.
+[13] Z. Huang, H. Yu, Y. Shentu, J. Yuan, and G. Zhang, “From sparse to
+dense: Camera relocalization with scene-specific detector from feature
+Gaussian splatting,” in Proc. IEEE/CVF CVPR, 2025, pp. 27 059–27 069.
+[14] B.-T.-H. Chu and G.-W. Kim, “Semantic-augmented 3D Gaussian splat-
+ting for visual localization in complex indoor environments,” IEEE
+Robot. Autom. Lett., vol. 11, no. 3, pp. 3852–3859, 2026.
+
+
+9
+[15] Q. Wu and M. Campbell, “Semantic and feature guided uncertainty
+quantification of visual localization for autonomous vehicles,” in Proc.
+IEEE ICRA.
+IEEE, 2025, pp. 8034–8040.
+[16] M. Kong, J. Lee, S. Lee, and E. Kim, “Rethinking pose refinement in
+3D Gaussian splatting under pose prior and geometric uncertainty,” in
+Proc. IEEE/CVF CVPR.
+IEEE, 2026.
+[17] J. Kim, M. Jeon, J. Min, K. Kwak, and J. Seo, “E2-BKI: Evidential
+ellipsoidal Bayesian kernel inference for uncertainty-aware Gaussian
+semantic mapping,” IEEE Robot. Autom. Lett., vol. 11, no. 3, pp. 2378–
+2385, 2026.
+[18] M. Sensoy, L. M. Kaplan, and M. Kandemir, “Evidential deep learning
+to quantify classification uncertainty,” in Proc. NeurIPS, vol. 31, 2018.
+[19] L. Chen, W. Chen, R. Wang, and M. Pollefeys, “Leveraging neural
+radiance fields for uncertainty-aware visual localization,” in Proc. IEEE
+ICRA.
+IEEE, 2024, pp. 6298–6305.
+[20] R. R. Yager, “On the Dempster–Shafer framework and new combination
+rules,” Inf. Sci., vol. 41, no. 2, pp. 93–137, 1987.
+[21] X. Zhao, W. Ding, Y. An, Y. Du, T. Yu, M. Li, M. Tang, and J. Wang,
+“Fast segment anything,” arXiv:2306.12156, 2023.
+[22] J. Shotton, B. Glocker, C. Zach, S. Izadi, A. Criminisi, and A. Fitzgib-
+bon, “Scene coordinate regression forests for camera relocalization in
+RGB-D images,” in Proc. IEEE CVPR.
+IEEE, 2013, pp. 2930–2937.
+[23] J. Valentin, A. Dai, M. Nießner, P. Kohli, P. Torr, S. Izadi, and C. Keskin,
+“Learning to navigate the energy landscape,” in Proc. Int. Conf. 3D
+Vision (3DV).
+IEEE, 2016, pp. 323–332.
+[24] E. Brachmann, M. Humenberger, C. Rother, and T. Sattler, “On the
+limits of pseudo ground truth in visual camera re-localisation,” in Proc.
+IEEE/CVF ICCV.
+IEEE, 2021, pp. 6198–6208.
+[25] E. Ilg, ¨O. C¸ ic¸ek, S. Galesso, A. Klein, O. Makansi, F. Hutter, and
+T. Brox, “Uncertainty estimates and multi-hypotheses networks for
+optical flow,” in Proc. ECCV, 2018, pp. 652–667.

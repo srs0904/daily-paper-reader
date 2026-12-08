@@ -1,0 +1,1255 @@
+SDFer: A Feed Forward Signed Distance Function Model
+Vikram Anantha
+Seth Isaacson
+Ram Vasudevan
+ROAHM Lab, University of Michigan Robotics
+Abstract
+Recovering accurate 3D geometry in real-time is essential
+for scene understanding in computer vision and robotics. A
+Signed Distance Function (SDF) represents a surface im-
+plicitly by mapping each point in space to its distance to the
+nearest surface. Existing methods to construct an SDF are
+either optimization-based, requiring minutes per surface
+to converge to an accurate representation, or single-image
+feed-forward models that generate point clouds, NeRFs, or
+meshes, which must be post-processed into an SDF. This
+paper presents SDFer, a feed-forward model which takes
+one RGB image of an object and returns a continuous Trun-
+cated SDF (TSDF) in less than a second. Rather than re-
+lying on a rendering loss, SDFer is supervised directly in
+3D. It regresses the truncated ground-truth signed distance,
+regularized by an Eikonal term that keeps the field’s gradi-
+ent at unit norm near the surface and a normal term that
+aligns this gradient with the ground-truth surface normal.
+To ensure the model is fast, SDFer uses a single vision en-
+coder and transformer to generate a latent triplane and an
+MLP to project a bilinear interpolation of the triplane into a
+TSDF value. Experiments illustrate that SDFer is more ac-
+curate than existing single-image feed-forward models, and
+both faster and more accurate than per-scene optimization
+methods given a single view.
+1. Introduction
+In computer vision and robotics, generating a 3D structure
+that accurately describes the surface of an object or scene
+is important for scene understanding and manipulation. For
+example, a robot moving through an environment should al-
+ways know its distance to an object’s surface to avoid colli-
+sions. Common scene representations include point clouds,
+NeRFs [29], Gaussian splats [21], or meshes. Although
+these methods generate visually appealing representations,
+they do not provide accurate, queryable distance-to-surface
+information.
+A Signed Distance Function (SDF) provides this dis-
+tance information directly. At every point in space, it returns
+the distance to the nearest surface (negative inside, positive
+SDFer
+SDF
+Input 
+image
+Output 
+Mesh
+Vision 
+Encoder
+Triplanes
+Bilinearly
+interpolated
+features
+Signed Distance 
+Field + mesh
+Input Image
+Signed Distance 
+Field + mesh
+Input Image
+3Dpt
+Figure 1. Overview of SDFer. A single RGB image is encoded
+once into a triplane representation; a 3D point is interpolated from
+the triplane and decoded to the SDF.
+outside, and the zero level set is the surface), whose gradient
+is the surface normal. This is useful for tasks like collision
+avoidance or object manipulation [26, 30, 33], because at
+any given point the SDF can quickly be evaluated to a scalar
+distance.
+Existing methods struggle to rapidly produce accurate
+signed distance functions. Models that produce accurate
+SDFs from images [1, 13, 24, 39] fit a network per scene
+over thousands of iterations and take minutes to hours
+on a single object. Feed-forward models avoid per-scene
+optimization, but mostly do not output an SDF. Earlier
+networks that that do, such as DISN [47], were trained
+on 13 ShapeNet categories, while the large reconstruction
+models trained on today’s datasets [17, 37] are supervised
+through rendering. To address the limitations of existing
+approaches, this paper presents SDFer, a single-image feed-
+forward reconstruction backbone that outputs a continuous
+TSDF in under a second. The contributions of this paper are
+as follows:
+• A feed-forward model that maps one uncalibrated RGB
+image to a structured latent triplane representation in
+arXiv:2612.07916v1  [cs.CV]  4 Dec 2026
+
+
+0.115 s of inference, then supports decoding over 32,000
+SDF queries in a millisecond.
+• A supervision recipe for adapting the latent space of feed-
+forward rendering models to SDF prediction.
+The utility of the proposed approach is demonstrated by ap-
+plying it to accurately estimate surface geometry given no
+depth information.
+2. Related work
+This section summarizes the relevant literature in both
+single-view and multi-view neural reconstruction.
+2.1. Per-scene neural surfaces
+NeRF [29] and 3D Gaussian Splatting [21] fit a volumet-
+ric representation to a set of posed images and represent the
+foundation of many modern techniques for novel view syn-
+thesis. While it is possible to extract surfaces from these
+representations [15, 19, 35], they do not natively encode
+surfaces or SDF values. NeuS [39] and VolSDF [48] ad-
+dress this by parameterizing the volume with an SDF and
+rendering through it, so the zero level set becomes a sur-
+face. Neuralangelo [24] added multi-resolution hash encod-
+ings and, relevant to us, numerical gradients for the higher-
+order derivatives. Geo-Neus [13] anchors the zero level set
+to sparse SfM points. DiGS [1] regularizes the field diver-
+gence. All of these optimize per scene at test-time and as-
+sume known camera poses. In our benchmark, given the
+same single view and up to 10k iterations, they still lose to
+a feed-forward model on accuracy (Table 1).
+2.2. Feed-forward multi-view reconstruction
+DUSt3R [41] showed that a transformer can regress a pair
+of unposed images directly to two overlapping point maps,
+bypassing calibration and the traditional multi-view stereo
+pipeline. MASt3R [22] extended this with a local-feature
+matching head and metric-scale regression.
+VGGT [38]
+generalized this to any number of views with an alternating-
+attention transformer, predicting per-view depth, a per-view
+point map in one camera frame, and camera parameters in
+about one second. π3 [42] removes the anchor-view as-
+sumption, and Depth Anything 3 [25] keeps a similar ar-
+chitecture but predicts only depth and rays while deriv-
+ing the rest. Earlier generalizable NeRFs, pixelNeRF [49],
+MVSNeRF [4], IBRNet [40] perform image-based render-
+ing from sparse posed views in one pass. None of these pro-
+duce an SDF; they produce point maps, depth, or radiance
+fields, and turning any of those into a distance field requires
+a post-processing step with its own error. Fus3D [12] is
+the exception and the closest work to ours: it cross-attends
+from VGGT image patches to a 163 grid of learned voxel
+queries and decodes a dense 643 SDF. It is object-centric
+and multi-view, and from a single view its F-score is under
+half of SDFer’s (Table 1).
+2.3. Feed-forward object reconstruction and gener-
+ation
+Early single-image implicit models condition an MLP on
+features of the input image. Occupancy Networks [28] and
+IM-NET [6] predict occupancy from a global image fea-
+ture, and DISN [47] regresses a signed distance from global
+features and local features projected through an estimated
+camera.
+These models were trained and evaluated on a
+limited number of ShapeNet categories. LRM [17] intro-
+duced a method for feedforward single-view reconstruction
+that produces a triplane representation, which is then de-
+coded and rendered using NeRF supervision. TripoSR [37]
+optimized the model by dropping the camera condition-
+ing and adding a mask loss. SF3D [2], MeshLRM [43],
+and InstantMesh [46] extend the family, all of which are
+rendering-supervised. While these methods train to opti-
+mize a rendering loss, a separate line of work regresses ge-
+ometry directly. TripoSG [23], Direct3D [44], Hunyuan3D
+2.1 [36], CLAY [51], and 3DShape2VecSet [50] are la-
+tent generative models on vector-set or triplane VAEs, and
+their VAEs are trained on SDF or occupancy rather than
+pixels. TRELLIS [45] emits a per-vertex SDF for Flex-
+iCubes but remains rendering-supervised; it is generative
+and takes about 10 s per object. SAM 3D [5] uses two flow-
+matching stages to first generate a coarse voxel shape and
+layout (rotation, translation, scale), then refines it. Sepa-
+rate decoders produce a mesh or Gaussians. Unlike these
+ShapeNet-trained models, SDFer adapts a large reconstruc-
+tion model trained on Objaverse-scale data; to our knowl-
+edge, no prior method regresses an SDF directly from a sin-
+gle image with a feed-forward triplane transformer. Our
+final loss, chosen through ablation, combines SDF regres-
+sion with Eikonal and normal terms, similar to the objective
+used by TripoSG [23].
+3. Method
+Given a single RGB image I of an object, the goal of this
+paper is to construct a function fθ(q; I) that maps any query
+point q ∈W to its truncated signed distance to the object’s
+surface. In particular, we do so in one forward pass and
+without camera intrinsics or extrinsics given in the input.
+The object is normalized so its longest bounding-box ex-
+tent is 1 and its centroid is the origin. Queries live in the
+cube W = [−0.87, 0.87]3 in the object frame of reference,
+similar to TripoSR’s render cube. Central to our method
+is a triplane representation that serves as a structured latent
+space for the reconstruction model.
+3.1. Triplane Backbone
+Triplanes [3] factorize a 3D feature volume into three axis-
+aligned 2D planes, which are queried via bilinear interpola-
+tion and decoded by a lightweight MLP. This representation
+
+
+is able to express detail while maintaining space efficiency:
+memory grows as O(N 2) in spatial resolution N, compared
+to O(N 3) for dense voxel grids.
+Following TripoSR [37], we represent the object with
+three axis-aligned 64×64 feature planes, each with 40 chan-
+nels. Each query point is projected onto each plane; the
+features are then read from the planes, concatenated, and
+passed to the decoder.
+3.2. Architecture
+Figure 2 shows the full model. SDFer keeps TripoSR’s [37]
+DINO ViT-B/16 image encoder frozen: the 256×256 input
+image is resized to TripoSR’s 512×512 conditioning reso-
+lution, and its tokens are computed once and cached. Tri-
+poSR’s 16-block transformer and post-processor then map
+these tokens to a triplane T ∈R3×40×64×64. We add rank-
+16 LoRA adapters [18] (α = 16) to every linear layer of
+the 16 transformer blocks: the query, key, value, and out-
+put projections of both the self- and cross-attention, and the
+input and output projections of the GEGLU feed-forward
+network. We adapt every linear layer as in QLoRA [9].
+The post-processor, a transposed convolution that upsam-
+ples each plane from 32×32 tokens to 64×64 with 40 chan-
+nels, is trained in full.
+The NeRF decoder is removed. In its place is an SDF
+head:
+  f_\ t het
+a
+ (q) = \mathrm { MLP } \big (\,
+\
+mathrm {LN}(\mathrm {grid\_sample}(T, q)) \,\oplus \, \mathrm {LN}(\gamma (q))\,\big ), 
+(1)
+where ⊕is concatenation and γ is the positional encoding
+of NeRF [29], applied to each coordinate and concatenated
+with the coordinate itself:
+  \g a
+m
+ma (q) = \bi g (q,\ \{\
+sin
+ 
+( 2^{k} q),\ \cos (2^{k} q)\}_{k=0}^{5}\big ) \in \mathbb {R}^{39}. 
+(2)
+Layer Normalization is applied to the triplane features and
+the positional encoding separately before concatenation,
+since their statistics differ widely.
+The head is an MLP
+with six hidden layers of width 128 and SiLU activations,
+followed by a linear output layer with no output activation
+(about 103K parameters). TripoSR’s NeRF decoder is also
+a SiLU MLP over the concatenated triplane features (nine
+hidden layers of width 64); SDFer differs in the added po-
+sitional encoding, the separate normalization, and a single
+signed-distance output in place of density and color.
+3.3. Supervision
+The biggest modification from TripoSR is that SDFer is su-
+pervised on the ground-truth signed distance itself. The full
+loss is
+  \mat h cal {L} = \ma thcal {L}_{\mathrm {sdf}} + 10^{-3}\,\mathcal {L}_{\mathrm {eik}} + 10^{-3}\,\mathcal {L}_{\mathrm {normal}}. \label {eq:loss} 
+(3)
+Truncated regression. With s the ground-truth signed
+distance and δ = 0.1,
+  \m a
+t
+hcal { L}_{\mat hrm {
+sdf}} = \big (f_\theta (q) - \mathrm {clamp}(s, -\delta , \delta )\big )^2 . 
+(4)
+Triplane tokens
+Input Image
+Image 
+features
+Learnable 
+Triplane tokens
++
+Deconv
+Triplane
+MLP
+6x SiLU
+Point 
+Features
+SDF 
+Scalar
+Fourier 
+Encoding
+3D
+coordinate
+Dino ViT 
+Image encoder
+12 Layers, 768 dim
+Transformer
+16 layers, 1024 dim
+Figure 2. SDFer. An input image is encoded by TripoSR’s frozen
+DINO ViT-B/16 encoder (shown in yellow); TripoSR’s triplane
+transformer (LoRA on every linear layer) and its post-processor
+(both shown in teal) then produce 3 triplanes (shown in green).
+The triplanes are bilinearly sampled at a query point (shown in
+yellow-green) and its positional encoding are LayerNormed sep-
+arately, concatenated, and decoded into a signed distance by an
+MLP with six hidden SiLU layers (shown in pink). We show the
+signed distance field of the object to indicate what the scalar rep-
+resents. Thick borders mark the pretrained components we fine-
+tune: the transformer blocks through LoRA and the post-processor
+in full. The SDF head is trained from scratch; all other components
+are frozen.
+We use DeepSDF’s [32] truncation distance, δ = 0.1.
+DeepSDF clamps both the prediction and the target, so
+∂L/∂fθ = 0 wherever |fθ| > δ, and a prediction that leaves
+the band receives no gradient to bring it back. We found that
+doing so collapsed the output to a single constant, and that
+clamping only the target keeps a restoring gradient every-
+where. DualSDF [16] also leaves the prediction unclamped,
+but its one-sided loss is zero once the prediction passes the
+band on the correct side; ours additionally pulls such pre-
+dictions back to ±δ.
+Finite-difference eikonal.
+A true SDF satisfies the
+Eikonal equation ∥∇f∥
+=
+1 almost everywhere; pe-
+nalizing deviations from this condition is known as the
+Eikonal regularizer. IGR [14] enforced this with the loss
+E (∥∇f∥−1)2, computing ∇f with autograd. Training on
+that loss means differentiating through a derivative, how-
+ever grid sample, which reads our triplane, does not
+support that in the PyTorch version we use. So an auto-
+grad eikonal only sees the Fourier branch of the head and
+misses the triplane entirely.
+Neuralangelo [24] ran into the same problem with hash
+grids and estimates the gradient numerically instead, with
+central finite differences:
+  \par t ial _i f ( q) \ appr
+ox
+ \frac {f(q + \epsilon e_i) - f(q - \epsilon e_i)}{2\epsilon }. 
+(5)
+We anneal ϵ from 0.01 to 0.002 over training, both below
+the triplane cell size of 0.027. On real query points, the
+
+
+finite-difference gradient has a median cosine similarity to
+the exact gradient of 0.98 at ϵ = 0.01 and 1.00 at 0.002.
+Normal loss. To enforce the network’s gradient direc-
+tion matches that of ground truth, we add a surface-normal
+loss, which penalizes based on the angle difference. On the
+same finite-difference gradient, for the sampled band points
+with |s| < 0.05, we compute
+  \math c a l {L
+} _{\mathr m {norm
+a
+l}} = 1 - \cos \big (\hat {\nabla } f_\theta (q),\; R\,n_{\mathrm {gt}}(q)\big ), 
+(6)
+where ngt(q) = sign(s)
+ q−c(q)
+
+/∥q−c(q)∥is the unit di-
+rection from the closest surface point c(q) to the query, i.e.,
+the exact gradient of the ground-truth SDF, rotated into the
+triplane frame by R. Unlike the normal of the closest face,
+it is well defined at edges and corners; for points on the sur-
+face, where it is undefined, we fall back to the face normal.
+TripoSG [23] uses the same cosine form, and IGR [14] uses
+an L2 variant.
+3.4. Data
+We train on Objaverse [8].
+A signed distance requires
+a closed surface, but most Objaverse meshes are not wa-
+tertight.
+DeepSDF discards meshes with more than 2%
+double-sided triangles, which we expect would bias the
+training data towards simpler shapes, so we instead attempt
+to repair them. We first merge duplicate vertices and fill
+holes. If the mesh is still open, we voxelize it at a reso-
+lution of 128 along its longest edge (a voxel size of about
+0.008 after normalization), fill the interior, and re-extract
+the surface with marching cubes, similar to Manifold [20].
+We skip meshes with more than 500k faces and meshes the
+repair cannot close.
+We render each object from 10 views at 256 px on a grey
+background in a roughly spherical pattern. We use the first
+100,000 objects sorted by UID, hold out 20% of objects
+using a fixed seed, and hold out 20% of the views of the
+remaining objects as unseen views, leaving 640,000 training
+views.
+For each object, we sample a single set of 32,768 query
+points in the object frame, shared by all 10 views and fixed
+throughout training. We draw 75% uniformly in the cube
+and 25% near the surface by perturbing random mesh ver-
+tices with Gaussian noise (σ = 0.04× the cube radius).
+This inverts DeepSDF’s near-surface-heavy sampling, be-
+cause at inference the robot queries the entire cube rather
+than a narrow band around the surface. Because objects are
+thin shells, only about 2.7% of query points fall inside an
+object, and 90% of those lie within 0.02 of the surface; we
+examine this imbalance in Section 4.4.
+For each query point, we compute the exact signed dis-
+tance and normal to the mesh, using a k-d tree to find the
+closest triangle. The sign comes from that triangle’s normal,
+which can occasionally be wrong near edges and vertices;
+we use the same procedure to evaluate every baseline’s pre-
+dicted mesh.
+3.5. Training Recipe
+The head and LoRA-adapted backbone are trained jointly
+with AdamW [27] (weight decay 10−4, gradient clipping
+at norm 1.0). The head follows a OneCycle schedule [34]
+with a peak learning rate of 10−3, and the backbone uses a
+constant learning rate of 1.5 × 10−4. We train on 4 RTX
+A6000 GPUs (48 GB) with 8 views per GPU, for an effec-
+tive batch size of 32 views, passing all 32,768 query points
+of each view through the head.
+4. Experiments
+To evaluate the proposed method and compare it to the state
+of the art, we measure how accurately each method recov-
+ers an object’s surface and signed distance function from a
+single image.
+4.1. Protocol
+Objects.
+We evaluate on Google Scanned Objects
+(GSO) [10], high-quality scans of 1,030 real household
+items released as closed, textured meshes. GSO is a stan-
+dard benchmark for single-image reconstruction [37], and
+unlike the Objaverse assets SDFer is trained on, every ob-
+ject is a physically realizable solid. We use the first 50 ob-
+jects from a seed-42 shuffle, normalize each mesh as train-
+ing data (unit longest extent, centroid at the origin), and
+sample query points as in Section 3.4. Unlike Objaverse,
+no GSO mesh requires voxel repair. SDFer is trained only
+on Objaverse, so no GSO object is explicitly included in its
+training set. We cannot rule out that some baselines saw
+GSO objects during training, or that objects similar to those
+in GSO appear in the training data.
+Input.
+Every method sees the same object from the
+same camera (azimuth 0◦, elevation 30◦), rendered in the
+format its training distribution expects. SDFer receives its
+untextured training-format render (Section 3.4); the image-
+based baselines receive a textured render using TRELLIS’s
+Blender setup [45], preprocessed with each method’s pub-
+lished procedure. Methods that accept more views are also
+run with them, and per-scene optimizers use ground-truth
+cameras rather than COLMAP. SDFer is the only image-
+based method whose input carries no texture. The Views
+column of Table 2 gives the number of images or depth
+maps each method received.
+Ground truth. Every method is scored against the same
+32,768 stored query points per object and their untruncated
+ground-truth SDF, computed as in Section 3.4.
+Reference frames. All metrics are computed in the nor-
+malized mesh frame. SDFer’s queries are rotated into its
+triplane frame by the camera rotation R; since every in-
+put image uses the same view, R is the same fixed rotation
+
+
+for all objects. TripoSR, TRELLIS, SAM 3D, Neuralan-
+gelo, and Geo-Neus output a mesh, which is mapped into
+the mesh frame by one rotation fixed per method and then
+re-normalized to unit longest extent with its centroid at the
+origin. TripoSR’s mesh uses the same camera rotation R
+as SDFer. For TRELLIS and SAM 3D, we score all 24
+axis-aligned rotations on a few objects and fix the best one;
+Fus3D’s output is aligned per object by the similarity trans-
+form that maps its own ground-truth export onto our ground
+truth, without re-normalization; DiGS’s field is queried in
+its native frame. SDFer needs no re-normalization because
+it is evaluated with the same camera it was trained with.
+Metrics. We score both the signed distance function and
+the surface. For the field, every method is evaluated at the
+same 32,768 query points, 25% near the surface and 75%
+uniform in [−0.87, 0.87]3. We report the mean squared er-
+ror with both prediction and ground truth clamped to ±0.1
+(MSE±0.1). For the surface, SDFer, TripoSR, DiGS, and
+Neuralangelo go through marching cubes at 1283; Geo-
+Neus uses its own 5123 extraction, TRELLIS and SAM 3D
+are scored on their native meshes, and Fus3D on the mesh
+it extracts from its 643 grid. We compare 50,000 samples
+of the predicted and ground-truth surfaces with Chamfer-L2
+and F-score at τ = 0.01, 1% of the object’s largest extent.
+We report means over objects, and medians for Chamfer
+distance and F-score. N is the number of objects a row was
+evaluated on.
+Timing. We split each method’s time into two parts.
+tinfer is the time from image(s) to representation: for ex-
+ample, the TripoSR forward pass for SDFer and TripoSR
++ TSDF, the full generation pipeline for TRELLIS and
+SAM 3D, and the full fit at the given iteration budget for the
+per-scene optimizers. ttotal adds the time to obtain signed
+distances at all 32,768 query points: for example, a triplane
+lookup and MLP forward pass for SDFer, or the exact k-
+d-tree distance query on the predicted mesh for the mesh-
+based methods. We make this split to draw a distinction
+between creating a latent representation and later using it.
+Times are median seconds per object, measured on Obja-
+verse objects with each method running alone on one other-
+wise idle RTX PRO 6000 Blackwell GPU. Each timed re-
+gion is bracketed by CUDA synchronization and measured
+with a wall clock, and model loading is excluded. SDFer
+runs in FP32, without mixed precision, torch.compile,
+or custom kernels; its tinfer includes TripoSR’s internal im-
+age preprocessing (resizing to 512×512 and normalization)
+but not reading the image from disk. We do not run a sep-
+arate warm-up pass; the median makes the result robust to
+the first call’s one-time overhead. SDFer’s ttotal is 0.116 s:
+0.115 s to build the triplane and about 1 ms to answer all
+32,768 queries.
+Fus3D outputs a 643 SDF grid, and its tinfer covers the
+forward pass from image(s) to that grid. Because the grid
+can be sampled directly at negligible cost, its ttotal equals
+its tinfer. For accuracy, we score the marching-cubes mesh
+that Fus3D saves at inference.
+4.2. Baselines
+We compare against single-image feed-forward models, a
+multi-view feed-forward SDF model, and per-scene op-
+timizers.
+Every baseline that outputs a mesh is scored
+through the same pipeline: we take the exact distance from
+each query point to its mesh, as in Section 3.4.
+TripoSR + TSDF runs the standard TripoSR pipeline and
+extracts a mesh from its NeRF density at the default thresh-
+old. Because it shares SDFer’s backbone architecture, it is
+the closest rendering-supervised counterpart to SDFer, al-
+though it still differs in backbone weights, decoder, and in-
+put (Section 4.3). TRELLIS and SAM 3D are run from the
+single input view.
+Fus3D is trained on 2 to 8 views, so we run it both from
+the single input view on all 50 objects and with 24 views
+spread over the sphere. The 24-view run appears in the
+multi-view comparison (Table 2), where every row is re-
+stricted to the same 10-object subset.
+Neuralangelo, Geo-Neus, and DiGS are run at two bud-
+gets: 2k iterations from one view on all 50 objects, and
+10k iterations from 1 and 48 views on the 10-object sub-
+set. Their published schedules (500k, 300k, and 10k itera-
+tions respectively) are far longer than our use case allows,
+so we rescale each schedule to the budget, making every
+run a complete schedule rather than an early checkpoint of
+a longer one. DiGS fits point clouds rather than images, so
+it receives the ground-truth depth of the same views, which
+is strictly more information than any RGB method receives.
+From one view, Geo-Neus’s multi-view photometric term
+has no second view to compare against, so it reduces to
+NeuS.
+4.3. Results
+Table 1 compares SDFer with single-view baselines on
+GSO. From one untextured image, SDFer produces the
+most accurate meshes of all methods, including the per-
+scene optimizers at both iteration budgets, so it reconstructs
+these unseen objects more accurately than every single-view
+method we evaluate.
+Table 2 is a dense-view reference. On its 10-object sub-
+set, SDFer’s surface reconstruction accuracy is comparable
+to multi-view methods which are given strictly more infor-
+mation, and exceeds all methods on time.
+Comparison with TripoSR. TripoSR + TSDF uses the
+same backbone architecture and the same marching-cubes
+step as SDFer, but differs in several ways at once: SDFer
+is supervised with signed distances rather than renderings,
+its backbone is LoRA-adapted, its decoder is our SDF head,
+and it sees an untextured image, while TripoSR receives a
+
+
+Table 1. Reconstruction accuracy on 50 Google Scanned Objects [10] (the first 50 of a seed-42 shuffle); no GSO object is in SDFer’s
+training set. For optimization methods at 10k iterations, a 10-object subset was reconstructed. MSE±0.1 is in units of 10−4 and Chamfer-
+L2 in units of 10−3. Times are median seconds per object with each method running alone on an idle GPU (Section 4.1). Each method
+receives the same view of each object, rendered and preprocessed in the form it was trained on (Section 4.1); DiGS receives that view’s
+ground-truth depth. Bold marks the best feed-forward value in each row, and underline marks the second best.
+Feed-forward
+Per-scene optimization
+TripoSR
+SAM 3D
+SDFer
+Metric
++ TSDF
+TRELLIS
+Objects
+Fus3D
+DiGS
+Geo-Neus
+Neuralangelo
+(ours)
+Iters
+—
+—
+—
+—
+2k
+10k
+2k
+10k
+2k
+10k
+—
+MSE±0.1 (10−4) ↓
+6.93
+8.40
+7.42
+6.68
+9.28
+12.81
+76.67
+43.71
+49.87
+67.18
+0.97
+Chamfer-L2 (10−3) ↓
+8.68
+9.99
+8.81
+5.70
+18.89
+30.88
+44.53
+42.72
+14.80
+15.65
+1.42
+F@0.01 ↑
+0.257
+0.335
+0.327
+0.259
+0.466
+0.481
+0.087
+0.104
+0.141
+0.107
+0.550
+tinfer (s)
+0.09
+2.80
+4.16
+0.10
+48.4
+241.5
+124.7
+604.7
+169.2
+798.1
+0.11
+ttotal (s)
+3.42
+9.42
+10.25
+0.10
+48.4
+241.5
+166.1
+640.6
+178.7
+807.1
+0.12
+Table 2. Multi-view reference on a 10-object subset of the 50
+Google Scanned Objects [10]; same protocol as Table 1. Bold
+marks the best value in each row over all methods, and underline
+marks the second best.
+Feed-forward
+Per-scene optimization
+Single-view
+Metric
+Fus3D
+DiGS
+Geo-
+Neus
+Neural-
+angelo
+SDFer
+(ours)
+Views
+24
+48 (depth)
+48
+48
+1
+Iters
+—
+10k
+10k
+10k
+—
+N
+10
+10
+10
+10
+10
+MSE ↓
+4.44
+0.53
+67.45
+2.97
+0.49
+Chamfer ↓
+3.76
+0.11
+2.61
+1.13
+0.48
+F@0.01 ↑
+0.585
+0.988
+0.737
+0.634
+0.640
+tinfer (s)
+0.84
+242.7
+607.5
+806.9
+0.11
+ttotal (s)
+0.84
+242.7
+632.5
+817.4
+0.12
+textured, in-distribution render of the same view. Together,
+these differences raise F-score from 0.257 to 0.550, lower
+the clamped MSE about sevenfold (from 6.93 × 10−4 to
+0.97 × 10−4), and lower mean Chamfer distance about six-
+fold (from 8.68 × 10−3 to 1.42 × 10−3).
+The ablation
+(Section 4.4) separates part of this gain: with the backbone
+frozen, our head and loss alone reach about half of the full
+model’s F-score on held-out Objaverse objects, so most of
+the gain requires adapting the backbone under distance su-
+pervision, not only replacing its decoder.
+Single-image generators. TRELLIS and SAM 3D Ob-
+jects produce clean, plausible meshes (as we show in Fig-
+ure 3) but reach F-scores of only 0.335 and 0.327. Their
+mean Chamfer distances (9.99 and 8.81 × 10−3) are sev-
+eral times their medians (1.34 × 10−3 and 1.27 × 10−3),
+indicating their susceptibility to outliers.
+Fus3D. Given one view, Fus3D reaches 0.259 F. With
+24 views spread over the sphere, it reaches 0.585 F mean
+and 0.712 median on the 10-object subset (Table 2). Fus3D
+likely scores very low compared to its own reporting be-
+cause it is designed for multi-view input, so a single view is
+outside its intended use. It is nonetheless the closest feed-
+forward SDF model in terms of intent and use-case; Table 2
+demonstrates their performance in a multi-view context.
+Per-scene optimizers.
+From one view, no optimizer
+reaches SDFer at either budget; the best is DiGS, at 0.481
+F after 10k iterations on a single ground-truth depth map
+(0.466 at 2k). Neuralangelo and Geo-Neus both perform
+poorly when restricted to a single input, which is expected
+given their rendering formulation.
+DiGS fits to 48 ground-truth depth maps for 10k iter-
+ations, which naturally makes it very accurate: the depth
+maps cover nearly the whole surface, and it reaches 0.988
+F, and 0.11 × 10−3 mean Chamfer distance. Its clamped
+MSE (0.53) is still slightly above SDFer’s (0.49). Matching
+or exceeding SDFer’s surface accuracy requires 48 posed
+views, or 48 ground-truth depth maps, and about 4 to 14
+minutes of fitting per object, against one image and 0.12 s
+for SDFer.
+Time to a queryable SDF. SDFer returns distances at
+all 32,768 query points in 0.116 s. TripoSR’s forward pass
+is slightly faster (0.09 s), but converting its mesh into dis-
+tances brings its total to 3.42 s, almost 30× SDFer’s. TREL-
+LIS and SAM 3D spend 6.6 s and 6.1 s on that conversion
+alone, for totals of 9.42 s and 10.25 s. Fus3D’s 0.10 s is the
+only faster total, but from one view its F-score is under half
+of SDFer’s (0.259 vs. 0.550). The per-scene optimizers take
+from 48 s (DiGS, 2k iterations) to 817 s (Neuralangelo, 48
+views, 10k iterations), which is not competitive with feed-
+forward methods.
+4.4. Ablation
+We ablate SDFer’s training components to measure the im-
+pact of various features. For example, the w/o near-surface
+
+
+One input view
+Multiple views
+0.250
+0.12 s
+0.122
+3.92 s
+0.179
+9.60 s
+0.163
+11.20 s
+0.589
+0.83 s
+0.411
+0.12 s
+0.320
+3.12 s
+0.354
+8.94 s
+0.449
+9.71 s
+0.358
+0.83 s
+0.635
+0.12 s
+0.403
+3.81 s
+0.405
+9.83 s
+0.562
+10.81 s
+0.351
+0.83 s
+0.580
+0.12 s
+0.346
+3.77 s
+0.582
+8.80 s
+0.487
+10.32 s
+0.798
+0.83 s
+Input
+GT
+SDFer
+TripoSR
++TSDF
+TRELLIS
+SAM 3D
+Fus3D
+Figure 3. Reconstructions of four GSO objects from the 10-object subset of Tables 1 and 2 (top to bottom: Razer Kraken Pro headset,
+Doctor Doom action figure, Tieks ballet flat, Razer Taipan mouse), chosen to show the strengths and weaknesses of SDFer and of each
+feed-forward baseline. Methods on the left receive one input view, each in the form described in Section 4.1. The Input column shows the
+textured view given to the image-based baselines; SDFer receives an untextured grey render of the same view. Fus3D, on the right, receives
+multiple views. The ground truth is the original scan. Methods shown without color do not extract color in the model. Under each image,
+the top number is the per-object F-score at τ = 0.01 and the gray number is the reconstruction time ttotal in seconds.
+sampling row uses a dataset whose query points were re-
+drawn with the near-surface fraction set to zero, so its eval-
+uation points are identical to every other row’s, while the
+w/o LoRA fine-tuning row keeps the adapters injected at
+zero, so its checkpoints have the same layout, but freezes
+everything in TripoSR. The study trains on 8,000 Objaverse
+objects and evaluates on held-out Objaverse objects, so its
+absolute numbers are not comparable to Table 1; we com-
+pare rows only with each other.
+Freezing TripoSR and training only the head harms the
+model the most of any removed component, halving F-
+score, and the frozen variant does not improve with train-
+ing. Unlike our TripoSR + TSDF baseline, this row already
+decodes the triplanes with our distance-supervised head, so
+we conclude that being able to modify what the Triplanes
+store helps immensely. The normal and Eikonal losses are
+nearly as important: without either, F-score falls by over
+40% and Chamfer distance is 6–14× worse. Without the
+Eikonal loss, eight meshes are empty, yet this row has the
+best clamped MSE and sign accuracy in the table, so neither
+metric reflects the reconstructed surface. Removing near-
+surface sampling or the ±0.1 truncation each costs about
+six F-score points.
+For truncation, the cost is the same
+whether or not the Eikonal term is also applied at every
+point, so the truncated target itself accounts for the differ-
+ence: without the band, capacity goes to far-field distances
+
+
+Table 3. Ablation of SDFer training components on 100 held-out
+Objaverse objects. The full model is the loss of Eq. 3; “w/o” rows
+remove individual features, the 50/50 row replaces the query-point
+distribution with one that is half inside and half outside the sur-
+face, and “+” rows add features that reflect common practices in
+the field, none of which improves F-score or Chamfer distance.
+Every variant trains from scratch on 8,000 objects (64,000 ren-
+dered views) for 50 epochs, one run each. “w/o TSDF clamp-
+ing” regresses the raw SDF with the eikonal loss still restricted to
+|s| < δ; the row below also applies the eikonal loss at every query
+point. Sign accuracy is dominated by the ∼97% of query points
+that lie outside; IoU and F-score are the informative metrics. MC∅
+= objects whose predicted zero level set was empty (excluded from
+Chamfer / F-score). Bold marks the best value in each column, and
+underline marks the second best.
+Variant
+MSE
+sign
+Chamfer-
+F@0.01
+IoU
+MC∅
+(clamp)
+acc
+L2
+(sign)
+(10−4)
+(%)
+(10−3)
+(%)
+w/o TSDF clamping
+1.46
+95.4
+2.70
+0.499
+20.3
+0
+w/o TSDF clamping, eikonal on all points
+1.38
+96.0
+3.20
+0.500
+20.1
+0
+w/o eikonal loss
+1.26
+97.3
+32.84
+0.321
+15.8
+8
+w/o normal loss
+1.37
+97.1
+13.93
+0.309
+11.5
+0
+w/o near-surface sampling
+1.70
+94.9
+5.08
+0.507
+22.0
+0
+w/o LoRA fine-tuning
+2.23
+95.8
+8.11
+0.264
+10.3
+0
+50/50 inside/outside sampling
+1.27
+94.9
+2.33
+0.549
+23.7
+0
++ surface weighting
+2.10
+96.4
+6.53
+0.559
+23.8
+0
++ sign-BCE (balanced, band-clamped)
+11.56
+96.4
+55.67
+0.119
+9.6
+6
++ sign-BCE + surface weighting
+6.57
+96.3
+55.75
+0.142
+10.2
+7
+SDFer (full)
+1.30
+96.0
+2.32
+0.563
+23.6
+0
+that marching cubes never uses. Drawing training points
+half inside and half outside the surface leaves every surface
+metric within run-to-run variation but lowers sign accuracy,
+since aggregate sign accuracy rewards predicting “outside”
+on a mostly-exterior evaluation set; we keep the original
+distribution.
+Surface weighting: We test adding surface weighting,
+using the weight function proposed by prior methods [7],
+applied as per-point loss weight.
+Adding exp(−|s|/σ)
+weighting does not improve any surface metric: F-score
+is slightly lower (0.559 vs. 0.563), and mean Chamfer
+distance nearly triples (6.53 vs. 2.32). With the Eikonal
+and normal terms already concentrating gradient near the
+surface, we believe the weighting double-counts the near-
+surface points and underweights the rest of the volume.
+Thus, we choose not to include it in the final loss.
+Sign BCE: Motivated by prior methods [11, 31, 44, 52],
+we add a balanced, band-clamped BCE. It is the most harm-
+ful change in the study: F-score stays below 0.16 through-
+out training, ending at 0.119, and several meshes are empty;
+adding surface weighting on top does not recover it.
+4.5. Qualitative
+Figure 3 shows four GSO objects from the 50-object subset
+of Tables 1 and 2. They were chosen to show the strengths
+and weaknesses of SDFer and of each baseline rather than
+as typical results: SDFer is the best single-view method (in-
+dicated by F-score) on the headset (0.250) and the ballet
+flat (0.635), TRELLIS matches it on the mouse (0.582 vs.
+0.580), and SAM 3D beats it on the action figure (0.449
+vs. 0.411). The baselines fail in characteristic ways. Tri-
+poSR + TSDF recovers each object’s silhouette but fills or
+roughens the volume behind it, incorrectly merging sepa-
+rate parts. TRELLIS produces sharp detail but adds or re-
+arranges structure that the object does not have. SAM 3D
+generates complete, clean objects, but its proportions and
+dimensions often do not align with the ground truth. Fus3D
+with 24 views is inconsistent: it recovers the mouse (0.798)
+but scores below SDFer’s single-view result on the action
+figure and the ballet flat (0.358 and 0.351). With 48 views
+and 10k iterations, the per-scene optimizers recover most
+of each object; however, Geo-Neus fails on the headset
+(0.065).
+SDFer’s failures are local rather than global. It recov-
+ers each object’s overall shape and proportions, including
+extents hidden in the input view; however, it smooths away
+fine surface structure and loses thin parts such as cables, and
+fills the gap between parts that overlap in the input view,
+merging them into one surface. These failures are most vis-
+ible on the headset and the action figure, the two objects in
+the figure on which SDFer scores low (0.250 and 0.411).
+5. Limitations & Conclusion
+We took a fast single-image reconstruction model that was
+trained to reproduce pixels and instead have it output signed
+distance. Currently, SDFer is limited by its input data and
+its output into generalist robotics. SDFer is single-image
+and object-centric, and also does not have a notion of scale.
+The output is in the input camera’s frame with the object
+normalized to unit extent. In addition, detail is bounded
+by the triplane. A 64×64 plane with a bilinear read can-
+not represent structure much finer than a cell, and the MLP
+can only interpolate within it. Thus, thin parts and small
+features are where SDFer performs poorly.
+Finally, SDFer is evaluated on untextured renders on a
+grey background, matching its training data, at one fixed
+view. We have not tested it on textured renders, real pho-
+tographs, cluttered backgrounds, or across elevation, nor do
+we make a claim about how it does there.
+References
+[1] Yizhak Ben-Shabat, Chamin Hewa Koneputugodage, and
+Stephen Gould.
+DiGS: Divergence guided shape implicit
+neural representation for unoriented point clouds. In CVPR,
+pages 19301–19310, 2022. 1, 2
+[2] Mark Boss, Zixuan Huang, Aaryaman Vasishta, and Varun
+Jampani.
+SF3D: Stable Fast 3D Mesh Reconstruction
+with UV-unwrapping and Illumination Disentanglement. In
+CVPR, pages 16240–16250, 2025. 2
+[3] Eric R. Chan, Connor Z. Lin, Matthew A. Chan, Koki
+Nagano, Boxiao Pan, Shalini De Mello, Orazio Gallo,
+
+
+Leonidas Guibas, Jonathan Tremblay, Sameh Khamis, Tero
+Karras, and Gordon Wetzstein. Efficient Geometry-aware 3D
+Generative Adversarial Networks. In CVPR, pages 16102–
+16112, 2022. 2
+[4] Anpei Chen, Zexiang Xu, Fuqiang Zhao, Xiaoshuai Zhang,
+Fanbo Xiang, Jingyi Yu, and Hao Su. MVSNeRF: Fast Gen-
+eralizable Radiance Field Reconstruction from Multi-View
+Stereo. In ICCV, pages 14104–14113, 2021. 2
+[5] Xingyu Chen, Fu-Jen Chu, Pierre Gleize, Kevin J. Liang,
+Alexander Sax, Hao Tang, Weiyao Wang, Michelle Guo,
+Thibaut Hardin, Xiang Li, Aohan Lin, Jia-Wei Liu, et al.
+SAM 3D: 3Dfy Anything in Images. In CVPR, pages 7220–
+7232, 2026. 2
+[6] Zhiqin Chen and Hao Zhang. Learning Implicit Fields for
+Generative Shape Modeling. In CVPR, pages 5939–5948,
+2019. 2
+[7] Thomas Davies, Derek Nowrouzezahrai, and Alec Jacobson.
+On the Effectiveness of Weight-Encoded Neural Implicit 3D
+Shapes. arXiv preprint arXiv:2009.09808, 2020. 8
+[8] Matt Deitke, Dustin Schwenk, Jordi Salvador, Luca Weihs,
+Oscar Michel, Eli VanderBilt, Ludwig Schmidt, Kiana
+Ehsani, Aniruddha Kembhavi, and Ali Farhadi. Objaverse:
+A Universe of Annotated 3D Objects.
+In CVPR, pages
+13142–13153, 2023. 4
+[9] Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke
+Zettlemoyer.
+QLoRA: Efficient Finetuning of Quantized
+LLMs. In NeurIPS, pages 10088–10115, 2023. 3
+[10] Laura Downs, Anthony Francis, Nate Koenig, Brandon Kin-
+man, Ryan Hickman, Krista Reymann, Thomas B. McHugh,
+and Vincent Vanhoucke. Google Scanned Objects: A High-
+Quality Dataset of 3D Scanned Household Items. In ICRA,
+pages 2553–2560, 2022. 4, 6
+[11] Philipp Erler, Paul Guerrero, Stefan Ohrhallinger, Niloy J.
+Mitra, and Michael Wimmer. Points2Surf: Learning Implicit
+Surfaces from Point Clouds. In ECCV, pages 108–124, 2020.
+8
+[12] Laura Fink, Linus Franke, George Kopanas, Marc Stam-
+minger, and Peter Hedman. Fus3D: Decoding Consolidated
+3D Geometry from Feed-Forward Geometry Transformer
+Latents. In ECCV, pages 578–597, 2026. 2
+[13] Qiancheng Fu, Qingshan Xu, Yew-Soon Ong, and Wenbing
+Tao. Geo-Neus: Geometry-Consistent Neural Implicit Sur-
+faces Learning for Multi-view Reconstruction. In NeurIPS,
+pages 3403–3416, 2022. 1, 2
+[14] Amos Gropp, Lior Yariv, Niv Haim, Matan Atzmon, and
+Yaron Lipman. Implicit Geometric Regularization for Learn-
+ing Shapes. In ICML, pages 3789–3799, 2020. 3, 4
+[15] Antoine Gu´edon and Vincent Lepetit.
+SuGaR: Surface-
+Aligned Gaussian Splatting for Efficient 3D Mesh Recon-
+struction and High-Quality Mesh Rendering.
+In CVPR,
+pages 5354–5363, 2024. 2
+[16] Zekun Hao, Hadar Averbuch-Elor, Noah Snavely, and Serge
+Belongie.
+DualSDF: Semantic Shape Manipulation using
+a Two-Level Representation. In CVPR, pages 7628–7638,
+2020. 3
+[17] Yicong Hong, Kai Zhang, Jiuxiang Gu, Sai Bi, Yang Zhou,
+Difan Liu, Feng Liu, Kalyan Sunkavalli, Trung Bui, and Hao
+Tan. LRM: Large Reconstruction Model for Single Image to
+3D. In ICLR, 2024. 1, 2
+[18] Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-
+Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen.
+LoRA: Low-Rank Adaptation of Large Language Models. In
+ICLR, 2022. 3
+[19] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2D Gaussian Splatting for Geometrically Ac-
+curate Radiance Fields. In ACM SIGGRAPH, 2024. 2
+[20] Jingwei Huang, Hao Su, and Leonidas Guibas. Robust Wa-
+tertight Manifold Surface Generation Method for ShapeNet
+Models. arXiv preprint arXiv:1802.01698, 2018. 4
+[21] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+and George Drettakis. 3D Gaussian Splatting for Real-Time
+Radiance Field Rendering. ACM TOG, 42(4):139:1–139:14,
+2023. 1, 2
+[22] Vincent Leroy, Yohann Cabon, and J´erˆome Revaud. Ground-
+ing Image Matching in 3D with MASt3R. In ECCV, pages
+71–91, 2024. 2
+[23] Yangguang Li, Zi-Xin Zou, Zexiang Liu, Dehu Wang, Yuan
+Liang, Zhipeng Yu, Xingchao Liu, Yuan-Chen Guo, Ding
+Liang, Wanli Ouyang, and Yan-Pei Cao.
+TripoSG: High-
+Fidelity 3D Shape Synthesis using Large-Scale Rectified
+Flow Models. IEEE TPAMI, 2025. 2, 4
+[24] Zhaoshuo Li, Thomas M¨uller, Alex Evans, Russell H. Tay-
+lor, Mathias Unberath, Ming-Yu Liu, and Chen-Hsuan Lin.
+Neuralangelo: High-Fidelity Neural Surface Reconstruction.
+In CVPR, pages 8456–8465, 2023. 1, 2, 3
+[25] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen,
+Zhenyu Li, Yang Zhao, Sida Peng, Hengkai Guo, Xiaowei
+Zhou, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth Any-
+thing 3: Recovering the Visual Space from Any Views. In
+ICLR, 2026. 2
+[26] Puze Liu, Kuo Zhang, Davide Tateo, Snehal Jauhri, Jan Pe-
+ters, and Georgia Chalvatzaki.
+Regularized Deep Signed
+Distance Fields for Reactive Motion Generation. In IROS,
+pages 6673–6680, 2022. 1
+[27] Ilya Loshchilov and Frank Hutter. Decoupled Weight Decay
+Regularization. In ICLR, 2019. 4
+[28] Lars Mescheder, Michael Oechsle, Michael Niemeyer, Se-
+bastian Nowozin, and Andreas Geiger.
+Occupancy Net-
+works: Learning 3D Reconstruction in Function Space. In
+CVPR, pages 4460–4470, 2019. 2
+[29] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing Scenes as Neural Radiance Fields for View
+Synthesis. In ECCV, pages 405–421, 2020. 1, 2, 3
+[30] Joseph Ortiz, Alexander Clegg, Jing Dong, Edgar Sucar,
+David Novotny, Michael Zollhoefer, and Mustafa Mukadam.
+iSDF: Real-Time Neural Signed Distance Fields for Robot
+Perception. In RSS, 2022. 1
+[31] Yue Pan, Xingguang Zhong, Louis Wiesmann, Thorbj¨orn
+Posewsky, Jens Behley, and Cyrill Stachniss. PIN-SLAM:
+LiDAR SLAM Using a Point-Based Implicit Neural Repre-
+sentation for Achieving Global Map Consistency. IEEE T-
+RO, 40:4045–4064, 2024. 8
+
+
+[32] Jeong Joon Park, Peter Florence, Julian Straub, Richard
+Newcombe, and Steven Lovegrove.
+DeepSDF: Learning
+Continuous Signed Distance Functions for Shape Represen-
+tation. In CVPR, pages 165–174, 2019. 3
+[33] Nathan Ratliff, Matt Zucker, J. Andrew Bagnell, and Sid-
+dhartha Srinivasa. CHOMP: Gradient Optimization Tech-
+niques for Efficient Motion Planning. In ICRA, pages 489–
+494, 2009. 1
+[34] Leslie N. Smith and Nicholay Topin. Super-Convergence:
+Very Fast Training of Neural Networks Using Large Learn-
+ing Rates. In Artificial Intelligence and Machine Learning
+for Multi-Domain Operations Applications, 2019. 4
+[35] Jiaxiang Tang, Hang Zhou, Xiaokang Chen, Tianshu Hu, Er-
+rui Ding, Jingdong Wang, and Gang Zeng. Delicate Tex-
+tured Mesh Recovery from NeRF via Adaptive Surface Re-
+finement. In ICCV, pages 17739–17749, 2023. 2
+[36] Team Hunyuan3D, Shuhui Yang, Mingxin Yang, Yifei Feng,
+Xin Huang, Sheng Zhang, Zebin He, Di Luo, Haolin
+Liu, Yunfei Zhao, Qingxiang Lin, Zeqiang Lai, et al.
+Hunyuan3D 2.1:
+From Images to High-Fidelity 3D As-
+sets with Production-Ready PBR Material. arXiv preprint
+arXiv:2506.15442, 2025. 2
+[37] Dmitry Tochilkin, David Pankratz, Zexiang Liu, Zixuan
+Huang, Adam Letts, Yangguang Li, Ding Liang, Christian
+Laforte, Varun Jampani, and Yan-Pei Cao. TripoSR: Fast 3D
+Object Reconstruction from a Single Image. arXiv preprint
+arXiv:2403.02151, 2024. 1, 2, 3, 4
+[38] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea
+Vedaldi, Christian Rupprecht, and David Novotny. VGGT:
+Visual Geometry Grounded Transformer. In CVPR, pages
+5294–5306, 2025. 2
+[39] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. NeuS: Learning Neural Im-
+plicit Surfaces by Volume Rendering for Multi-view Recon-
+struction. In NeurIPS, pages 27171–27183, 2021. 1, 2
+[40] Qianqian Wang, Zhicheng Wang, Kyle Genova, Pratul Srini-
+vasan, Howard Zhou, Jonathan T. Barron, Ricardo Martin-
+Brualla, Noah Snavely, and Thomas Funkhouser. IBRNet:
+Learning Multi-View Image-Based Rendering.
+In CVPR,
+pages 4688–4697, 2021. 2
+[41] Shuzhe Wang,
+Vincent Leroy,
+Yohann Cabon,
+Boris
+Chidlovskii, and J´erˆome Revaud. DUSt3R: Geometric 3D
+Vision Made Easy. In CVPR, pages 20697–20709, 2024. 2
+[42] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. π3: Permutation-Equivariant Visual
+Geometry Learning. In ICLR, 2026. 2
+[43] Xinyue Wei, Kai Zhang, Sai Bi, Hao Tan, Fujun Luan,
+Valentin Deschaintre, Kalyan Sunkavalli, Hao Su, and Zexi-
+ang Xu. MeshLRM: Large Reconstruction Model for High-
+Quality Meshes. arXiv preprint arXiv:2404.12385, 2024. 2
+[44] Shuang Wu, Youtian Lin, Feihu Zhang, Yifei Zeng, Jingxi
+Xu, Philip Torr, Xun Cao, and Yao Yao. Direct3D: Scal-
+able Image-to-3D Generation via 3D Latent Diffusion Trans-
+former. In NeurIPS, pages 121859–121881, 2024. 2, 8
+[45] Jianfeng Xiang, Zelong Lv, Sicheng Xu, Yu Deng, Ruicheng
+Wang, Bowen Zhang, Dong Chen, Xin Tong, and Jiaolong
+Yang. Structured 3D Latents for Scalable and Versatile 3D
+Generation. In CVPR, pages 21469–21480, 2025. 2, 4
+[46] Jiale Xu, Weihao Cheng, Yiming Gao, Xintao Wang,
+Shenghua Gao, and Ying Shan. Instantmesh: Efficient 3d
+mesh generation from a single image with sparse-view large
+reconstruction models, 2024. 2
+[47] Qiangeng Xu, Weiyue Wang, Duygu Ceylan, Radomir
+Mech, and Ulrich Neumann. DISN: Deep Implicit Surface
+Network for High-quality Single-view 3D Reconstruction. In
+NeurIPS, pages 492–502, 2019. 1, 2
+[48] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lipman. Vol-
+ume Rendering of Neural Implicit Surfaces.
+In NeurIPS,
+pages 4805–4815, 2021. 2
+[49] Alex Yu, Vickie Ye, Matthew Tancik, and Angjoo Kanazawa.
+pixelNeRF: Neural Radiance Fields from One or Few Im-
+ages. In CVPR, pages 4576–4585, 2021. 2
+[50] Biao Zhang, Jiapeng Tang, Matthias Niessner, and Peter
+Wonka. 3DShape2VecSet: A 3D Shape Representation for
+Neural Fields and Generative Diffusion Models. ACM TOG,
+42(4):92:1–92:16, 2023. 2
+[51] Longwen Zhang, Ziyu Wang, Qixuan Zhang, Qiwei Qiu,
+Anqi Pang, Haoran Jiang, Wei Yang, Lan Xu, and Jingyi
+Yu. CLAY: A Controllable Large-scale Generative Model for
+Creating High-quality 3D Assets. ACM TOG, 43(4):120:1–
+120:20, 2024. 2
+[52] Xingguang Zhong, Yue Pan, Jens Behley, and Cyrill Stach-
+niss.
+SHINE-Mapping: Large-Scale 3D Mapping Using
+Sparse Hierarchical Implicit Neural Representations.
+In
+ICRA, pages 8371–8377, 2023. 8

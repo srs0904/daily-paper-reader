@@ -1,0 +1,4310 @@
+JADE: Translucency Needs a Medium
+Editable Subsurface Scattering on Radiant Foam
+Guillermo Figueroa-Araneda1,∗
+H´ector Andrade-Loarca2,3,∗
+Shrisudhan Govindarajan4
+Manny Ko5
+Andrea Tagliasacchi4,6
+Daniel Cremers2,3
+1Centro Nacional de Inteligencia Artificial (CENIA)
+2Technical University of Munich
+∗Equal contribution
+3Munich Center for Machine Learning
+4Simon Fraser University
+5Independent Researcher
+6University of Toronto
+{guillermo.figueroa, hector.andrade, cremers}@tum.de
+shrisudhan07@gmail.com
+ataiya@sfu.ca
+OLAT images
+depth and
+normal priors
+camera ray
+surface S
+nc, bc, rc
+medium M+D
+σt, g, γ
+relit and edited
+held-out light
+more translucent
+light inside
+GT
+wax
+amber
+glass
+ruby core
+Figure 1. JADE reconstructs a translucent object as a single radiant foam (left; a quarter of the head is cut away, beside a back-lit render).
+A signed distance field splits its cells into a closed surface, which reflects light, and an interior medium, in which we simulate how light
+scatters and diffuses instead of learning it for each light. Because the medium is described by a few optical constants, the reconstruction
+can be relit and edited without retraining (right, physics only): a held-out back light (GT inset), a more translucent medium, a light placed
+inside, and new materials, with refraction added at render time for glass. We name our method after jade, a stone that glows because light
+scatters beneath its surface, the material the dragon is made of.
+Abstract
+Editing a captured object’s translucency requires model-
+ing how light travels inside it. Relightable Gaussian splat-
+ting methods learn subsurface appearance without recov-
+ering a light- and view-independent interior. We propose
+JADE, which reconstructs a reflecting surface enclosing an
+editable scattering medium from multi-view, multi-light im-
+ages. We simulate light transport in the volumetric repre-
+sentation that renders it, a Radiant Foam.
+Optical con-
+stants independent of light and view let us edit translu-
+cency without retraining. After fixing the physical model, a
+learned correction captures unexplained appearance. Un-
+der unseen lights, JADE relights real captures as accurately
+as state-of-the-art Gaussian methods, and unlike them, its
+medium is editable: edits of the recovered extinction follow
+reference renders, while scaling the scattering parameters
+of a Gaussian baseline does not.
+1. Introduction
+Relighting a translucent object requires recovering how
+light reflects at its surface and scatters through its inte-
+rior [7]. Subsurface scattering spreads light beyond its en-
+try point and gives materials such as marble and skin their
+characteristic appearance [16]. To edit that appearance af-
+ter capture, a reconstruction must describe how the material
+transports light. The back-lit dragon and material edits in
+Figure 1 illustrate the control we seek.
+Relightable variants of 3D Gaussian splatting (3DGS),
+such as SSS-GS [8] and SSD-GS [37], reproduce translu-
+cent appearance under new lights. They learn the subsur-
+face radiance, or the scattering parameters used to com-
+pute it, from the light and view directions. However, their
+Gaussians do not enclose a medium through which light
+can propagate.
+They thus fit the appearance of subsur-
+face scattering without recovering optical constants that de-
+scribe an interior independently of the lighting and view-
+1
+arXiv:2611.39801v1  [cs.GR]  29 Nov 2026
+
+
+point (Tab. 1).
+We propose JADE, which reconstructs a translucent ob-
+ject from multi-view, multi-light images as a surface en-
+closing an editable scattering medium. Our core idea is to
+simulate light transport on the same volumetric representa-
+tion that renders the object. We build on Radiant Foam [12],
+which partitions space into Voronoi cells with known neigh-
+bors and shared faces. This partition gives us both paths to
+trace through the object and connections across which light
+can spread. To distinguish the surface from the interior, we
+fit a signed distance field. The faces separating inside and
+outside cells form the reflecting surface, while the inside
+cells form the scattering medium.
+We recover optical constants that describe light transport
+independently of lighting and viewpoint. To render light
+that scatters once, we trace its path through the cells. To
+approximate repeated scattering, we solve the light diffu-
+sion equation across neighboring cells, with one sparse lin-
+ear system per light. Each physical render then separates
+surface reflection, single scattering, and multiple scattering,
+as shown in Figure 3. We can edit the recovered optical
+constants and solve again without retraining (Fig. 5).
+To retain this control while fitting details beyond the
+physical model, we learn an image residual after fixing
+the recovered surface and medium. Sharing optical con-
+stants across the object makes the inverse problem better
+constrained, but leaves out material variations. Our model
+also approximates repeated scattering and omits refraction
+during reconstruction. We fit a per-object multilayer per-
+ceptron (MLP) to account for these discrepancies, includ-
+ing printed patterns finer than the cells, variations of the
+material that one homogeneous medium cannot hold, and
+capture effects such as glare. Switching off the residual ex-
+poses the physical render without changing the recovered
+medium.
+Our experiments show that the recovered medium can be
+edited. When we change its extinction, the rendered bright-
+ness moves with reference renders generated in Blender,
+and the predicted change captures their spatial pattern,
+while scaling the scattering parameters predicted by SSD-
+GS does not (Sec. 4.4). This editability does not cost re-
+lighting accuracy: under held-out lights, JADE achieves the
+highest mean peak signal-to-noise ratio among the com-
+pared methods on the real captures (Tab. 2).
+The resid-
+ual uses fewer network weights than SSD-GS, leaves the
+medium unchanged and improves views from cameras un-
+seen during its training (Sec. 4.3).
+Contributions. To summarize, our contributions are: (i) we
+formulate surface reflection and volumetric scattering on
+one reconstructed foam, without an auxiliary transport grid;
+(ii) we separate an editable medium, described by view- and
+light-independent optical constants, from a residual fitted
+with the physical model fixed; and (iii) we show that edits
+Table 1.
+Capabilities of relightable translucent reconstruction
+methods. ✓: yes; ×: no; –: not applicable (no volumetric trans-
+port); grid: an auxiliary voxel grid; dipole: an analytic dipole pro-
+file instead of transport through a volume. †Evaluated per Gaus-
+sian, with scattering and absorption predicted by a network from
+the light and view directions. ∗Concurrent work.
+Closed
+surface
+Interior
+volume
+Simulated
+transport
+Medium indep.
+of light, view
+No auxiliary
+grid
+SSS-GS [8]
+×
+×
+×
+×
+–
+SSD-GS [37]
+×
+×
+dipole†
+×
+–
+GS3 [4]
+×
+×
+×
+×
+–
+VolS-GS [1]∗
+×
+grid
+✓
+×
+×
+Deng et al. [7]
+✓
+×
+dipole
+✓
+–
+JADE
+✓
+✓
+✓
+✓
+✓
+of the recovered medium follow reference renders, at a re-
+lighting accuracy on par with state-of-the-art methods, and
+measure how much of each method’s image its learned part
+carries.
+2. Related work
+Radiant Foam [12] replaces Gaussian splats [18] with a
+Voronoi tessellation. It renders by walking the Delaunay
+adjacency of the cells, which gives exact ray segments
+and differentiable ray tracing at rasterization speed. Power
+Foam [13] generalizes the cells to power diagrams, and SD-
+Foam [24] couples them to a signed distance field. These
+works use the adjacency to render; we also use it to trans-
+port light.
+Relightable translucent reconstruction. Neural scatter-
+ing functions [32] and relightable Gaussians [4, 9] learn
+light-dependent appearance directly.
+SSS-GS [8] pairs a
+physically based surface with a learned subsurface resid-
+ual conditioned on light and view. SSD-GS [37] evaluates a
+dipole per Gaussian, with a learned shadow term and with
+scattering and absorption predicted by a network from the
+light and view directions. In these methods, the subsurface
+light, or the parameters that produce it, is the output of a
+network conditioned on the light and view. GTSR [34] tar-
+gets translucent surface reconstruction, and volumetric ray-
+traced primitives [6] render scattering media but do not re-
+cover them from images.1 In JADE, the medium is a few
+constants on the same cells that render the object. They do
+not depend on light or view, which makes the medium ed-
+itable (Tab. 1).
+Physically based inverse subsurface scattering. Deng et
+al. [7] fit a heterogeneous dipole BSSRDF on a mesh with
+differentiable rendering, the closest physically based prece-
+dent. Volumetric path tracing [35] is exact but needs many
+1Concurrent with our work, VolS-GS [1] solves a finite-volume diffu-
+sion equation with an adjoint on a 643 grid rasterized from a Gaussian
+scene, while a network conditioned on the light predicts scattering and ab-
+sorption per Gaussian.
+2
+
+
+samples per pixel. Diffusion has been solved on a poly-
+grid [28] and with finite elements [3], and neural radiative
+transfer [21] learns the operator itself.
+The error of the
+dipole in thin geometry [2] motivates volumetric transport.
+We solve diffusion on the cells of the reconstructed radi-
+ance field, with no mesh template or interior scaffold. As
+for surfaces [11, 19], the parameterization decides what is
+identifiable: a global extinction is, a per-cell one is not.
+Generative priors for geometry. Diffusion models fine-
+tuned for dense prediction [17, 20, 23] give depth and
+normals that regularize implicit surfaces [33], usually for
+sparse views. We use them because photometric normals
+fail at highlights and glow.
+3. Method
+We recover geometry, surface reflectance and subsurface
+scattering parameters from multi-view, multi-light images.
+Our key idea is to use one volumetric foam twice: as
+the support of the object’s surface, and as the medium in
+which we solve subsurface light transport. We first recon-
+struct the geometry with a signed distance field supervised
+by monocular priors, which partitions the foam into sur-
+face and interior cells (Sec. 3.3). We then fit the appear-
+ance with a physically based model of surface reflection,
+single scattering and diffusion, all evaluated on the foam
+cells (Secs. 3.4 to 3.6). Once the physics has converged, a
+small MLP corrects what the homogeneous medium cannot
+explain (Sec. 3.7). Figure 1 (left) shows the surface and the
+medium on the foam. Project page with video and code:
+https://hectorandrade.xyz/jade/.
+3.1. Preliminaries: Radiant Foam
+Radiant Foam [12] is a differentiable ray-traced representa-
+tion: a Voronoi diagram of N cells with sites xi∈R3, densi-
+ties σi≥0 and view-dependent colors ci. Rays traverse the
+cells through the dual Delaunay adjacency. The pixel color
+is the exact volume rendering of the traversed segments and
+is differentiable with respect to the sites:
+C(r) =
+X
+k
+Tk
+ 1 −e−σik δk
+cik(d),
+Tk = exp
+
+−
+X
+j<k
+σijδj
+
+,
+(1)
+where ik is the k-th cell the ray r (direction d) traverses and
+δk the length of its segment in that cell. We reuse these cells
+and their adjacency for light transport (Sec. 3.6).
+3.2. Preliminaries: light transport
+The radiance leaving a translucent object is the sum of the
+light reflected at its interface, Lsurf, and the light that enters
+the medium, scatters and exits, Lsss [7, 16]. We shade the
+tk
+camera
+fθ>0
+fθ<0
+fθ=0
+xi
+σi
+nc
+n(x)
+outside
+inside
+fθ=0
+(left) Density
+(right) Surface
+Figure 2. The SDF in the foam. (left) fθ (dashed level sets),
+sampled at each site xi, sets one density σi per cell (shading);
+the depths tk of a camera ray gather where it becomes opaque.
+(right) The walls between inside and outside cells form the surface.
+Each corner takes a normal nc from ∇fθ (black); n(x) is their
+interpolation (gray).
+interface with a rough dielectric microfacet BRDF [27],
+fr = b
+π + DGGX GSmith FSchlick
+4 (n · v)+(n · ℓ)+
+,
+(2)
+with normal n, view and light directions v and ℓ, base
+color b∈[0, 1]3, GGX width r2 for roughness r∈[0, 1], and
+F0=0.04. Inside, the medium has scattering and absorp-
+tion coefficients σs and σa, extinction σt=σs+σa, albedo
+αss=σs/σt and phase anisotropy g, and attenuates light by
+T= exp(−
+R
+σt dt). Lsss splits into single scattering L(1),
+light scattered once along the view ray, and multiple scat-
+tering Lms [15, 16], which we approximate by the diffusion
+of the fluence ϕ [25]:
+−∇· (κ∇ϕ) + σaϕ = Q,
+κ = 1/(3σ′
+t),
+(3)
+where σ′
+t=σa + (1 −g) σs is the reduced extinction and the
+source Q is the singly scattered light. Lms is read out from ϕ
+at the boundary through a Fresnel boundary condition. We
+solve both terms on the foam (Sec. 3.6).
+3.3. Geometry
+Transport needs a closed surface with reliable normals and
+a connected interior. A density fitted to the images gives
+neither: opacity spreads over several boundary cells, and
+cells behind the first opaque layer receive almost no gradi-
+ent. Following MonoSDF [33], we therefore drive the foam
+densities with a signed distance field supervised by monoc-
+ular cues; in this stage the cell colors stay view-dependent
+as in (1).
+SDF-driven density. An MLP fθ : R3 →R, whose zero
+level set is the object surface, is evaluated at each site. It
+uses the NeuS architecture [29], as in SDFoam [24], and the
+cell density follows VolSDF [31]: σi=β−1Ψβ(−fθ(xi)),
+where Ψβ is the Laplace CDF with learnable scale β. Since
+fθ is continuous, the surface normal is available anywhere
+3
+
+
+as its normalized gradient. For each ray, we take the K
+depths {tk} at which the transmittance of (1) crosses strat-
+ified levels, and render depth and normal as ˆZ= 1
+K
+P
+k tk
+and ˆN= 1
+K
+P
+k ∇fθ(r(tk)), where r(t) is the ray. Since the
+K levels split the ray’s weight into equal parts, ˆZ is the ex-
+pected termination depth of a ray that becomes opaque.
+Monocular priors. We supervise ˆZ and ˆN with the depth
+and normal maps ¯Z and ¯N predicted by Marigold [17].
+The depth loss is Ld= P
+r
+ w log ˆZ + q −¯Z
+2, with a
+per-image scale w and shift q fitted by least squares since
+the predicted depth has no absolute scale, plus a gradient-
+matching term as in MonoSDF [33]. The normal loss is
+Ln= P
+r ∥ˆN −¯N∥1 +
+ 1 −ˆN ⊤¯N
+
+on normalized camera-
+space normals. The geometry stage minimizes Lgeo=Lrgb +
+λdLd + λnLn + λeikLeik + λsLs + λOLO + λsilLsil, where
+Lrgb is an L1 photometric loss, Leik the Eikonal loss [14],
+Ls a normal smoothness term [22], LO an L2 loss between
+the accumulated opacity O and the object mask, and Lsil
+a silhouette loss as in IDR [30]: a hinge on the minimum
+of fθ along each ray, negative inside the mask and positive
+outside, so that the masks constrain the zero level set and
+not only the density.
+Surface and medium extraction. The zero level set of fθ
+defines the object’s surface: a cell is inside when fθ(xi)<0
+and outside otherwise. The Voronoi faces shared by an in-
+side and an outside cell, which we call walls, form a closed
+explicit surface, and the inside cells form the medium for
+subsurface transport (Fig. 2). Each wall is a polygon whose
+corners are Voronoi vertices. Each corner c stores the nor-
+mal ¯nc=∇fθ/∥∇fθ∥at the nearby zero crossing of fθ
+along its edges. Inside a wall, normals are interpolated from
+its corners with mean value coordinates [10], a generalized
+barycentric interpolation (Sec. 3.5).
+3.4. Relighting
+Under a point light, we render each pixel as the surface re-
+flection at the wall the camera ray crosses plus the light that
+leaves the medium:
+Cphys = Pm ⊙ϵv ⊙
+h
+Lsurf + (1 −s)
+ L(1) + Lmsi
+. (4)
+Lsurf is evaluated at the first wall the ray crosses (Sec. 3.5),
+and
+L(1)
+and
+Lms
+are
+computed
+on
+the
+medium
+cells (Sec. 3.6). Figure 3 shows the three terms on held-
+out views. The learned share s∈[0, 1] splits the light that
+is not reflected specularly between a diffuse surface lobe
+and transmission into the medium. Pm and ϵv calibrate the
+RGB power of light m and the exposure of camera pose
+v (Sec. 3.8). The learned parameters are per-vertex nor-
+mals, base colors and roughness of the walls; the extinction
+σt ∈R3, anisotropy g and diffusion gain γ of the medium;
+the share s; and the calibration. We call Cphys the physics-
+only render; the object residual of Section 3.7 is fitted on
+top of it once it has converged.
+Each term is attenuated once along its own path to the
+light. The surface term is attenuated by V = exp(−σt lin),
+with lin the length of the shadow ray inside the medium, so
+shadows cast through thin parts are colored.
+3.5. Surface reflection
+We evaluate the BRDF fr at the point x where the camera
+ray enters the first inside cell. Its normal and material are
+blended over the wall polygon from per-corner values with
+mean value coordinates [10]. They therefore vary continu-
+ously across walls, and the shading “hides” the cell struc-
+ture.
+Corner normals. Each corner normal nc is a tilt of the ex-
+ported normal ¯nc in its tangent plane, given by two learned
+offsets bounded by a tanh and initialized at zero. Three reg-
+ularizers keep each corner normal close to the normal of fθ
+and to the normals of its neighbors. Without them, the nor-
+mals could bend away from the geometry to explain light
+that the medium should produce. One weight is set from
+the photometric gradient and two are fixed, so none is tuned
+per object (supplementary material).
+Corner materials. Each corner stores a base color bc and
+a roughness rc; the roughness is a convex combination of
+four roughness levels shared by the object. The specular
+lobe is normalized to unit directional albedo, and each light
+is modeled as a sphere light of small fixed radius. With the
+visibility V and the diffuse share s of (4), the surface term
+is Lsurf= Iℓ
+d2 V
+ s b/π + fspec
+
+(n · ℓ)+.
+3.6. Subsurface transport
+Both subsurface terms are evaluated on the inside cells.
+Cells are homogeneous, so the transmittance along any path
+inside the medium is an exact product over its segments,
+as in (1), with no Monte Carlo sampling [6].
+Unlike a
+dipole [16, 37], which assumes a flat, semi-infinite medium,
+the transport follows the actual volume of the object.
+Medium.
+The medium is the set of inside cells, and
+their stage-1 densities σi remain frozen.
+Light transport
+does not use these densities but its own extinction σt∈R3,
+one value per color channel for the whole object.
+It is
+bounded to a fixed range divided by Dobj, the extent of the
+medium, so the range scales with the object instead of be-
+ing tuned per object. The albedo is not a free parameter.
+As in production renderers [5], the base color acts as the
+multiple-scattering albedo, and each inside cell takes the
+single-scattering albedo ai=M(bw(i)) of its graph-nearest
+wall w(i), where M is the albedo inversion of [5]. Edit-
+ing the base color therefore recolors the surface and the
+medium together. The anisotropy g is one value per object,
+and σs,i=aiσt, σa,i=(1 −ai) σt.
+Single scattering. Along the camera ray, each medium cell
+4
+
+
+scatters the light once toward the camera:
+L(1) =
+X
+i
+Ti⊙
+ 1−e−σtδi
+⊙ai fp(ℓ, v) Vi τi Ft
+Iℓ
+d2
+i
+, (5)
+where fp is the Henyey–Greenstein phase function with
+anisotropy g, di the distance from cell i to the light,
+Ti
+the
+transmittance
+of
+σt
+along
+the
+camera
+ray,
+Vi= exp(−σt lin,i) the transmittance toward the light inside
+the medium, Ft=1−FSchlick(n·ℓ) the Fresnel transmittance
+at the wall, and τi the exact attenuation inside the cell of
+light that entered through the wall with normal n.
+Multiple scattering. We approximate multiple scattering
+by diffusion (3) and solve it directly on the foam. Each
+inside cell stores one fluence value ϕi per color channel.
+Neighboring cells exchange light through their shared face,
+with face areas and volumes approximated from the cell
+sizes. Discretizing (3) with finite volumes on these cells
+gives one sparse linear system per light,
+Kϕ = q,
+(6)
+where K spreads light between neighbors, removes the light
+absorbed in each cell, and lets light escape near the surface
+through a Robin boundary condition [16]. The source q is
+the light that reaches each cell through the medium. Since
+K is symmetric positive-definite, we solve the system with
+preconditioned conjugate gradients, and the backward pass
+is one more solve with the same matrix. The source does
+not depend on the camera, so one solve per light serves ev-
+ery view. Each cell then emits light Lms proportional to its
+albedo and fluence, scaled by one learned gain γ per object.
+A pixel reads this emission at the wall it crosses, interpo-
+lated from the cells around it.
+3.7. Object residual
+Some appearance lies outside the physical model. Printed
+decals and patterns are finer than the medium cells, refrac-
+tion through glass is not modeled, diffusion on the cells only
+approximates the transport, and real captures add camera
+glare. Once the physical model has converged, we therefore
+freeze it and fit an MLP Rψ that corrects its render. With S,
+M and D the surface, single-scattering and diffusion terms
+of (4) (Fig. 3), each with its calibration applied,
+C=S ⊙egS + (M + D) ⊙egV + a, (oS, oV , a)=Rψ(z),
+with per-channel gains g=3 tanh(o/3), so that Rψ starts
+from C=Cphys. Its input z encodes, at the surface point a
+pixel sees, the position, the light and view directions rel-
+ative to the normal, the shadow features of the light, and
+the logarithms of the physical terms and of the opacity. Rψ
+has three hidden layers of 256 units (150.8k weights), fewer
+than the 193k weights of the SSD-GS networks; the size is
+Table 2. Relighting comparison. Mean over objects, on black;
+the synthetic objects also hold out cameras. “Net.”: weights of
+the learned networks (per-element parameters are of similar size
+for JADE and SSD-GS). “best”: number of objects with the best
+PSNR. Per-object results are in the supplementary material.
+Method
+Net. PSNR↑SSIM↑LPIPS↓
+best
+(a) Real captures, held-out lights (10 objects)
+SSS-GS [8]
+7.1k
+33.79
+.633
+.019
+2
+SSD-GS [37] 193k
+33.95
+.692
+.032
+1
+JADE
+151k
+35.68
+.685
+.028
+7
+learned part removed (retrained; JADE: physics only)
+SSS-GS
+–
+28.59
+.442
+.050
+SSD-GS
+–
+32.80
+.658
+.036
+JADE
+–
+30.11
+.499
+.054
+(b) Synthetic, held-out cameras and lights (4 objects)
+SSS-GS
+7.1k
+36.95
+.872
+.017
+0
+SSD-GS
+193k
+39.09
+.922
+.021
+3
+JADE
+151k
+38.51
+.888
+.028
+1
+learned part removed
+SSS-GS
+–
+29.72
+.723
+.058
+SSD-GS
+–
+32.51
+.825
+.039
+JADE
+–
+30.89
+.779
+.057
+selected on validation lights (supplementary material). It is
+fitted for 150k iterations to the training images of the same
+lights: 64 per camera on the real captures, and 56 of 112 on
+the synthetic objects. The foam, the surface and the medium
+stay fixed. We evaluate it under held-out lights, at the same
+cameras on the real captures and at unseen ones in the sup-
+plementary material. Switching it off returns exactly the
+physics-only model.
+3.8. Optimization
+The appearance stage minimizes Limg(Cphys) + Lcorner +
+λbLb. Here Limg(C)=∥C −¯C∥1 + 0.2 (1 −SSIM(C, ¯C))
+is computed on 32 × 32 patches of the target ¯C, Lcorner
+are the corner-normal regularizers, and Lb is an edge-aware
+smoothness of the rendered base color (supplementary ma-
+terial). Real capture rigs differ in LED power and camera
+exposure, so we also learn an RGB power Pm per LED and
+an RGB exposure ϵv per pose, with zero mean in log space,
+from the training images only.
+4. Experiments
+4.1. Setup
+We use ten of the 20 real captures of the SSS-GS OLAT
+dataset [8]2, with 158 camera poses and 114–168 LEDs per
+object and images 800 pixels wide. Each pose is trained
+with half of its LEDs and tested with the other half. These
+are the ten objects on which we retrained both baselines
+2https://huggingface.co/datasets/CGTuebingen/
+SSS-GS
+5
+
+
+Surface S
+Single scatt. M
+Diffusion D
+Physics
++ residual (Ours)
+GT
+Figure 3. What each part of JADE renders, on selected held-out views: the synthetic statue and the real liqueur and car (more rows in
+the supplementary material). The physics is the sum of the surface S, single scattering M and diffusion D; percentages give each term’s
+share of its light. The number on D is the PSNR (dB) of the physics S+M+D, and the number on Ours that of the full model. Rows share
+one tone mapping (liqueur 2×). On the statue the residual mainly corrects brightness and shading; on the real objects it also adds what one
+homogeneous medium cannot hold, such as the liqueur’s label and the car’s windows and wheels.
+GT
+SSS-GS
+SSD-GS
+Ours
+GT
+SSS-GS
+SSD-GS
+Ours
+Figure 4. Qualitative comparison under held-out lights. Car, massage ball and marmelade, each in one front-lit (left) and one back-
+lit (right) view. The views are selected among those where JADE leads both baselines; Tab. 2 scores all views, and the supplementary
+material shows more objects. “Ours” is the full model, and insets magnify the boxed region. PSNR (dB) on black, best in bold. Dark views
+are brightened by the factor shown on the GT, after computing PSNR.
+with and without their networks; a baseline leads on three
+of them. We also use four synthetic Cycles scenes (soap,
+candle, dragon, statue), which hold out both cameras and
+lights. We compare with SSS-GS [8] and SSD-GS [37], re-
+trained on the same images; SSS-GS gets a one-line fix of
+its sRGB conversion that leaves every rendered value un-
+changed (supplementary material). Neither baseline cali-
+brates LED power or exposure; in our earlier runs, giving
+JADE and SSD-GS the best brightness per test view lowered
+our lead on the turbid real objects by about 0.5 dB (supple-
+mentary material). We report PSNR, SSIM and LPIPS on
+sRGB images on black, over 256 views per real object (32
+cameras, each under 8 held-out lights) and 32 per synthetic
+object (one light per camera). The geometry stage runs for
+6
+
+
+1/8
+1
+8
+×1/8
+×1/4
+×1
+×4
+×16
+back-lit change
+1/8
+1
+8
+σt multiplier
+1/8
+1
+8
+medium edited, σt × 1/4
+Reference
+Reference
+JADE
+SSD-GS
+Soap
+ˆσt/σt 0.91−1.08
+Candle
+ˆσt/σt 0.26−0.70
+Statue
+ˆσt/σt 0.40−0.46
+Reference
+JADE
+SSD-GS
+Figure 5. Editing the medium. Only JADE has a medium to edit; SSS-GS and SSD-GS bake the subsurface light into networks and
+per-Gaussian parameters. Left: back-lit views at σt × 1
+4, without retraining (JADE: physics only; SSD-GS: the σ′
+s and σa predicted by its
+network, scaled alike). The dragon reference is rendered in a re-created scene, since the dataset has no Blender file for it. Right: back-lit
+change against the σt multiplier on the synthetic objects; gray: recovered over true σt. JADE moves with the Blender reference, with an
+overshoot on the statue; SSD-GS moves the opposite way or not at all. Surface and interior edits are in the supplementary material.
+GT
+off
+retrained
+off
+retrained
+physics
+SSS-GS w/o network
+SSD-GS w/o networks
+Ours
+Figure 6. What each method’s learned part carries, under held-
+out lights: baselines with their networks off or retrained without
+them, JADE with its residual off. PSNR (dB), best in bold; ×k:
+display gain. Without its network, SSS-GS loses the object’s color
+and SSD-GS turns over-bright; JADE keeps shape, color and trans-
+mitted light.
+20k iterations on up to 262k sites (2M for the statue) and
+the appearance stage for 10k iterations with Adam, each on
+patches of one image under one light; the residual is fitted
+afterwards. Otherwise, one configuration is used for every
+object; on the joyful yell, five cameras that the dataset mis-
+registers are left out of our training (all methods are scored
+on the same views). Training takes 4.7–6.1 h per real object
+on one shared A100, longer than either baseline (supple-
+mentary material), but a medium edit needs no retraining,
+only a new solve (0.19–0.23 s per light).
+4.2. Relighting
+Table 2 and Figure 4 compare JADE to SSS-GS and SSD-
+GS on ten real captures, including glass, liquid in glass and
+a soft rubber ball, and on the four synthetic objects (per
+object in the supplementary material). On the real cap-
+tures, JADE is the most accurate in PSNR. With its ob-
+ject residual, it has the best mean PSNR (35.68 against
+33.95 dB for SSD-GS and 33.79 dB for SSS-GS) and leads
+on seven of the ten objects. It is second in SSIM (0.685
+against 0.692 for SSD-GS and 0.633 for SSS-GS) and sec-
+ond in LPIPS (0.028 against 0.032 for SSD-GS), while
+SSS-GS, whose network keeps finer detail, has the best
+LPIPS (0.019).
+Where it trails, on the blue bottle, the
+physalis and the clear crystal, it is within 0.8 dB of the best
+method. On the synthetic objects, SSD-GS leads. These
+hold out cameras as well as lights; SSD-GS is ahead in all
+three metrics (39.09 against 38.51 dB) and on three of the
+four objects; JADE leads on the soap and is ahead of SSS-
+GS in PSNR and SSIM (36.95 dB). They have no decals or
+glare, so there the residual’s gain (3.8–11.2 dB) measures
+the error of the physical model itself, part of it at the silhou-
+ette (supplementary material).
+4.3. What is physics and what is learned
+The physics carries the transport. In Figure 3, the surface
+of the car carries the highlights and the volume the body
+glow; over the 256 test views its light is 40% surface, 57%
+diffusion and 4% single scattering. The residual adds 3.5–
+7.9 dB to the physics-only render on the real objects, mostly
+in back-lit views, where much of the missing light is cam-
+era glare from LEDs near the optical axis (supplementary
+material). More scattering orders do not replace diffusion:
+with K=8 octaves and no diffusion, the candle is 3.8 dB be-
+low JADE on back-lit views (Tab. S11 in the supplementary
+material, with the geometry ablations).
+The residual adds accuracy without changing the
+medium. We switch off the learned part of each method, on
+the trained checkpoint and by retraining without it (Fig. 6;
+supplementary material). For JADE, both give the same
+model, since the residual is fitted after the medium is
+7
+
+
+recovered
+σt × 2
+σt × 1
+4
+σt per
+channel
+front light
+back light
+Figure 7. Editing the medium of the candle without retraining,
+physics only. Scaling the extinction σt changes how much light
+passes through the wax (per channel: ×( 1
+2, 1, 2) in RGB).
+fixed.
+Without its network, SSS-GS loses the object’s
+color (up to 12.0 dB). Retrained without its networks, SSD-
+GS keeps 0.5–3.4M per-Gaussian values, an accurate re-
+flectance model at held-out lights, and on the real objects
+it is more accurate than our physics alone (32.8 against
+30.1 dB, Tab. 2), but it has no subsurface transport left
+to edit. Our physics is ahead of SSS-GS without its net-
+work (28.6 dB), and our residual, with fewer weights than
+the 193k of SSD-GS’s networks, recovers the accuracy. On
+cameras it never saw, it still adds 5.8 dB on average and
+gains on each of the eight objects tested (supplementary ma-
+terial).
+4.4. Editing the medium
+Only JADE has a medium to edit. Editing it means chang-
+ing a few numbers and solving again; the baselines have no
+medium independent of light and view to edit. In Figure 5,
+lowering σt makes the soap and the dragon glow under back
+light. Over a sweep of the extinction, the back-lit brightness
+of JADE changes in the same direction as the Blender ref-
+erence on all three synthetic objects, with an overshoot on
+the statue. Scaling the scattering coefficients predicted by
+SSD-GS changes it the opposite way or not at all. On the
+soap at σt × 1
+4, the back-lit views of the reference brighten
+1.7× on average and those of JADE 1.4×, while SSD-GS
+darkens. Figure 7 edits the medium of the candle with front
+and back light. Because the transport is linear in the light,
+the same model relights under environment maps without
+retraining (Fig. 8); these, glass and interior edits are in the
+supplementary material.
+The edits change the right pixels, and by the right
+Table 3.
+Recovered medium and edits on the synthetic ob-
+jects: recovered over true extinction (RGB), and object PSNR (dB)
+against the edited Blender truth, mean over four extinction edits,
+of our unedited physics, the best global change (unedited truth,
+one scale per channel and view) and ours (unedited truth plus our
+change, scaled alike); cosine between our change and the true one.
+σt recovered / true
+Unedited Uniform
+Ours
+Cosine
+Soap
+0.91 / 0.97 / 1.08
+front-lit
+27.24
+35.13
+33.89
+0.88
+back-lit
+24.31
+29.51
+30.01
+0.31
+Candle
+0.70 / 0.51 / 0.26
+front-lit
+20.56
+26.69
+29.18
+0.33
+back-lit
+24.32
+21.88
+27.22
+0.77
+Statue
+0.46 / 0.40 / 0.40
+front-lit
+22.67
+31.52
+32.18
+0.17
+back-lit
+26.66
+30.77
+31.07
+0.15
+Figure 8. Relighting under environment maps without retrain-
+ing: reference (left of each pair) and JADE, physics only (right).
+amount where the extinction is recovered.
+We ren-
+der each medium edit of the three synthetic objects in
+Blender. On the soap, whose extinction is recovered within
+10% (Tab. 3), seven of the eight edits bring the render closer
+to the edited truth in PSNR than leaving it unedited. On the
+candle and the statue, whose extinction is too low in opti-
+cally thick channels, the edits are not quantitative, but their
+pattern is right: with one fitted scale per channel, our pre-
+dicted change beats the best uniform change in 19 of 24
+edits (Tab. 3).
+5. Conclusion
+JADE reconstructs a translucent object as a surface enclos-
+ing a medium and simulates the light inside it on the cells of
+the radiant foam that renders it. Unlike the Gaussian meth-
+ods, its medium can be edited and relit with a new solve,
+and its edits move with reference renders. This does not
+cost relighting accuracy: on ten real objects, it has the best
+mean PSNR and is second in SSIM and LPIPS. Its learned
+part, smaller than the SSD-GS networks, can be switched
+off.
+Limitations. Rays are not refracted during reconstruction,
+so glass is modeled only approximately. In media that are
+optically thick at the cell size, the recovered constants and
+edits are right in direction but not in magnitude. The resid-
+ual absorbs heterogeneity, glare and transport error; SSD-
+GS remains more accurate on the synthetic objects; and we
+train more slowly than the baselines.
+8
+
+
+LLM Usage Statement
+The authors wrote this paper. We used Claude (Anthropic)
+to edit and review the text, to write analysis, scoring and
+plotting scripts for the experiments and figures, to compose
+the layout of the teaser figure, and to check the bibliography
+against publisher records. The method, experiments and re-
+sults are the authors’ own; the authors reviewed and verified
+all content and take full responsibility for it.
+Acknowledgments
+We thank Florian Hofherr for his great insights and his
+help reviewing the paper.
+This work was supported by
+the ERC Advanced Grant SIMULACRON and the Mu-
+nich Center for Machine Learning (MCML). In addition,
+the work of G. Figueroa-Araneda was also supported by
+Universidad T´ecnica Federico Santa Mar´ıa and Centro Na-
+cional de Inteligencia Artificial in Chile. This work was
+also supported in part by the Natural Sciences and Engi-
+neering Research Council of Canada (NSERC) Discovery
+Grant, NSERC Collaborative Research and Development
+Grant, Digital Research Alliance of Canada, and the SFU
+Visual Computing Research Chair program.
+References
+[1] Junyeong Ahn and Jaegul Choo. VolS-GS: Relightable Gaus-
+sian splatting with volumetric subsurface scattering. arXiv
+preprint arXiv:2610.04007, 2026. 2, 11
+[2] Faruk Alpay and Baris Basaran. Dipole diffusion error in
+thin geometry: Optical thickness laws for grid-free subsur-
+face scattering. arXiv preprint arXiv:2606.29387, 2026. 3
+[3] Adam Arbree, Bruce Walter, and Kavita Bala.
+Heteroge-
+neous subsurface scattering using the finite element method.
+IEEE Transactions on Visualization and Computer Graph-
+ics, 17(7):956–969, 2011. 3
+[4] Zoubin Bi, Yixin Zeng, Chong Zeng, Fan Pei, Xiang Feng,
+Kun Zhou, and Hongzhi Wu. GS3: Efficient relighting with
+triple Gaussian splatting. In SIGGRAPH Asia 2024 Confer-
+ence Papers, 2024. 2, 11
+[5] Matt Jen-Yuan Chiang, Peter Kutz, and Brent Burley. Practi-
+cal and controllable subsurface scattering for production path
+tracing. In ACM SIGGRAPH Talks, 2016. 4
+[6] Jorge Condor, S´ebastien Speierer, Lukas Bode, Aljaˇz Boˇziˇc,
+Simon Green, Piotr Didyk, and Adri´an Jarabo. Don’t splat
+your Gaussians: Volumetric ray-traced primitives for mod-
+eling and rendering scattering and emissive media.
+ACM
+Transactions on Graphics, 44(1):10:1–10:17, 2025. 2, 4
+[7] Xi Deng, Fujun Luan, Bruce Walter, Kavita Bala, and Steve
+Marschner. Reconstructing translucent objects using differ-
+entiable rendering. In ACM SIGGRAPH 2022 Conference
+Proceedings, 2022. 1, 2, 3, 11
+[8] Jan-Niklas Dihlmann, Arjun Majumdar, Andreas Engel-
+hardt, Raphael Braun, and Hendrik P. A. Lensch. Subsur-
+face scattering for Gaussian splatting. In Advances in Neural
+Information Processing Systems (NeurIPS), pages 121765–
+121789, 2024. 1, 2, 5, 6, 11, 16, 17, 23, 27
+[9] Jiahui Fan, Fujun Luan, Jian Yang, Miloˇs Haˇsan, and Beibei
+Wang. RNG: Relightable neural Gaussians. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 26525–26534, 2025. 2
+[10] Michael S. Floater.
+Mean value coordinates.
+Computer
+Aided Geometric Design, 20(1):19–27, 2003. 4
+[11] Jian Gao, Chun Gu, Youtian Lin, Zhihao Li, Hao Zhu, Xun
+Cao, Li Zhang, and Yao Yao. Relightable 3D Gaussians:
+Realistic point cloud relighting with BRDF decomposition
+and ray tracing. In European Conference on Computer Vision
+(ECCV), 2024. 3
+[12] Shrisudhan Govindarajan, Daniel Rebain, Kwang Moo Yi,
+and Andrea Tagliasacchi. Radiant foam: Real-time differen-
+tiable ray tracing. In IEEE/CVF International Conference on
+Computer Vision (ICCV), 2025. 2, 3, 13
+[13] Shrisudhan Govindarajan,
+Daniel Rebain,
+Dor Verbin,
+Kwang Moo Yi, Anish Prabhu, and Andrea Tagliasacchi.
+Power foam: Unifying real-time differentiable ray tracing
+and rasterization. arXiv preprint arXiv:2604.24994, 2026.
+2
+[14] Amos Gropp, Lior Yariv, Niv Haim, Matan Atzmon, and
+Yaron Lipman. Implicit geometric regularization for learning
+shapes. In International Conference on Machine Learning
+(ICML), 2020. 4
+[15] Pat Hanrahan and Wolfgang Krueger. Reflection from lay-
+ered surfaces due to subsurface scattering. In Proceedings
+of the 20th Annual Conference on Computer Graphics and
+Interactive Techniques (SIGGRAPH), pages 165–174, 1993.
+3
+[16] Henrik Wann Jensen, Stephen R. Marschner, Marc Levoy,
+and Pat Hanrahan. A practical model for subsurface light
+transport.
+In Proceedings of the 28th Annual Conference
+on Computer Graphics and Interactive Techniques (SIG-
+GRAPH), pages 511–518, 2001. 1, 3, 4, 5
+[17] Bingxin Ke, Anton Obukhov, Shengyu Huang, Nando Met-
+zger, Rodrigo Caye Daudt, and Konrad Schindler. Repurpos-
+ing diffusion-based image generators for monocular depth
+estimation. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), 2024. 3, 4
+[18] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+and George Drettakis. 3D Gaussian splatting for real-time
+radiance field rendering. ACM Transactions on Graphics, 42
+(4), 2023. 2
+[19] Georgios Kouros, Minye Wu, and Tinne Tuytelaars. Spec-
+gloss surfels and normal-diffuse priors for relightable glossy
+objects. In IEEE/CVF Winter Conference on Applications of
+Computer Vision (WACV), 2026. 3
+[20] Gonzalo Martin Garcia, Karim Knaebel, Christian Schmidt,
+Daan de Geus, Alexander Hermans, and Bastian Leibe. Fine-
+tuning image-conditional diffusion models is easier than you
+think. In IEEE/CVF Winter Conference on Applications of
+Computer Vision (WACV), 2025. 3
+[21] Ntumba Elie Nsampi, Adarsh Djeacoumar, Hans-Peter Sei-
+del, Tobias Ritschel, and Thomas Leimk¨uhler. Volumetric
+inverse rendering via neural radiative transfer.
+Computer
+Graphics Forum, 45(4):e70541, 2026. 3
+9
+
+
+[22] Michael Oechsle, Songyou Peng, and Andreas Geiger.
+UNISURF: Unifying neural implicit surfaces and radiance
+fields for multi-view reconstruction. In IEEE/CVF Interna-
+tional Conference on Computer Vision (ICCV), 2021. 4
+[23] Igor Pavlovic, Thiemo Wandel, Anton Obukhov, Luca Bar-
+tolomei, Andrey Davydov, Fabio Tosi, Matteo Poggi, Sabine
+S¨usstrunk, and Dengxin Dai. Marigold V2: Revisiting dif-
+fusion transformers for monocular depth estimation. ACM
+Transactions on Graphics (Proc. SIGGRAPH Asia), 45(6),
+2026. 3
+[24] Antonella Rech, Nicola Conci, and Nicola Garau.
+SD-
+Foam: Signed-distance foam for explicit surface reconstruc-
+tion. arXiv preprint arXiv:2512.16706, 2025. 2, 3, 13
+[25] Jos Stam.
+Multiple scattering as a diffusion process.
+In
+Rendering Techniques ’95 (Proceedings of the Eurograph-
+ics Workshop on Rendering), pages 41–50. Springer Vienna,
+1995. 3
+[26] Hanxiao Sun, Yupeng Gao, Jin Xie, Jian Yang, and Beibei
+Wang. SVG-IR: Spatially-varying Gaussian splatting for in-
+verse rendering. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 16143–16152, 2025. 20
+[27] Bruce Walter, Stephen R. Marschner, Hongsong Li, and Ken-
+neth E. Torrance. Microfacet models for refraction through
+rough surfaces. In Rendering Techniques 2007 (Proceedings
+of the Eurographics Symposium on Rendering), pages 195–
+206, 2007. 3
+[28] Jiaping Wang, Shuang Zhao, Xin Tong, Stephen Lin,
+Zhouchen Lin, Yue Dong, Baining Guo, and Heung-Yeung
+Shum. Modeling and rendering of heterogeneous translucent
+materials using the diffusion equation. ACM Transactions on
+Graphics, 27(1), 2008. 3
+[29] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. NeuS: Learning neural im-
+plicit surfaces by volume rendering for multi-view recon-
+struction.
+In Advances in Neural Information Processing
+Systems (NeurIPS), 2021. 3
+[30] Lior Yariv, Yoni Kasten, Dror Moran, Meirav Galun, Matan
+Atzmon, Ronen Basri, and Yaron Lipman. Multiview neu-
+ral surface reconstruction by disentangling geometry and ap-
+pearance.
+In Advances in Neural Information Processing
+Systems (NeurIPS), 2020. 4
+[31] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lipman. Vol-
+ume rendering of neural implicit surfaces. In Advances in
+Neural Information Processing Systems (NeurIPS), 2021. 3
+[32] Hong-Xing Yu, Michelle Guo, Alireza Fathi, Yen-Yu Chang,
+Eric Ryan Chan, Ruohan Gao, Thomas Funkhouser, and Ji-
+ajun Wu. Learning object-centric neural scattering functions
+for free-viewpoint relighting and scene composition. Trans-
+actions on Machine Learning Research, 2023. 2
+[33] Zehao Yu, Songyou Peng, Michael Niemeyer, Torsten Sat-
+tler, and Andreas Geiger.
+MonoSDF: Exploring monoc-
+ular geometric cues for neural implicit surface reconstruc-
+tion. In Advances in Neural Information Processing Systems
+(NeurIPS), 2022. 3, 4
+[34] Youwen Yuan and Xi Zhao. GTSR: Subsurface scattering
+awared 3D Gaussians for translucent surface reconstruction.
+arXiv preprint arXiv:2603.22036, 2026. 2
+[35] Cheng Zhang, Zihan Yu, and Shuang Zhao. Path-space dif-
+ferentiable rendering of participating media. ACM Transac-
+tions on Graphics (Proc. SIGGRAPH), 40(4), 2021. 2
+[36] Yuanqing Zhang, Jiaming Sun, Xingyi He, Huan Fu, Rongfei
+Jia, and Xiaowei Zhou. Modeling indirect illumination for
+inverse rendering. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 18643–18652, 2022. 20, 23, 24
+[37] Iris Zheng, Guojun Tang, Alexander Doronin, Paul Teal, and
+Fang-Lue Zhang. SSD-GS: Scattering and shadow decompo-
+sition for relightable 3D Gaussian splatting. In International
+Conference on Learning Representations (ICLR), 2026. 1, 2,
+4, 5, 6, 11, 16, 27
+10
+
+
+JADE: Translucency Needs a Medium
+Editable Subsurface Scattering on Radiant Foam
+Supplementary Material
+Guide to this supplement. It follows the structure of the
+main paper: each section extends the main-paper section
+named at its start, and where the main paper refers to the
+supplementary material, the result is found here.
+• Section S1, related work (main Sec. 2): related methods
+compared by capability (Table 1).
+• Section S2, method details (main Sec. 3):
+training
+schedule, regularizers and the finite-volume diffusion; the
+cost of every stage and of an edit (Tab. S1); and the abla-
+tions of the geometry (Tab. S3) and of the light transport,
+with negative results (Tabs. S4 and S11).
+• Section S3, relighting (main Secs. 4.1 and 4.2): base-
+line setup, including the SSS-GS numerical fix, and
+calibration; every object and metric behind main Ta-
+ble 2 (Tab. S5); all qualitative views and the views at our
+median PSNR for every object; accuracy by lighting di-
+rection, camera glare, the silhouette of the synthetic ob-
+jects and the glass failure cases; three objects that are not
+in the main paper (Sec. S3.4); and environment lighting,
+known and unknown.
+• Section S4, what is physics and what is learned (main
+Sec. 4.3): decompositions of more objects, the switch-off
+and retraining protocol for every method (Tab. S9), the
+choice of the residual size and the residual at cameras it
+never saw (Tabs. S10 and S12).
+• Section S5, editing the medium (main Sec. 4.4): the
+check of medium edits against Blender (Tabs. S13
+and S14 and main Tab. 3); the editing protocol for SSD-
+GS and the full sweep behind main Fig. 5 (Tab. S15);
+edits of real captures and the direction of the edit on
+all ten (Sec. S5.3); and surface, glass and interior ed-
+its (Sec. S5.4).
+• Section S6, limitations and anticipated questions (main
+Sec. 5), with pointers to the answers.
+• Section S7, code: the code we release, and retrains with
+it.
+A narrated video of about three minutes is on the project
+page (https : / / hectorandrade . xyz / jade/),
+where we will also release the code. The video shows the
+capture, the reconstruction and the light transport as ani-
+mations, the relighting against the baselines, and the edits
+in motion; every result in it is also in this document or the
+main paper, except the dragon’s wax, amber and ruby edits,
+which the video shows with the fix of Sec. S6.
+Table S1. Cost of training per real object and of an edit on the
+synthetic objects (∗), from the training logs of our final runs (with
+Lsil) and of the baselines; the GPU was shared with other jobs, so
+all times are approximate. Our times are over the eight real objects
+that ran alone on one GPU; the marmalade and the hair clip shared
+a GPU with another job (10.8 and 9.7 h in total) and are left out
+of the range. Monocular priors are computed once beforehand and
+not included. JADE trains slower than both baselines, but an edit
+of its medium costs one new solve instead of a new capture and
+training.
+Method
+Stage
+Time, one A100
+JADE
+geometry (stage 1, 20k it.)
+1.8–2.1 h
+appearance (stage 2, 10k it., with export)
+2.4–3.3 h
+object residual (cache and 150k it.)
+0.4–0.8 h
+total
+4.7–6.1 h (median 4.9 h)
+medium edit: new solve and render, per light∗
+0.12–0.34 s
+SSS-GS [8]
+training (60k it.)
+1.4–5.7 h (median 2.1 h)
+SSD-GS [37]
+training (60k it.)
+41–76 min (median 50 min)
+∗Median time to set the edit, solve the diffusion for one light (three color
+channels in one conjugate-gradient run) and render one 800×800 view,
+on the final checkpoints: 0.12 s on the candle, 0.19 s on the soap and
+0.34 s on the statue (2M sites). Each light needs its own solve; the
+0.19–0.23 s quoted in the main paper is the solve alone for one light of an
+earlier soap model (1.08M medium cells).
+S1. Related work
+Extends main Sec. 2.
+Table 1 in the main paper compares relightable methods
+for translucent objects by what they represent. We com-
+pare against SSS-GS [8] and SSD-GS [37] because both are
+designed for subsurface scattering and can be retrained on
+our data: SSS-GS introduced the one-light-at-a-time cap-
+tures we use, and SSD-GS is the most recent method for the
+same task. GS3 [4] relights Gaussians with learned light-
+dependent appearance without a subsurface model; VolS-
+GS [1], concurrent with this work, solves diffusion on an
+auxiliary grid; and Deng et al. [7] fit a dipole on a mesh
+by differentiable rendering. JADE is the only one with a
+closed surface, an interior volume and transport on the rep-
+resentation itself, with a medium independent of light and
+view.
+S2. Method details
+Extends main Sec. 3: implementation details of each stage,
+its cost, and the ablations of the geometry and of the light
+transport.
+11
+
+
+S2.1. Training, cost and surface regularizers
+Corner-normal regularizers. Each corner normal nc is
+a tilt of the exported normal ¯nc in its tangent plane, pa-
+rameterized by two learned offsets that are bounded by a
+tanh and initialized at zero. Three regularizers keep the
+field on the geometry: an L2 penalty on the offsets, a tether
+P
+c(1 −n⊤
+c ¯nc), and a Huber penalty on the angle between
+each corner normal and the mean of its neighbors. Only the
+weight of the last term is set from the photometric gradient:
+its gradient on the offsets matches the RMS of the photo-
+metric gradient over the first iterations. The offset penalty
+and the tether have fixed weights (appearance stage below),
+the same for every object, so no weight is tuned per object.
+Geometry stage. Sites are seeded at 65,536 points inside
+the visual hull of the masks, together with the seed point
+cloud shipped with each capture (100k points uniform in a
+cube for this dataset), and are densified by a factor of 1.15
+up to 262,144 between iterations 1k and 10k, and frozen at
+18k. The network fθ takes a positional encoding with six
+frequencies and is pre-fitted for 2k iterations to the signed
+distance of the visual hull, sampled on a 1283 grid; the scale
+β starts at 0.1 times the radius of the hull. Cell colors are
+spherical harmonics of degree 3. The geometry stage fits,
+for each camera pose, the mean of its images over the train-
+ing lights. Images are downsampled by 4, 2 and 1 from
+iterations 0, 150 and 500, and the losses are evaluated on
+16×16 patches, 128 of them per iteration for the prior terms.
+The loss weights are λd = 0.1, λn = 0.05, λeik = 0.1,
+λs = 0.005 and λO = 1. The silhouette loss uses a margin
+of β/4 on either side of zero and 16,384 rays per iteration;
+the minimum of fθ is a soft minimum (temperature 0.1β)
+over 32 samples around the smallest of 128 uniform sam-
+ples along the ray. Its weight λsil is set once, over iterations
+500 to 600, so that its gradient on fθ matches the RMS of
+the gradient of all other terms, and the loss is applied from
+then on, so no weight is tuned per object.
+The learning rate of fθ decays from 5×10−4 to 5×10−5
+after 500 warm-up iterations.
+Finite-volume diffusion. Let j ∼i denote two interior
+cells that share a face. Every quantity is per color chan-
+nel, and the three channels are solved together as three
+right-hand sides of one conjugate-gradient run per light.
+Each cell is approximated by a sphere of radius ri, the
+mean half-distance to its Delaunay neighbors, with vol-
+ume |Ωi| =
+4
+3πr3
+i and face measure Aij = rirj; dij =
+max(∥xi−xj∥, 10−3). With σs,i = aiσt, σa,i = (1−ai)σt
+and κi = 1/
+ 3 max(σt(1−aig), 10−2)
+
+, the system Kϕ =
+q has
+Kij = −wij,
+wij = 2κiκj
+κi + κj
+Aij
+dij
+,
+(7)
+Kii = P
+j∼i wij + σa,i|Ωi| + βi,
+(8)
+so a face conducts with the harmonic mean of the two dif-
+fusion coefficients. Light escapes through a Robin (partial-
+current) term βi = πr2
+i /(2A) with A = (1 + Fdr)/(1 −
+Fdr) ≈3.96 for η = 1.5, applied on a one-cell-thick band
+below the walls, at the extrapolated-boundary depth capped
+by the 90% depth quantile of the interior cells; other cells
+have no flux to the outside. The source is the light that
+reaches the cell through the medium and scatters there,
+qi = |Ωi| σs,i
+Iℓ
+max(∥xi −ℓ∥2, 10−2) e−σtLi,
+(9)
+with Li the length inside the object of the straight seg-
+ment from xi to the light. K is symmetric positive defi-
+nite; we solve it with Jacobi-preconditioned conjugate gra-
+dients (relative residual 10−6), and the gradients come from
+one adjoint solve with the same matrix. Cell i emits ei =
+γ
+4πaiϕi, with γ ∈[0.3, 10] (it reaches the upper bound on
+four of the eight real objects of Tab. S12). The emission is
+averaged onto each wall corner over the interior cells that
+touch it, smoothed over the corners (10 passes of a 1
+2 neigh-
+bor average), and blended across the wall the camera ray
+crosses with mean value coordinates; the result, weighted
+by 1 −s, is Lms. In the single-scattering term (Eq. 5 of the
+main paper), with µℓ= n · ωℓand µv = max(n · v, 10−3)
+about the shading normal of the first wall the camera ray
+crosses, k = µv/µℓand x = σtδi, τi =
+1−e−(1+k)x
+(1+k)(1−e−x) (zero
+when µℓ≤0), the attenuation of the entering light in-
+tegrated along the camera segment under a locally planar
+model; it tends to µℓ/(µℓ+ µv) in optically thick cells and
+to 1 in thin ones.
+Appearance stage.
+Each iteration renders 250k rays in
+32 × 32 patches, so one diffusion solve serves the whole
+batch. The base-color smoothness has weight λb = 0.037,
+with Lb = P
+(p,p′) ∥b(p) −b(p′)∥1 e−∥¯
+C(p)−¯
+C(p′)∥1 over
+adjacent pixels, which keeps base-color edges where the
+image has edges. Learning rates decay from 5 × 10−3 to
+5×10−4 for the base color and the roughness and from 10−3
+to 10−4 for the corner normals; the extinction is trained at
+10−3. The base colors stay at their initialization for the first
+1k iterations, and the anisotropy g is released at 7k. Cells
+outside the surface but within two cell lengths of it also scat-
+ter, each with its own trained albedo; this is the only albedo
+of the model that the base color does not set (Sec. S6). The
+main paper describes each light as a sphere of small fixed
+radius; the released code, with which every result here was
+computed, treats it as a point light, with a 1/d2 falloff nor-
+malized at the scene center. The extinction is bounded so
+that the optical thickness across the object, σt times Dobj,
+stays between 0.5 and 1024; the diffusion gain γ is bounded
+to [0.3, 10] and starts at 2. The boundary condition of the
+diffusion uses a refractive index of 1.5, and the conjugate-
+gradient solve stops at a relative residual of 10−6 or after
+4000 iterations. Of the corner-normal regularizers, the off-
+12
+
+
+Table S2. Monocular priors of the geometry stage, candle, 11
+held-out views, geometry stage without Lsil.
+Normal MAE↓PSNR↑SSIM↑LPIPS↓
+SDF
+21.40
+17.71
+0.759
+0.258
++ normal prior
+16.29
+19.18
+0.790
+0.206
++ depth prior
+20.42
+18.91
+0.747
+0.213
++ normal + depth prior (JADE)
+14.56
+21.41
+0.806
+0.164
+GT
+Radiant Foam
+SDFoam
+JADE
+Figure S1. Shading normals of the geometry stage against the
+foam it is built on; rows: soap, candle, statue.
+set penalty has weight 10−4 and the tether 0.275, and the
+Huber penalty has its transition at 20◦.
+Object residual. The input z of Rψ has 65 values: the
+surface point and its positional encoding with four frequen-
+cies (27); the cosines n·ℓ, n·v, n·h, ℓ·v and h·v, with h the
+half vector (5); spherical harmonics of degree 2 of the light
+and view directions (18); the shadow features, which are
+the per-channel transmittance exp(−σt lin) of the shadow
+ray and the logarithms of its length inside the medium and
+of the squared distance to the light (5); the logarithms of S,
+M and D (9); and the opacity (1). The hidden layers use
+LeakyReLU activations, and the last layer starts at zero. We
+train with Adam on batches of 262,144 pixels, with a learn-
+ing rate of 10−3 (500 warm-up steps, cosine decay to 5%)
+and a squared error on sRGB values in which every image
+is weighted by the inverse of its running error; a few of the
+training lights are set aside for validation, and we keep the
+weights with the best PSNR on them.
+S2.2. Geometry ablations
+Extends main Sec. 3.3.
+Figure S1 and Tab. S3 compare the recovered geometry.
+Figure S2 and Tab. S2 ablate the two priors of the SDF
+stage on the candle: the normal prior lowers the normal er-
+ror from 21.40◦to 16.29◦, the depth prior alone to 20.42◦,
+Table S3. Quantitative results on rendered normals, candle and
+statue, 11 held-out views.
+Normal MAE↓PSNR↑SSIM↑LPIPS↓
+Radiant Foam [12]
+25.56
+20.74
+0.725
+0.243
+SDFoam [24]
+45.64
+15.96
+0.629
+0.346
+JADE
+11.39
+25.05
+0.866
+0.094
+GT
+SDF
+SDF
++ normal
+SDF
++ depth
+JADE
+(+ both)
+Figure S2. Geometry ablation: shading normals on the candle.
+back-lit
+GT
+17.27
+K = 1
+17.85
+K = 4
+16.96
+K = 8
+22.53
+Ours
+32.23
+Ours + res.
+back-lit
+19.17
+18.70
+17.49
+22.46
+32.48
+Figure S3. More octaves vs. diffusion on the synthetic candle,
+two held-out lights behind the object. K columns: single scat-
+tering with K octaves and no diffusion (physics-only training, as
+in Tab. S11). “Ours”: JADE’s physics alone and with the object
+residual. Numbers: object PSNR (dB); bold: best without the
+residual. More octaves do not carry light through the wax; dif-
+fusion does.
+and both together to 14.56◦, with the best PSNR, SSIM and
+LPIPS; this ablation predates the silhouette loss, which low-
+ers the error of the full geometry stage further, to 11.39◦
+over the candle and the statue (Tab. S3).
+S2.3. Light-transport ablations and negative results
+Extends main Sec. 3.6; the transport ablation cited in main
+Sec. 4.3 is Tab. S11.
+Table S11, summarized in the main paper, compares dif-
+fusion with more scattering orders. More octaves do not
+approach diffusion: K=2 is the closest variant (1.1 dB be-
+low JADE on back-lit views), while K=4 and K=8 are be-
+low single scattering over all views; the main paper quotes
+K=8. With K octaves, the single-scattering term becomes
+a sum over k=0, . . . , K−1 of the same term weighted by
+the albedo to the power k+1, with anisotropy g/2k and
+light visibility V 1/2k, so that each octave stands for a higher
+scattering order with a broader lobe and a softer shadow.
+Table S4 lists what we tried and did not keep.
+Pinning
+the diffusion amplitude lets the extinction absorb the slack
+and miscolors back-lit views, so the gain stays a bounded
+13
+
+
+Table S4. Ablations and negative results, change against the corresponding reference run.
+Variant
+∆PSNR
+∆SSIM
+∆LPIPS
+Pin the diffusion gain to (1 −Fdr)/4π (soap, back-lit)
+−1.6
+−0.157
++0.012
+Learned term before the background (hair clip)
+−1.17
+−0.023
++0.002
+Analytic Fresnel transmittance at the diffusion exit
+0.00
++0.001
+0.000
+Learned entry/exit boundary networks around the solve
++0.24 / 0.00
++0.002 / 0.000
+0.000 / 0.000
+Texture-resolution albedo field inside the physics
+0.00–0.06
+−0.003 to +0.002
+−0.001 to 0.000
+Per-cell medium instead of one per object (synthetic)
+−2.18
+–
+–
+learned scalar; a per-cell medium is not identifiable; and
+learned boundary networks or a finer albedo field gained at
+most 0.24 dB.
+14
+
+
+S3. Relighting
+Extends main Secs. 4.1 and 4.2: the setup of the baselines,
+per-object results and failure cases, views at our median
+PSNR, objects that are not in the main paper, and relighting
+under environment light.
+S3.1. Baseline setup
+A numerical note on SSS-GS. SSS-GS diverges because
+its sRGB conversion evaluates x1/2.4 for every pixel, in-
+cluding pixels at or below zero that it then discards; the gra-
+dient there is infinite, and the masked selection turns it into
+NaN. Clamping the argument before the power leaves ev-
+ery rendered value unchanged and removes the NaN. All
+SSS-GS numbers in this paper use this fix: trained with it,
+SSS-GS runs 60k steps with no non-finite step and matches
+the earlier guarded run on the car (31.42 against 31.35 dB).
+Calibration.
+The LED power Pm and the exposure ϵv
+are learned in the appearance stage from the training im-
+ages only, and looked up by LED and pose at test time; no
+scored view is a training image. Every scored camera is a
+training camera, seen under other LEDs. On eight of the
+ten real objects every scored LED is trained at other cam-
+eras; on the blue bottle and the physalis the scored LEDs
+never appear in training and keep Pm=1. At the cameras
+the residual never saw (Tab. S12), ϵv=1. The synthetic ob-
+jects use one global light color. Their exposure is keyed
+by image file name rather than by pose, so one exposure is
+learned per training image (11,200 per object), and a test
+image whose file name matches a training image takes that
+image’s exposure instead of ϵv=1. SSS-GS has no such
+calibration, and the pose and light refinement of SSD-GS is
+off in our runs. We train SSD-GS with its released configu-
+ration for the synthetic scenes of this dataset, which leaves
+both off; its release has no configuration for these real cap-
+tures, and its script for other real data turns both on. That
+script also trains longer (100k instead of 60k iterations). Re-
+trained with it on the ten real captures (Tab. S5), SSD-GS
+scores 33.92 dB on average against 33.95 dB with both off,
+between −0.7 dB (car) and +0.7 dB (blue bottle) per object,
+and our mean lead goes from 1.73 to 1.76 dB. On the blue
+bottle SSD-GS then passes JADE (34.22 against 33.70 dB).
+In the release’s protocol, which these numbers follow, SSD-
+GS fits the camera pose and the LED position of each test
+view on the test image itself, which JADE does not. With-
+out that fit, the same retrained model scores 33.99 dB with
+the corrections carried over from the training images and
+33.87 dB with the test views uncorrected.
+The scatter term of SSD-GS on the real captures. On
+most real captures, the scatter term of SSD-GS carries lit-
+tle or none of its image.
+Switching it off on the same
+checkpoint leaves the car unchanged to every digit we re-
+port (Tab. S9). Scaling its scattering coefficients (Sec. S5.2)
+leaves the back-lit views of five of the ten objects exactly
+unchanged at every multiplier (car, blue bottle, liqueur, joy-
+ful yell and physalis) and changes those of three more by at
+most 8% (Tab. S16). On these objects its diffuse and spec-
+ular Gaussians carry its appearance, so the editing compar-
+ison shows that SSD-GS has no subsurface term left to edit
+there, not that its edit moves the wrong way. We use its re-
+leased configuration and did not tune it to make the scatter
+term active.
+Giving both JADE and SSD-GS the best brightness gain
+per test view lowers our lead on the turbid real objects (car,
+marmalade, massage ball, joyful yell and physalis) from 2.4
+to 1.9 dB and changes nothing on the synthetic objects, so
+about 0.5 dB of that lead comes from per-view brightness.
+S3.2. Per-object results and failure cases
+Table S5 gives every object and metric behind the means of
+Table 2. Retrained from scratch with two further random
+seeds (both stages and the residual, with the same stored
+normal priors), JADE scores 35.96±0.14 dB on the car and
+42.75 ± 0.13 dB on the soap with the residual, and 30.39 ±
+0.03 and 31.52 ± 0.18 dB physics only (mean ± standard
+deviation over the three runs, including the one in Tab. S5).
+Figure S6 extends the qualitative comparison of the main
+paper to six objects, and Figure S13 in Section S4 shows the
+physics-only decomposition of six of the ten real objects.
+By lighting direction.
+Figure S4 bins the views by the
+angle between light and camera (object PSNR), with the
+selected 150.8k residual, on the 32 views and the earlier
+32-light fits of Table S9. On the car, JADE leads SSD-
+GS, the stronger baseline, in every bin: by 3.4 dB front-
+lit (25.19 against 21.81 dB), 3.6 dB side-lit and 4.3 dB back-
+lit (26.78 against 22.45 dB). On the clip it ties SSD-GS
+front-lit (23.80 against 23.76 dB) and leads by 0.5 dB side-
+lit and 1.4 dB back-lit. The advantage grows where translu-
+cency is most visible. The physics-only render, however, is
+furthest behind there (3.1 dB below SSD-GS back-lit on the
+car, 5.5 dB on the clip), so this gain comes from the residual
+correcting the homogeneous model where it is weakest. On
+the 256 views of Table S5, with the 64-light fits and whole-
+image PSNR, JADE also leads on the clip (38.48 against
+38.00 dB for SSD-GS).
+Camera glare. Much of the missing light is camera glare
+rather than transport. It has the color of the LED rather than
+of the object (blue as strong as red on the red ball), it is
+spread over the whole object and adds to it, and it grows as
+the LED approaches the optical axis (correlation −0.57 to
+−0.81 over the views of each object). Views with the LED
+within 15◦of the axis hold 36–68% of the deficit (91% on
+the physalis); without them, the physics alone gives 0.40–
+0.86 of the ground-truth radiance. The glare belongs to the
+capture, not to the object, so it should not enter the optical
+constants: the residual fits it together with the transport the
+15
+
+
+Table S5. Per-object relighting under held-out lights, with and without the learned part (summarized in Tab. 2), on black: whole-
+image PSNR (dB), SSIM over the object (ground-truth mask eroded by 3 px) and LPIPS (AlexNet, whole image); 256 views per real
+object (32 cameras × 8 held-out lights), 32 per synthetic object (one held-out light per held-out camera); every method trained on the same
+images. JADE “full” adds the 150.8k-weight object residual (Sec. 3.7, size selected on validation lights in Tab. S10) to the physics-only
+model; switching it off returns that model exactly. “w/o network(s)”: the baseline retrained from scratch without its learned appearance
+networks (Sec. 4.3). Bold: best per metric among the full models and among the models without learned part. “SSD-GS, refin. on”:
+SSD-GS retrained on the real captures with its pose and light refinement on, in its release’s protocol (Sec. S3.1); it is left out of the bold
+marks. The residual sees up to 64 of the 57–84 training lights per camera on the real captures and 56 of 112 on the synthetic objects. On
+the joyful yell, five cameras that the dataset mis-registers (by up to a head width) are left out of our training; every method is scored on
+the same views. On the hair clip, the residual fit floors its per-image loss weights at 10% of the physics error, since the default weighting
+diverged.
+Full model
+Without the learned part
+JADE
+SSS-GS [8]
+SSD-GS [37]
+SSD-GS, refin. on
+JADE physics only
+SSS-GS w/o network
+SSD-GS w/o networks
+Object
+PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓
+red car
+35.93
+.725
+.037
+32.10
+.641
+.028
+32.69
+.704
+.050
+32.00
+.683
+.057
+30.42
+.583
+.070
+28.57
+.533
+.064
+31.85
+.692
+.052
+hair clip
+38.48
+.618
+.011
+36.98
+.545
+.009
+38.00
+.637
+.012
+37.38
+.606
+.015
+33.98
+.332
+.025
+33.89
+.407
+.017
+36.52
+.571
+.017
+blue bottle
+33.70
+.769
+.016
+34.43
+.752
+.009
+33.51
+.768
+.017
+34.22
+.781
+.016
+26.55
+.615
+.043
+22.46
+.314
+.068
+33.10
+.765
+.018
+clear crystal
+34.91
+.564
+.030
+34.62
+.583
+.016
+35.36
+.640
+.027
+35.43
+.639
+.027
+31.07
+.439
+.042
+29.74
+.378
+.033
+34.16
+.611
+.029
+marmalade
+36.85
+.709
+.027
+33.32
+.575
+.021
+33.38
+.657
+.039
+32.86
+.637
+.043
+29.98
+.451
+.054
+32.07
+.560
+.032
+32.17
+.621
+.043
+small liqueur
+34.82
+.681
+.026
+32.09
+.606
+.020
+32.80
+.672
+.030
+33.05
+.674
+.029
+28.71
+.406
+.064
+27.18
+.374
+.063
+32.27
+.655
+.032
+nail polish rem.
+40.20
+.767
+.016
+36.51
+.782
+.009
+36.98
+.807
+.015
+37.42
+.811
+.013
+32.30
+.640
+.039
+25.65
+.291
+.057
+36.25
+.799
+.015
+massage ball (red)
+39.48
+.728
+.016
+36.62
+.596
+.017
+36.31
+.670
+.030
+36.17
+.666
+.030
+34.68
+.566
+.036
+33.06
+.503
+.033
+35.55
+.642
+.033
+joyful yell
+33.42
+.713
+.043
+31.71
+.694
+.029
+31.33
+.730
+.049
+31.35
+.722
+.050
+27.87
+.547
+.082
+27.06
+.550
+.076
+28.56
+.659
+.058
+physalis
+29.02
+.575
+.059
+29.52
+.560
+.034
+29.13
+.634
+.051
+29.30
+.627
+.055
+25.49
+.415
+.083
+26.18
+.508
+.059
+27.61
+.566
+.060
+soap (synth.)
+42.63
+.948
+.018
+37.01
+.921
+.012
+42.28
+.972
+.007
+–
+–
+–
+31.40
+.874
+.062
+28.22
+.783
+.081
+35.27
+.911
+.030
+candle (synth.)
+40.33
+.912
+.015
+40.19
+.886
+.008
+41.95
+.933
+.008
+–
+–
+–
+30.76
+.737
+.043
+29.47
+.687
+.044
+33.32
+.821
+.023
+dragon (synth.)
+35.09
+.830
+.043
+34.56
+.804
+.034
+35.59
+.877
+.043
+–
+–
+–
+31.31
+.760
+.065
+29.47
+.646
+.065
+31.84
+.777
+.061
+statue (synth.)
+35.99
+.863
+.035
+36.04
+.876
+.016
+36.52
+.904
+.024
+–
+–
+–
+30.07
+.745
+.057
+31.72
+.777
+.041
+29.59
+.792
+.041
+mean, real (10)
+35.68
+.685
+.028
+33.79
+.633
+.019
+33.95
+.692
+.032
+33.92
+.685
+.033
+30.11
+.499
+.054
+28.59
+.442
+.050
+32.80
+.658
+.036
+mean, synthetic (4)
+38.51
+.888
+.028
+36.95
+.872
+.017
+39.09
+.922
+.021
+–
+–
+–
+30.89
+.779
+.057
+29.72
+.723
+.058
+32.51
+.825
+.039
+homogeneous medium misses, and switching the residual
+off removes it. On the eight real objects other than the car
+and the clip (those of Tab. S12), the residual also fits it bet-
+ter than the baselines: in the 6–16 views per object with the
+LED within 15◦of the axis, JADE leads the best baseline by
+1.5–10.4 dB on all eight. Over all views of these eight ob-
+jects in Tab. S5, JADE leads on five, trails the best baseline
+on the blue bottle, the clear crystal and the physalis (by 0.73,
+0.45 and 0.50 dB), and leads on average by 1.7 dB (35.30
+against 33.60 dB for both baselines).
+Without the glare
+views it still wins the same five (+1.4 to +3.2 dB) and trails
+on the same three (by 0.99, 0.56 and 0.73 dB), and the mean
+lead shrinks from 1.7 to 1.4 dB (35.43 against 34.00 dB for
+SSS-GS and 33.95 dB for SSD-GS).
+Silhouette of the synthetic objects. Without the silhouette
+loss, most of the gap to SSD-GS on the synthetic objects
+lay on the silhouette, not inside the object where subsurface
+scattering acts: a band of 4 px on either side of the outline
+held 44% of our error on the candle and 43% on the statue,
+against 16% and 13% for SSD-GS, and with this band re-
+placed by the ground truth for both methods the gap would
+fall from 3.5 to 1.6 dB on the candle and from 2.6 to 0.7 dB
+on the statue. On the candle, about half of the band error
+came from coverage: our silhouette extended slightly be-
+yond the true outline (mean opacity error 0.15, against 0.02
+for SSD-GS), while its rim was no softer than the ground
+truth. This motivates Lsil, which constrains the zero level
+−1.00
+−0.75
+−0.50
+−0.25
+0.00
+0.25
+0.50
+0.75
+1.00
+light cosine (front-lit → back-lit)
+5
+10
+15
+20
+25
+30
+object PSNR (dB, black)
+red car
+−1.00
+−0.75
+−0.50
+−0.25
+0.00
+0.25
+0.50
+0.75
+1.00
+light cosine (front-lit → back-lit)
+10
+20
+30
+40
+hair clip
+Ours
+Ours, physics only
+SSS-GS
+SSD-GS
+SSD-GS retrained w/o MLPs
+Figure S4. Accuracy by lighting direction. Object PSNR per
+view (dots) and per bin (lines: front-lit, cosine > 1/3; side; back-
+lit, < −1/3; 12/8/12 views on the car, 12/7/13 on the clip); JADE
+with the 150.8k residual. The isolated views near cosine −1 are
+glare views, where every method scores lowest.
+set at the outline; with it, the gap is 1.6 dB on the candle
+and 0.5 dB on the statue. Pixels that our render misses en-
+tirely (e.g. a lost wick) cover at most 0.1% of the image
+and cost 0.1 dB on the candle and 0.6 dB on the statue in
+these runs. Fitting the residual on all 112 lights adds only
+0.2–0.5 dB.
+Figure S5 shows the two glass objects, whose appear-
+ance is dominated by refraction, which a diffusion medium
+does not model.
+S3.3. Views at our median PSNR
+Main Fig. 4 shows views where JADE leads both baselines.
+Figures S7 and S8 instead show, for every object, the held-
+out front-lit and back-lit view whose whole-image PSNR
+16
+
+
+GT
+Ours (physics)
+Surface S
+Single scatt. M
+Diffusion D
+clear crystal
+nail polish rem.
+Figure S5. Failure cases. The two glass objects, whose appearance is dominated by refraction, which a diffusion medium does not
+model (held-out back-lit light); in PSNR, JADE trails SSD-GS by 0.5 dB on the clear crystal and leads on the nail polish remover (Tab. S5).
+of JADE is the median of its group, next to both base-
+lines and to our physics-only render; the views are chosen
+by our score only. Over all held-out views, JADE has a
+higher whole-image PSNR than both baselines on 67% of
+the views of the real objects (32–97% per object) and on
+26% of those of the synthetic objects (9–62%), where SSD-
+GS leads on average (main Tab. 2). At the 20 median views
+of the real objects, JADE is first in whole-image PSNR in
+11, second in 6 and third in 3; at the 8 of the synthetic ob-
+jects, first in 2, second in 3 and third in 3. The numbers
+printed in Figs. S7 and S8 are object PSNR, by which the
+ranks at the same views differ (real: first in 13, second in 4,
+third in 3; synthetic: first in 2, second in 4, third in 2).
+S3.4. Objects not in the main paper
+To test the configuration on objects it was not developed
+on, we trained three further real captures of the dataset of
+SSS-GS [8]: a soap (a real capture, not the synthetic soap
+of the main paper), a green candle and a dark green candle.
+Each was trained once, end to end, with the released code
+at its defaults (physics, then the object residual); nothing
+was tuned, rerun or selected, and the only per-object settings
+concern data: one camera of the green candle is left out, and
+the residual of the dark green candle is fitted on its evalu-
+ation cameras (below). They are scored as the real objects
+of the main paper, on 256 views (32 cameras, each under 8
+held-out lights) on black (Tab. S6 and Fig. S9). No baseline
+was trained on them, so there is no comparison. For scale,
+the ten real objects of the main paper span 25.5–34.7 dB
+physics only and 29.0–40.2 dB with the residual (Tab. S5).
+All three fall within the range of the main paper, physics
+only and with the residual; on black, however, PSNR hides
+how dark the physics-only render of the dark green candle
+Table S6. Objects not in the main paper, trained once with the
+released code at its defaults: whole-image PSNR (dB), SSIM and
+LPIPS on black over 256 held-out-light views, and training time
+on one shared A100. †Only 36 cameras are usable, so its residual
+is fitted on the evaluation cameras (under the training lights only);
+not the same test as the other rows.
+Physics only
++ residual
+Object
+PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓Time
+Soap (real)
+31.03
+0.656
+0.024
+35.80
+0.785
+0.010
+4.5 h
+Green candle
+27.62
+0.626
+0.078
+35.61
+0.787
+0.045
+6.7 h
+Dark green candle
+32.00
+0.408
+0.041
+39.45†
+0.703†
+0.023†
+5.1 h
+is. What these runs show beyond the main paper:
+• The dark green candle is a failure of the physics. Its
+recovered medium is almost opaque (the diffusion gain
+ends at its lower bound, 0.3), and the physics-only ren-
+der is much darker than the photograph in the views of
+Fig. S9 (SSIM 0.41); the residual adds 7.5 dB. Only 36
+of its cameras are usable, so its residual is fitted on the
+32 evaluation cameras, whose held-out lights it still never
+sees, and only four cameras are never seen; its with-
+residual numbers are therefore not the same test as on the
+other objects.
+• Views straight into the light are washed by lens glare in
+the photographs; the physics does not model it and scores
+13–19 dB on these views, and the residual learns part of
+it. Views below 20 dB, physics only / with residual: soap
+3/1, green candle 10/6, dark green candle 8/2, of 256
+each.
+• Bounds. On the soap the diffusion gain ends at its upper
+bound (10), on the dark green candle at its lower bound.
+• Data. One camera of the green candle, whose pose is cor-
+17
+
+
+GT
+SSS-GS
+SSD-GS
+GT
+SSS-GS
+SSD-GS
+JADE
+JADE
+Figure S6. Qualitative comparison, six objects (extends Fig. 4). Rows, top to bottom: car, massage ball, marmalade, liqueur and blue
+bottle (real) and soap (synthetic), each in one front-lit (left) and one back-lit (right) held-out view, selected among the views where JADE
+leads both baselines. Insets magnify the boxed region. Numbers: PSNR (dB) on black, best per view in bold; dark views brightened by the
+factor on the GT.
+18
+
+
+car
+GT
+23.52
+SSS-GS
+25.40
+SSD-GS
+22.36
+JADE
+(physics)
+27.11
+JADE
+GT
+22.20
+SSS-GS
+21.62
+SSD-GS
+20.93
+JADE
+(physics)
+26.17
+JADE
+hair clip
+×2
+21.42
+21.83
+18.17
+21.87
+×2
+24.04
+26.71
+18.52
+22.71
+blue bottle
+21.66
+19.71
+13.13
+21.51
+24.25
+25.89
+14.50
+20.85
+clear crystal
+22.61
+25.16
+19.48
+22.91
+18.96
+21.26
+16.51
+22.46
+marmalade
+21.76
+21.01
+17.51
+24.20
+20.45
+21.85
+17.12
+24.26
+liqueur
+19.18
+21.40
+16.08
+22.96
+20.99
+21.18
+19.20
+23.28
+nail polish rem.
+24.87
+21.36
+20.38
+28.55
+×2
+29.14
+27.43
+22.98
+27.55
+massage ball
+×2
+25.27
+23.30
+23.84
+28.11
+×2
+25.37
+23.79
+23.55
+27.10
+joyful yell
+24.15
+23.22
+20.52
+25.60
+24.66
+23.72
+21.03
+24.85
+physalis
+21.08
+19.94
+16.31
+18.43
+22.51
+20.37
+18.43
+21.45
+Front-lit, median view
+Back-lit, median view
+Figure S7. Real captures at our median PSNR: for each object, the front-lit and the back-lit held-out view at the median whole-image
+PSNR of JADE within that group. Numbers: object PSNR (dB), best of the three full methods in bold; one display gain per view from the
+ground truth.
+19
+
+
+soap
+GT
+30.89
+SSS-GS
+35.64
+SSD-GS
+29.02
+JADE
+(physics)
+40.08
+JADE
+GT
+26.32
+SSS-GS
+34.90
+SSD-GS
+22.38
+JADE
+(physics)
+28.13
+JADE
+candle
+29.48
+31.01
+22.43
+29.15
+×2
+28.30
+32.54
+25.19
+32.35
+dragon
+×2
+27.40
+28.89
+26.08
+28.64
+×2
+26.29
+27.01
+23.29
+26.48
+statue
+29.84
+29.05
+24.08
+28.51
+25.11
+26.21
+23.71
+28.45
+Front-lit, median view
+Back-lit, median view
+Figure S8. Synthetic objects at our median PSNR, as in Fig. S7.
+rupted in the dataset, is left out of training, as five cameras
+of the joyful yell are in the main paper.
+S3.5. Environment lighting
+Extends
+the
+environment-map
+relighting
+of
+main
+Sec. 4.4 (Fig. 8).
+Light transport is linear, so the ground truth under an
+environment map is the weighted sum of the 112 single-
+light images of a view. Figure S10 and Tab. S7 light JADE
+with the same weights. Environment lighting costs about
+1 dB compared with point lights (0.9 dB physics only and
+1.2 dB with the residual, for the captured HDRIs), and the
+object residual, fitted on point lights only, adds 6.5–7.0 dB
+on average under the environments, as much as under point
+lights (6.7 dB).
+S3.6. Unknown environment lighting
+Figure S11 and Tab. S8 train JADE on images lit by en-
+vironment maps it is not given, and learn the light to-
+gether with the materials. On the opaque hotdog of Syn-
+thetic4Relight [36], the light is learned at 256 directions
+with the light priors of SVG-IR [26]. On the candle, the
+training images are lit by four environments, each learned
+as order-2 spherical harmonics. The learned light recovers
+the candle’s materials up to one global color scale, close
+to training with the known light. With the light learned,
+the object residual raises novel-view accuracy (29.28 to
+32.50 dB on the hotdog) but lowers relighting under new
+light (27.75 to 26.84 dB on the hotdog, 31.33 to 30.44 dB
+under the candle’s point lights): fitted under the training en-
+vironments, it does not carry over to new light, so relighting
+should use the physics alone. No baseline was trained on
+this experiment. Every run of it, the point-light reference
+included, computes the diffusion, single scattering and cov-
+erage on the volume bounded by the walls rather than on
+the foam cells (diffusion geometry:
+explicit
+in the code).
+20
+
+
+Figure S9. Objects not in the main paper: for each object, four held-out views, chosen by the PSNR with the residual (best, median,
+worst) and as the most back-lit view; each as photograph, JADE physics only and JADE with the residual. Numbers: PSNR (dB) of the
+two renders; one display gain per view. The labels give the camera pose, the held-out light and the cosine between the directions to light
+and camera. The purple wash in the photographs of the back-lit views is lens glare from the light in front of the camera, which the physics
+does not model. On the dark green candle, the recovered medium is almost opaque, so the physics-only render is much darker than the
+photograph and misses its white cut face. In the worst view of the green candle the photograph is almost black, which looks like a dim or
+failed light in that image.
+21
+
+
+sunset
+warm cool
+rgb tri
+GT
+Physics
++ residual
+GT
+Physics
++ residual
+GT
+Physics
++ residual
+Candle
+26.56
+28.05
+27.93
+30.41
+24.78
+29.47
+Soap
+24.36
+34.83
+27.45
+38.49
+17.85
+29.12
+Dragon
+20.92
+25.71
+21.73
+26.50
+21.63
+25.90
+Statue
+27.73
+30.80
+27.92
+31.79
+25.68
+31.11
+Figure S10. Relighting under environment maps. Held-out views; numbers are object PSNR (dB).
+Table S7. Relighting under environment maps, synthetic objects. Top: mean over objects; bottom: PSNR (dB), SSIM and LPIPS per
+object.
+Point lights (OLAT)
+Captured HDRIs
+Colored environments
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+JADE (physics only)
+31.88
+0.791
+0.0478
+30.94
+0.786
+0.0522
+31.29
+0.792
+0.0468
+JADE (+ residual)
+38.59
+0.885
+0.0239
+37.39
+0.867
+0.0246
+38.27
+0.882
+0.0189
+candle
+soap
+dragon
+statue
+mean
+Lighting
+phys.
++ res.
+phys.
++ res.
+phys.
++ res.
+phys.
++ res.
+phys.
++ res.
+Point lights (OLAT)
+PSNR↑
+31.82
+38.21
+32.78
+44.36
+32.05
+35.49
+30.86
+36.30
+31.88
+38.59
+SSIM↑
+0.782
+0.909
+0.890
+0.958
+0.745
+0.812
+0.748
+0.862
+0.791
+0.885
+LPIPS↓
+0.0438
+0.0194
+0.0460
+0.0109
+0.0493
+0.0325
+0.0522
+0.0326
+0.0478
+0.0239
+Captured HDRIs
+PSNR↑
+32.20
+37.15
+30.57
+40.91
+29.10
+34.12
+31.90
+37.40
+30.94
+37.39
+SSIM↑
+0.882
+0.942
+0.840
+0.926
+0.625
+0.723
+0.798
+0.877
+0.786
+0.867
+LPIPS↓
+0.0438
+0.0179
+0.0582
+0.0145
+0.0580
+0.0371
+0.0489
+0.0291
+0.0522
+0.0246
+Colored environments
+PSNR↑
+32.46
+38.04
+30.83
+42.09
+29.54
+34.65
+32.36
+38.32
+31.29
+38.27
+SSIM↑
+0.862
+0.943
+0.852
+0.939
+0.651
+0.749
+0.805
+0.897
+0.792
+0.882
+LPIPS↓
+0.0349
+0.0128
+0.0602
+0.0130
+0.0508
+0.0299
+0.0412
+0.0200
+0.0468
+0.0189
+22
+
+
+(a) Opaque: hotdog, Synthetic4Relight [36], view 150
+Light
+Albedo
+Roughness
+GT
+Ours
+21.89
+MSE 0.186
+Novel view
+Relit, env. 1
+Relit, env. 2
+GT
+Ours
+29.39
+28.87
+27.20
++ residual
+31.64
+24.19
+28.23
+(b) Translucent: candle, SSS-GS [8], pose 72, light learned as order-2 SH
+Light (city)
+GT
+Ours
+Base
+color
+Roughness
+Ours
+Novel view
+Relit,
+held-out env.
+Relit,
+point light
+GT
+Ours
+31.41
+35.03
+31.22
++ residual
+30.75
+34.27
+29.87
+Figure S11. Inverse rendering under an unknown environment. Rows: ground truth, ours, ours + residual. (a) Hotdog: albedo,
+relighting and light after the albedo scale. (b) Candle: relighting after a global RGB scale. PSNR (dB), roughness MSE.
+23
+
+
+Table S8. Inverse rendering under an unknown environment. (a) Hotdog [36], 20 test views; albedo and relighting after the per-channel
+albedo scale. (b) Candle, 32 held-out poses. SSIM and LPIPS over the whole image. †After a global RGB scale fitted on the test images;
+unscaled in parentheses.
+Novel view
+Albedo
+Roughness
+Relighting
+Light
+(a) Hotdog, light learned
+PSNR↑SSIM↑LPIPS↓PSNR↑SSIM↑LPIPS↓
+MSE↓
+PSNR↑SSIM↑LPIPS↓unscaled↑
+r ↑
+Direct light
+28.74
+0.934
+0.117
+22.34
+0.923
+0.089
+0.127
+27.39
+0.918
+0.133
+24.59
+0.83
++ indirect light
+29.28
+0.924
+0.122
+21.98
+0.928
+0.084
+0.162
+27.75
+0.904
+0.145
+24.67
+0.82
++ indirect light + residual
+32.50
+0.932
+0.102
+–
+–
+–
+–
+26.84
+0.901
+0.146
+24.01
+–
+4 training envs.
+6 held-out envs.
+Point light
+Novel view
+(b) Candle, trained on
+Light
+PSNR↑
+PSNR↑
+PSNR↑
+PSNR↑
+112 point lights
+known
+32.15
+33.53
+31.31
+–
+4 environments
+known
+35.07
+35.17
+31.04
+–
+4 environments
+known, order-2 SH
+34.03
+34.33
+30.84
+–
+4 environments
+learned SH, mean known
+34.38† (27.04)
+34.62† (28.09)
+31.04† (28.49)
+28.96
+4 environments
+learned SH
+34.77† (24.78)
+35.22† (25.98)
+31.33† (27.22)
+29.05
+City (1 of the 4)
+learned SH
+34.65† (24.67)
+34.48† (25.87)
+30.75† (27.05)
+27.77
+4 environments
+known, + residual
+37.24
+36.37
+31.47
+–
+4 environments
+learned SH, + residual
+35.12† (24.72)
+35.36† (25.95)
+30.44† (26.87)
+29.19
+SSIM↑/ LPIPS↓
+SSIM↑/ LPIPS↓
+SSIM↑/ LPIPS↓
+SSIM↑/ LPIPS↓
+112 point lights
+known
+0.979 / 0.043
+0.981 / 0.039
+0.972 / 0.044
+–
+4 environments
+known
+0.985 / 0.035
+0.984 / 0.035
+0.968 / 0.047
+–
+4 environments
+known, order-2 SH
+0.984 / 0.037
+0.983 / 0.036
+0.969 / 0.047
+–
+4 environments
+learned SH, mean known
+0.985† / 0.036†
+0.983† / 0.035†
+0.969† / 0.047†
+0.982 / 0.043
+4 environments
+learned SH
+0.985† / 0.034†
+0.984† / 0.033†
+0.970† / 0.046†
+0.983 / 0.037
+City (1 of the 4)
+learned SH
+0.984† / 0.035†
+0.982† / 0.036†
+0.967† / 0.048†
+0.983 / 0.034
+4 environments
+known, + residual
+0.989 / 0.027
+0.985 / 0.028
+0.958 / 0.059
+–
+4 environments
+learned SH, + residual
+0.986† / 0.029†
+0.983† / 0.029†
+0.955† / 0.063†
+0.985 / 0.032
+24
+
+
+S4. What is physics and what is learned
+Extends main Sec. 4.3; the transport ablation it cites is
+Tab. S11, and the other transport ablations are in Sec. S2.3.
+S4.1. Decomposition and learned share
+Figure S12 extends the decomposition of the main paper
+to five objects and Figure S13 to six of the ten real ob-
+jects under back light; Figure 6 and Tab. S9 switch off each
+method’s learned part. SSS-GS keeps the object’s color in
+its network; retrained without it, it loses up to 12.0 dB (blue
+bottle). On the real objects, SSD-GS retrained without its
+networks loses only 0.4–2.8 dB (Tab. S5), and switching
+them off on the same checkpoint costs 2.3 dB on the car and
+3.6 dB on the clip (Tab. S9), because its per-Gaussian re-
+flectance absorbs what its networks carried; retrained with-
+out them, it fits 0.5–3.4M values per object, about 45 per
+Gaussian. Our per-corner values are about as many (up to
+3.6M), but they can only describe a BRDF, and our medium
+is a few constants.
+S4.2. Size of the object residual and unseen cameras
+Table S10 gives the residual sizes we considered and how
+we chose the 150.8k-weight MLP of the main paper.
+Ta-
+ble S11, cited in main Sec. 4.3, compares diffusion with
+more scattering orders on the physics alone; Sec. S2.3 de-
+scribes the octaves and the other transport ablations.
+Table S12 extends the unseen-camera columns of Ta-
+ble S10 to the other eight real objects, with the residual of
+the main paper. On the cameras it never saw, its gain over
+the physics is positive on all eight objects, 5.8 dB on aver-
+age against 6.0 dB on the evaluation views.
+25
+
+
+Surface S
+Single scatt. M
+Diffusion D
+Physics
+GT
++ residual (JADE)
+Figure S12. Decomposition, five objects (extends Fig. 3): statue, liqueur, car, marmalade and soap. On the statue and the soap, the
+homogeneous synthetic objects here, the residual mainly corrects brightness and sharpens the shading; on the marmalade it adds the lid
+pattern, which one medium cannot hold.
+26
+
+
+Table S9. Switching off the learned part, whole-image PSNR (dB), SSIM and LPIPS, each method’s own switches, on the 32 standard
+views of the car and the clip (one held-out light per camera) with our earlier 32-light fits; Table S5 scores both objects on 256 views.
+“Network off” for SSS-GS: subsurface weight 0 and incident light from its traced point light instead of the network. “Networks off” for
+SSD-GS: scatter and shadow/phase networks off, leaving its diffuse and anisotropic specular Gaussians.
+Red car
+Hair clip
+Method
+Learned part
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+JADE
+full (physics + residual)
+35.57
+0.744
+0.041
+38.80
+0.605
+0.014
+residual off (= trained without it)
+29.48
+0.585
+0.073
+32.16
+0.217
+0.039
+SSS-GS
+full
+31.42
+0.632
+0.029
+37.21
+0.552
+0.009
+residual off, same checkpoint
+23.81
+0.444
+0.098
+–
+–
+–
+network off, same checkpoint
+24.13
+0.387
+0.093
+–
+–
+–
+retrained without network
+29.52
+0.563
+0.054
+34.15
+0.424
+0.017
+SSD-GS
+full
+32.35
+0.697
+0.050
+38.35
+0.642
+0.012
+scatter off, same checkpoint
+32.35
+0.697
+0.050
+35.55
+0.546
+0.017
+networks off, same checkpoint
+30.08
+0.676
+0.052
+34.80
+0.475
+0.020
+retrained without networks
+31.49
+0.686
+0.052
+36.34
+0.558
+0.018
+Table S10. Object-residual size. The residual is fitted on the frozen physics-only model at the training cameras, with 32 lights per
+camera (the main model uses 64, Tab. S12); whole-image PSNR (dB), SSIM and LPIPS on black under held-out lights, on the 32 evaluation
+views (“views”, cameras seen at other lights) and on cameras the residual never saw (“unseen”: 32, 32, 11 cameras for car, clip and blue
+bottle). “Val. gain”: mean gain over the physics on validation lights of the training cameras, the only number used to choose the size.
+The selected size (MLP 256-256-256, 150.8k weights) is the largest MLP we tried and has the best validation gain among them; the gain
+still rises with size (+7.40 to +8.05 dB from 50.6k to 150.8k weights), so a larger residual might gain more. It has fewer weights than
+the networks of SSD-GS (193k). Per-element parameters are not counted here: JADE learns nine per surface corner for its base color,
+roughness and normal (1.1M on the car, 0.5–3.6M over the real objects), SSD-GS about 45 per Gaussian (1.4M on the car, 0.5–3.4M over
+the real objects) and SSS-GS 36 (10.8M on the car). Baselines are scored on the same 32 views, as in Table S9. The tri-plane row is a
+reference, not a candidate: validation lights lie on training cameras and cannot see viewpoint memorization, which the unseen cameras
+expose.
+Red car
+Hair clip
+Blue bottle
+Val.
+views
+unseen
+views
+unseen
+views
+unseen
+Model
+Weights
+gain
+PSNR SSIM LPIPS PSNR SSIM LPIPS
+PSNR SSIM LPIPS PSNR SSIM LPIPS
+PSNR SSIM LPIPS PSNR SSIM LPIPS
+Physics only
+–
+–
+29.48
+0.585
+0.073
+31.25
+0.655
+0.074
+32.16
+0.217
+0.039
+32.10
+0.226
+0.037
+26.35
+0.637
+0.045
+26.28
+0.618
+0.048
+MLP 8
+0.6k +2.88 31.61
+0.614
+0.062
+33.43
+0.672
+0.064
+35.01
+0.319
+0.028
+34.02
+0.309
+0.028
+30.07
+0.658
+0.035
+29.40
+0.635
+0.041
+MLP 16-16
+1.5k +3.81 32.11
+0.625
+0.059
+34.08
+0.680
+0.061
+35.65
+0.371
+0.026
+34.57
+0.343
+0.026
+31.28
+0.695
+0.030
+30.67
+0.689
+0.036
+MLP 32-16-16
+3.1k +4.66 32.83
+0.659
+0.055
+34.43
+0.692
+0.059
+36.12
+0.402
+0.023
+34.99
+0.377
+0.023
+32.13
+0.719
+0.025
+31.78
+0.702
+0.031
+MLP 64-32-32 (SSS-GS size)
+7.7k +5.54 33.14
+0.665
+0.054
+34.83
+0.705
+0.056
+36.55
+0.451
+0.020
+35.61
+0.413
+0.020
+32.77
+0.741
+0.022
+32.13
+0.719
+0.026
+MLP 128-96-64
+27.6k +6.82 34.29
+0.703
+0.048
+35.37
+0.724
+0.053
+37.47
+0.519
+0.018
+36.21
+0.462
+0.017
+33.67
+0.757
+0.016
+33.28
+0.741
+0.022
+MLP 192-128-96
+50.6k +7.40 34.95
+0.722
+0.044
+35.98
+0.743
+0.048
+38.18
+0.551
+0.016
+36.49
+0.485
+0.016
+33.93
+0.774
+0.015
+33.36
+0.747
+0.021
+MLP 256-256-256
+150.8k +8.05 35.57
+0.744
+0.041
+35.86
+0.741
+0.049
+38.80
+0.605
+0.014
+36.58
+0.506
+0.014
+33.96
+0.768
+0.015
+33.50
+0.752
+0.020
+MLP 256 + tri-planes (reference)
+33.6M +9.02 35.93
+0.762
+0.033
+34.45
+0.704
+0.059
+40.19
+0.720
+0.010
+33.77
+0.267
+0.034
+34.14
+0.774
+0.011
+31.17
+0.637
+0.038
+SSD-GS [37] (networks)
+193k
+–
+32.35
+0.697
+0.050
+–
+–
+–
+38.35
+0.642
+0.012
+–
+–
+–
+33.29
+0.771
+0.016
+–
+–
+–
+SSS-GS [8] (network)
+7.1k
+–
+31.42
+0.632
+0.029
+–
+–
+–
+37.21
+0.552
+0.009
+–
+–
+–
+34.40
+0.760
+0.008
+–
+–
+–
+27
+
+
+blue bottle
+GT
+full
+physics only
+surface S
+single scatt. M
+diffusion D
+clear crystal
+marmelade
+small liqueur
+nail polish rem.
+massage ball
+Figure S13. Physics-only decomposition of six of the ten real objects, one configuration, held-out back-lit lights (light cosine ≈−0.6).
+Physics only is the full render without the residual, and S, M, D are its surface, single-scattering and diffusion parts (each tone-mapped).
+28
+
+
+Table S11. Ablation of the transport: diffusion against more
+scattering orders, physics only, same frozen geometry and sur-
+face (10k iterations). Object PSNR on 16 front-, 4 side- and 12
+back-lit test views; s/iter on one A100. Best in bold, second un-
+derlined.
+Light transport: synthetic candle, physics only, object PSNR (dB)
+Front-lit↑
+Back-lit↑
+All↑
+SSIM↑
+LPIPS↓
+s/iter
+Single scatter only (K=1)
+19.40
+18.59
+18.88
+0.618
+0.063
+0.62
+K=2 octaves
+19.55
+20.85
+20.03
+0.671
+0.054
+0.63
+K=4 octaves
+17.92
+18.73
+18.12
+0.466
+0.074
+0.56
+K=8 octaves
+16.98
+18.16
+17.38
+0.440
+0.082
+0.56
+K=1 + diffusion (JADE)
+20.06
+21.97
+20.72
+0.718
+0.046
+0.92
+29
+
+
+Table S12. The residual at cameras it has not seen, for the real objects of Table S5 other than the car and the clip: whole-image
+PSNR (dB), SSIM and LPIPS on black under held-out lights, physics only and with the residual, on 32 evaluation views (one held-out light
+per camera, at cameras seen under other lights, as in Tab. S10; Tab. S5 uses 8 lights per camera) and on the n cameras the residual never
+saw (the geometry and the medium were trained with them; exposure 1), with the residual of the main paper (64 lights per camera). Car
+and clip: Table S10.
+Evaluation views
+Unseen cameras
+PSNR (dB)↑
+SSIM↑
+LPIPS↓
+PSNR (dB)↑
+SSIM↑
+LPIPS↓
+Object
+phys.
++ res.
+gain
+phys.
++ res.
+phys.
++ res.
+n
+phys.
++ res.
+gain
+phys.
++ res.
+phys.
++ res.
+blue bottle
+26.29
+33.51
+7.22
+0.626
+0.771
+0.043
+0.015
+11
+26.04
+34.22
+8.18
+0.601
+0.757
+0.046
+0.019
+clear crystal
+30.31
+34.54
+4.23
+0.410
+0.566
+0.043
+0.030
+24
+31.99
+35.62
+3.62
+0.455
+0.565
+0.039
+0.028
+marmalade
+30.00
+37.02
+7.02
+0.446
+0.721
+0.054
+0.027
+29
+30.15
+36.08
+5.94
+0.480
+0.694
+0.054
+0.027
+small liqueur
+28.55
+34.46
+5.91
+0.412
+0.677
+0.063
+0.027
+19
+27.82
+35.82
+7.99
+0.389
+0.741
+0.069
+0.023
+nail polish rem.
+32.37
+40.64
+8.28
+0.638
+0.768
+0.039
+0.017
+21
+32.21
+40.49
+8.28
+0.650
+0.780
+0.038
+0.016
+massage ball (red)
+34.38
+39.51
+5.12
+0.569
+0.736
+0.037
+0.015
+31
+35.67
+40.03
+4.36
+0.626
+0.752
+0.035
+0.015
+joyful yell
+27.63
+33.36
+5.73
+0.545
+0.719
+0.083
+0.042
+31
+27.55
+33.31
+5.77
+0.539
+0.723
+0.083
+0.043
+physalis
+23.90
+28.34
+4.44
+0.308
+0.525
+0.086
+0.062
+32
+24.23
+26.63
+2.40
+0.349
+0.471
+0.082
+0.065
+mean
+29.18
+35.17
+5.99
+0.494
+0.685
+0.056
+0.029
+29.46
+35.27
+5.82
+0.511
+0.686
+0.056
+0.030
+30
+
+
+Table S13. Recovered extinction against the true one (Blender,
+per scene unit, RGB).
+true σt
+recovered / true
+Soap
+12.6
+62.8
+62.8
+0.91
+0.97
+1.08
+Candle
+35.9
+120
+359
+0.70
+0.51
+0.26
+Statue
+126
+157
+157
+0.46
+0.40
+0.40
+S5. Editing the medium
+Extends main Sec. 4.4: whether the edits are correct, the full
+extinction sweep, edits of real captures, and surface, glass
+and interior edits.
+S5.1. Are the edits correct?
+We render the ground truth of each edit in Cycles from
+the released scene (subsurface radius ×1/m for an extinc-
+tion scale m; the file’s lights replaced by the capture’s
+point light; 512 samples, no denoising).
+Re-rendering
+the unedited scene matches the released test images at
+35.4 dB (candle), 40.5 dB (soap) and 39.3 dB (statue), so the
+ground truth is reliable. Table S14 gives the object PSNR,
+SSIM and LPIPS of our edit against the true edit, and of our
+unedited render against the true edit (“no edit”). Table S13
+gives the true and recovered extinction, summarized in main
+Tab. 3.
+On the soap, the edit is closer to the truth than no edit
+in PSNR in seven of the eight cases (all but ×2 under front
+light), and under front light it predicts the true change (co-
+sine 0.71–0.95 between our change image and the true one).
+Under back light it does not (cosine 0.14–0.56): the true
+albedo of the soap is 0.165 and 0.112 in green and blue, so
+absorption dominates and diffusion does not hold. On the
+candle, the green and blue extinctions are 2.0× and 3.8×
+too low, and on the statue all three are 2.2–2.5× too low.
+These channels are optically thick at the cell size, where the
+mean free path is shorter than a cell, and there the fit trades
+extinction for the learned gain (7.0 on the candle, 3.6 on
+the soap). Edits of the candle therefore change brightness
+in the right direction but not by the right amount, and a per-
+channel edit can shift the color the wrong way. The true
+statue is dense enough that halving or doubling its extinc-
+tion barely changes its appearance (23–35 dB between the
+true edited and unedited renders); our edits change it more,
+so on the statue no edit scores higher than ignoring it under
+front light, and three of the four do under back light.
+Raw PSNR against the edited truth mixes two errors: that
+of the unedited physics (the “Unedited” column of main
+Tab. 3) and that of the edit. To isolate the edit, we give
+it and a uniform change the same freedom, one scale per
+color channel and view fitted to the true edited image. The
+uniform change scales the true unedited image, the best that
+a global change of brightness or color can do; ours adds our
+Table S14. Edits against Cycles ground truth: object PSNR (dB),
+SSIM and LPIPS of our edit / of no edit, both against the true edit;
+19 front-lit and 5 back-lit of the 42 views; SSIM with a Gaussian
+window over the object mask eroded by 3 px, LPIPS on the whole
+image. Chroma scales σt by ( 1
+2, 1, 2) per channel.
+× 1
+4
+× 1
+2
+×2
+chroma
+Object PSNR (dB)↑
+Candle front-lit 19.97 / 18.26 20.96 / 19.98 18.23 / 19.87 19.26 / 19.96
+back-lit 19.65 / 16.80 21.52 / 22.07 25.55 / 19.94 23.41 / 21.63
+Soap
+front-lit 24.68 / 21.11 25.98 / 25.04 25.90 / 26.24 26.43 / 24.97
+back-lit 20.32 / 18.31 22.96 / 20.62 23.96 / 23.64 22.86 / 20.75
+Statue
+front-lit 21.19 / 22.16 22.56 / 23.15 20.54 / 21.85 21.64 / 22.41
+back-lit 24.79 / 21.53 26.71 / 25.77 25.88 / 25.89 26.30 / 25.88
+SSIM↑
+Candle front-lit 0.680 / 0.597 0.691 / 0.655 0.641 / 0.659 0.640 / 0.639
+back-lit 0.452 / 0.439 0.582 / 0.618 0.845 / 0.629 0.686 / 0.620
+Soap
+front-lit 0.825 / 0.830 0.849 / 0.859 0.843 / 0.861 0.830 / 0.834
+back-lit 0.804 / 0.700 0.843 / 0.797 0.793 / 0.816 0.837 / 0.807
+Statue
+front-lit 0.721 / 0.651 0.734 / 0.708 0.613 / 0.677 0.654 / 0.666
+back-lit 0.576 / 0.371 0.804 / 0.743 0.818 / 0.817 0.799 / 0.777
+LPIPS↓
+Candle front-lit 0.056 / 0.064 0.050 / 0.053 0.055 / 0.054 0.053 / 0.053
+back-lit 0.075 / 0.097 0.067 / 0.077 0.037 / 0.049 0.063 / 0.076
+Soap
+front-lit 0.092 / 0.089 0.080 / 0.076 0.072 / 0.078 0.088 / 0.082
+back-lit 0.070 / 0.071 0.054 / 0.053 0.055 / 0.064 0.055 / 0.053
+Statue
+front-lit 0.068 / 0.069 0.058 / 0.059 0.072 / 0.063 0.073 / 0.075
+back-lit 0.125 / 0.132 0.065 / 0.069 0.056 / 0.057 0.060 / 0.067
+predicted change, scaled, to the true unedited image. Our
+change is closer to the truth in 19 of the 24 edits, by up
+to 7.8 dB on the back-lit candle, and loses on three front-
+lit soap edits, where the true change is close to a uniform
+brightening, and on the back-lit soap at × 1
+4 and the back-lit
+statue at ×2 (by 0.01 dB). Where the recovered extinction
+is wrong in magnitude, the physics still predicts where the
+image changes, which no single global factor can.
+S5.2. Editing the extinction: protocol and full sweep
+Protocol for SSD-GS. SSD-GS has no extinction to scale,
+so we scale the closest quantities it has. For every Gaus-
+sian, light and view, its scatter network predicts the three
+parameters of a dipole profile: a distance r, a reduced scat-
+tering coefficient σ′
+s and an absorption coefficient σa; its
+scatter term is this profile times a per-Gaussian color and
+the inverse-square falloff of the light. The network’s outputs
+pass through a sigmoid and an affine map that bound σ′
+s and
+σa to [0.05, 2.05] and r to [0.1, 3.1]. We multiply σ′
+s and σa
+by the same factor m after this activation, so the scaled val-
+ues may leave these bounds. This scales the extinction of
+the dipole by m and keeps its albedo, as our edit does (the
+recovered σt times m, albedo unchanged, one new solve)
+and as the reference does (subsurface radius divided by
+m in Blender). Everything else is unchanged: r, the per-
+Gaussian scatter color, the diffuse and specular terms and
+the shadow network; nothing is retrained or fitted. We use
+31
+
+
+the models of main Tab. 2 and m ∈{ 1
+8, 1
+4, 1
+2, 2, 4, 8}.
+Views and measure. Each synthetic object is rendered at
+42 views: three held-out cameras, each under 14 lights.
+A view is back-lit when the cosine between the directions
+from the scene center to the camera and to the light is below
+−1
+3 (5 of the 42 views; 6 on the dragon) and front-lit when
+it is above 1
+3 (19; 21 on the dragon). The brightness change
+of a view is the mean linear radiance of the edited render
+over the object mask, divided by that of the unedited ren-
+der of the same method; Tab. S15 gives its mean over the
+back-lit and the front-lit views, and main Fig. 5 plots the
+back-lit rows of the first three objects. SSD-GS renders are
+clipped to [0, 1] in sRGB before linearization, as its train-
+ing images are, so its changes at ×4 and ×8 are capped by
+the clip; the reference and JADE are linear. The dragon’s
+reference is a re-created scene, because the dataset ships
+no Blender file for it: the Stanford dragon mesh registered
+to the dataset frame with one constant subsurface material
+fitted to the dataset images, without any of our recovered
+values (38.8 dB against the dataset images, unedited); it is
+rendered at three multipliers only.
+Under back light, JADE changes in the direction of the
+reference at every multiplier on all four objects, and SSD-
+GS changes the opposite way on the soap, the candle and
+the dragon (except the dragon at ×8) and not at all on the
+statue (Tab. S15 and Fig. S14). On the statue the scatter
+term of the trained SSD-GS is zero, because its network’s
+outputs sit at the upper bounds, so no multiplier changes its
+image. The magnitudes of JADE are not those of the refer-
+ence: on the soap it barely brightens further below × 1
+4 and
+darkens more than the reference at ×4 and ×8, and on the
+statue it overshoots, the effect of the errors in the recovered
+extinction discussed in Sec. S5.1. Under front light the ref-
+erence barely changes on the candle and the statue, while
+JADE darkens them at large multipliers.
+S5.3. Edits of real captures
+Real captures have no reference for an edit, so we check
+two things: that edits look plausible (Fig. S15), and that
+the brightness of back-lit views moves the way an extinc-
+tion change should, over all held-out views of all ten ob-
+jects (Tab. S16). The views, the measure and the SSD-GS
+edit are those of Sec. S5.2, here over all 256 held-out views
+of each object (50–68 back-lit); we leave out the back-lit
+views where the LED shines into the lens (cosine below
+−0.9) and those of one dim LED.
+Raising the extinction darkens the back-lit views of
+JADE on all ten objects at ×4 and ×8, and on eight at
+×2 (not the nail polish remover, 1.05, and the massage
+ball, 1.01). Lowering it brightens them on five (car, mar-
+malade, liqueur, joyful yell, physalis), gives a mixed re-
+sponse on two (clear crystal, massage ball) and darkens
+them on three (hair clip, blue bottle, nail polish remover).
+Table S15. Editing the extinction: brightness change of the
+edited render against the unedited render of the same method,
+mean over the back-lit and the front-lit views. Reference: Blender,
+subsurface radius divided by the multiplier. JADE: physics only,
+recovered σt times the multiplier. SSD-GS: its predicted σ′
+s and
+σa times the multiplier. Nothing is retrained or fitted. †Re-created
+scene.
+× 1
+8
+× 1
+4
+× 1
+2
+×2
+×4
+×8
+Back-lit views
+Soap
+Reference
+2.15 1.71 1.33 0.76 0.62 0.56
+JADE
+1.35 1.38 1.24 0.75 0.51 0.33
+SSD-GS
+0.37 0.39 0.47 5.20 10.8 11.2
+Candle
+Reference
+5.46 3.60 2.07 0.55 0.37 0.32
+JADE
+3.77 3.00 1.94 0.40 0.15 0.10
+SSD-GS
+0.27 0.28 0.37 6.00 10.6 11.6
+Statue
+Reference
+3.59 1.78 1.20 0.92 0.89 0.89
+JADE
+4.22 2.32 1.45 0.70 0.47 0.30
+SSD-GS
+1.00 1.00 1.00 1.00 1.00 1.00
+Dragon Reference†
+–
+2.13 1.46 0.72
+–
+–
+JADE
+2.85 2.44 1.70 0.53 0.29 0.21
+SSD-GS
+0.43 0.46 0.56 2.20 1.70 0.59
+Front-lit views
+Soap
+Reference
+0.50 0.67 0.86 1.07 1.08 1.07
+JADE
+0.58 0.72 0.86 1.10 1.00 0.68
+SSD-GS
+0.29 0.31 0.41 3.03 3.52 3.55
+Candle
+Reference
+0.96 1.01 1.02 0.98 0.97 0.96
+JADE
+1.13 1.20 1.15 0.82 0.68 0.60
+SSD-GS
+0.70 0.71 0.76 1.74 2.03 2.07
+Statue
+Reference
+0.99 1.00 1.00 0.99 0.99 0.99
+JADE
+0.76 0.88 0.98 0.88 0.68 0.49
+SSD-GS
+1.00 1.00 1.00 1.00 1.00 1.00
+Dragon Reference†
+–
+1.24 1.12 0.91
+–
+–
+JADE
+1.09 1.22 1.19 0.73 0.52 0.42
+SSD-GS
+0.67 0.69 0.75 1.66 1.56 0.82
+32
+
+
+×2.00
+×1.50
+×0.21
+×0.42
+×0.31
+×14.31
+unedited
+Reference
+JADE
+SSD-GS
+σt × 1
+4
+Reference
+JADE
+SSD-GS
+σt × 4
+Reference
+JADE
+SSD-GS
+×3.63
+×3.21
+×0.23
+×0.33
+×0.13
+×10.30
+unedited
+Reference
+JADE
+SSD-GS
+σt × 1
+4
+Reference
+JADE
+SSD-GS
+σt × 4
+Reference
+JADE
+SSD-GS
+Figure S14. Editing the extinction, soap (top) and candle (bottom) under a back light: unedited, σt × 1
+4 and ×4, each as reference,
+JADE (physics only) and SSD-GS (its σ′
+s and σa scaled). Numbers: brightness change of the view against the unedited render of the same
+method; one display gain per object.
+Table S16. Direction of extinction edits on the real captures: mean brightness change of the back-lit held-out views, edited against
+unedited render of the same method, and in brackets the share (%) of these views that move the expected way by more than 1% (brighter
+below ×1, darker above).
+Object
+Method
+n
+× 1
+8
+× 1
+4
+× 1
+2
+×2
+×4
+×8
+Car
+JADE
+54
+1.11 (57)
+1.20 (72)
+1.16 (91)
+0.88 (89)
+0.79 (93)
+0.66 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+Hair clip
+JADE
+63
+0.57 (8)
+0.73 (8)
+0.91 (10)
+0.89 (92)
+0.63 (100)
+0.39 (100)
+SSD-GS
+0.40 (0)
+0.42 (0)
+0.51 (0)
+4.28 (0)
+8.61 (0)
+9.42 (0)
+Blue bottle
+JADE
+62
+0.42 (0)
+0.62 (0)
+0.84 (2)
+0.97 (55)
+0.76 (90)
+0.53 (90)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+Clear crystal
+JADE
+67
+0.72 (9)
+0.94 (24)
+1.03 (42)
+0.91 (69)
+0.75 (88)
+0.54 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.01 (0)
+1.04 (0)
+Marmalade
+JADE
+53
+4.89 (79)
+2.13 (85)
+1.25 (91)
+0.82 (100)
+0.66 (100)
+0.51 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.02 (0)
+1.08 (0)
+Liqueur
+JADE
+61
+1.45 (69)
+1.59 (75)
+1.37 (85)
+0.71 (100)
+0.49 (100)
+0.32 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+Nail polish remover
+JADE
+58
+0.34 (0)
+0.51 (0)
+0.76 (0)
+1.05 (26)
+0.89 (74)
+0.70 (84)
+SSD-GS
+0.96 (0)
+0.96 (0)
+0.97 (0)
+1.10 (0)
+1.22 (0)
+1.09 (0)
+Massage ball
+JADE
+50
+1.05 (32)
+1.00 (28)
+0.93 (18)
+1.01 (18)
+0.76 (100)
+0.42 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.01 (0)
+1.04 (0)
+Joyful yell
+JADE
+50
+1.69 (100)
+1.62 (100)
+1.36 (100)
+0.69 (100)
+0.46 (100)
+0.29 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+Physalis
+JADE
+68
+1.48 (81)
+1.44 (96)
+1.26 (100)
+0.73 (100)
+0.48 (100)
+0.30 (100)
+SSD-GS
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+1.00 (0)
+Mean of 10
+JADE
+1.37 (44)
+1.18 (49)
+1.09 (54)
+0.87 (75)
+0.67 (95)
+0.47 (97)
+SSD-GS
+0.94 (0)
+0.94 (0)
+0.95 (0)
+1.34 (0)
+1.79 (0)
+1.87 (0)
+33
+
+
+recovered
+t × 1
+4
+t × 4
+t per channel
+×(1
+2, 1, 2)
+base colour
+red 
+ blue
+roughness
+×1
+2
+light
+inside
+recovered
+×1
+4
+×4
+JADE, physics only
+SSD-GS, 
+′
+s and 
+a scaled
+back-lit
+Massage ball
+front-lit
+back-lit
+n/a
+Hair clip
+front-lit
+n/a
+back-lit
+Car
+front-lit
+back-lit
+n/a
+Marmelade
+front-lit
+n/a
+Figure S15. Edits of real captures, held-out back and front light of one test camera, all at render time without retraining. JADE, physics
+only: extinction × 1
+4 and ×4, per channel ×( 1
+2, 1, 2), base color with red and blue swapped, roughness × 1
+2, and a light source inside the
+medium (left out on the hair clip, a thin shell narrower than the light, and on the marmalade, where its light leaves mainly through the lid).
+SSD-GS: its σ′
+s and σa scaled as in Sec. S5.2. One display gain per row for every tile. The holes in the hair clip are real: it is a claw clip
+with open jaws, and the dataset’s own mask has this gap in 15 of its 158 camera poses; the few specks next to it are small holes in our
+reconstruction.
+34
+
+
+Table S17. Material presets of Fig. S18, as multipliers on the
+recovered per-channel σt and base color (RGB); roughness is set
+to the given value (“–”: unchanged).
+Material
+σt×
+base color×
+roughness
+basalt
+(2, 2, 2)
+(0.4, 0.4, 0.42)
+1.0
+marble
+–
+–
+0.05
+wax
+( 1
+4, 1
+4, 1
+4)
+(1, 0.9, 0.75)
+–
+alabaster
+( 1
+8, 1
+8, 1
+8)
+(1, 0.97, 0.92)
+1.0
+jade
+(0.35, 0.15, 0.3)
+(0.6, 0.95, 0.7)
+0.05
+amber
+(0.08, 0.125, 0.2)
+(1, 0.78, 0.45)
+0.08
+candy
+(0.1, 0.4, 0.4)
+(1, 0.5, 0.5)
+0.05
+The brighter-when-thinner rule holds for media that are op-
+tically thick; in an optically thin medium, less extinction
+also means less scattering towards the camera, so the image
+darkens. The recovered media follow this rule. We mea-
+sure the optical thickness of each channel as its recovered
+σt times twice the median distance of the medium’s sites to
+the nearest empty site. It is below 1 in every channel of the
+hair clip (0.55–0.70), the nail polish remover (0.32–0.55)
+and the clear crystal (0.66–0.85), and in the green and blue
+channels of the blue bottle (0.65, 0.92); it is above 2 in ev-
+ery channel of the liqueur, the marmalade, the joyful yell
+and the physalis; the car and the massage ball, whose im-
+ages are mostly red, have a red channel in between (1.1 and
+1.6) and respond weakly or mixed. Within each object, too,
+the channel with the smallest recovered extinction brightens
+least or darkens most at × 1
+4 and × 1
+8 (e.g., blue bottle: red
+1.83, green 0.45, blue 0.54, at optical thickness 7.3, 0.65
+and 0.92). SSD-GS moves the expected way in none of
+the 586 back-lit views at any of the six multipliers: its im-
+age does not change at all on five objects, where its scatter
+term is inactive (Sec. S3.1), changes by at most 8% on three
+more, and moves the opposite way on the hair clip (up to
+9×) and the nail polish remover (up to 1.2×).
+S5.4. Surface, glass and interior edits
+Figure S17 renders the surface of the statue as glass around
+an edited medium, and Figure S18 edits its inside into
+seven materials and adds a stone core and a light inside the
+medium. All material edits are multipliers on the recovered
+values (Tab. S17). The stone core multiplies σt and replaces
+the albedo in the cells whose distance to the nearest bound-
+ary cell exceeds a fraction of the largest such distance, with
+a smooth transition; the light traced to each cell then passes
+through the edited medium, so the core also shadows it. The
+light inside replaces the source qi of the diffusion solve by
+an isotropic Gaussian blob around a point in the medium;
+it is not an extra term, and the outside light no longer feeds
+the diffusion.
+S6. Limitations and anticipated questions
+Extends main Sec. 5. Are the views of main Fig. 4 se-
+lected in our favor? Yes, and its caption says so; main
+Tab. 2 scores 256 held-out views per real object and 32 per
+synthetic object. Section S3.3 shows, for every object, the
+front-lit and the back-lit view at our median PSNR, next to
+both baselines.
+Is the comparison with SSD-GS fair?
+Both baselines
+are retrained on the same images with their released set-
+tings (Sec. S3.1).
+Our learned per-LED power and per-
+camera exposure use only the training images, and account
+for about 0.5 dB of our lead on the turbid real objects. The
+pose and light refinement of SSD-GS is off, as in its re-
+leased configuration for the synthetic scenes of this dataset.
+Its release has no configuration for the real captures, and
+its script for other real data turns the refinement on. Re-
+trained with that script, which also trains longer (100k in-
+stead of 60k iterations), SSD-GS changes by −0.03 dB on
+average over the ten real captures (33.92 against 33.95 dB;
+Tab. S5), our mean lead goes from 1.73 to 1.76 dB, and
+SSD-GS passes JADE on the blue bottle. These numbers
+follow the release’s protocol, in which SSD-GS fits the pose
+and the LED position of each test view on the test image
+itself, which JADE does not; with the corrections carried
+over from the training images instead it scores 33.99 dB,
+and with the test views uncorrected 33.87 dB. On five of the
+ten real captures its scatter term is inactive in our runs, so
+there it has no subsurface term to edit (Sec. S3.1). In the
+retrained runs the term becomes active on three of these
+five (blue bottle, liqueur and joyful yell, 24–58% of the
+back-lit image), carries 0.2% on the car and stays inactive
+on the physalis.
+Does editing work on real captures, where no reference
+exists? Section S5.3 edits four real captures and measures,
+over all held-out views of all ten objects, whether the back-
+lit brightness moves the way an extinction change should.
+Raising the extinction by 4× or more darkens the back-lit
+views of JADE on all ten objects; lowering it brightens them
+on the optically thick ones and darkens them on the opti-
+cally thin ones, as it should. Scaling the scattering coeffi-
+cients of SSD-GS moves the expected way in none of the
+views; on five objects it changes nothing, since its scatter
+term is inactive there.
+Why do edits match the reference in direction but not in
+magnitude? The recovered extinction is too low in chan-
+nels that are optically thick at the cell size, where the fit
+trades extinction for the learned diffusion gain (Sec. S5.1).
+The physics still predicts where the image changes, which
+no global change of brightness can (19 of 24 edits, main
+Tab. 3).
+Does the residual change the medium? No. It is fitted af-
+35
+
+
+recovered
+roughness × 1
+2
+roughness ×2
+base color R↔B
+base color gray
+base color × 1
+2
+Figure S16. Surface edits of the candle under its most front-lit light, physics only: per-corner GGX roughness and base color; the base
+color also sets the albedo of the medium under each wall.
+Figure S17. Glass with an editable inside. The reconstructed statue rendered as glass, with the inner medium edited per cell (left to right:
+none, jade, amber, ruby, milky); the thin parts stay clear glass. This is a render-time edit without retraining that uses only the recovered
+geometry: the walls become a smooth dielectric interface (η = 1.5, up to 8 internal bounces, 16 rays per pixel) under an environment map
+with a checker floor, and the cells deeper than 0.03 of the bounding-box diagonal hold the edited core.
+36
+
+
+Figure S18. Editing the inside of a reconstructed statue. All edits are applied to the physics-only reconstruction at render time, without
+retraining. Top: seven materials from one reconstruction, under back lights (top row) and front lights (bottom row); the values are in
+Tab. S17. Each changes the surface (base color, roughness or both) and the medium’s σt: per channel for jade, amber and candy, by one
+factor for basalt, wax and alabaster; marble changes only the roughness. Bottom left: a stone core (σt × 16, albedo 0.05) fills the cells
+deeper than about a third of the largest depth below the surface and blocks the light passing through the statue. Bottom right: a light source
+placed inside the medium near the neck; the panel shows the diffusion term with a dim fill of the other terms, so the face and the thin parts
+near the light glow while the thick bust stays dark.
+37
+
+
+ter the foam, the surface and the medium are fixed, and only
+rescales the rendered terms per pixel and adds a small cor-
+rection (main Sec. 3.7); every edit in this paper is rendered
+with the physics only.
+Why do a few cells of the edited dragon stay green in
+main Fig. 1? As on every object, the dragon’s medium
+albedo is tied to the surface base color: every cell inside
+the surface takes the albedo of its nearest surface cell (main
+Sec. 3.6), so a color edit of the surface recolors the medium.
+Cells outside the surface but within two cell lengths of it are
+not tied: they scatter with a per-cell albedo that is trained,
+the only albedo of the model that the base color does not
+set (Sec. S2.1). On the dragon, such semi-transparent cells
+line the silhouette and keep their trained jade albedo; af-
+ter a wax, amber or ruby edit they show as green on the
+thin spines and the tail. Applying the same edit to these
+cells, with the channels the material absorbs made absorb-
+ing rather than scattering, keeps the look of each material
+and removes most of the green (86% fewer green pixels on
+the ruby edit). The video uses these renders; for display
+only, it also recolors the few remaining green pixels to the
+surrounding color and fills the see-through gap between the
+back and the tail of the glass dragon.
+How long does an edit take? One new diffusion solve per
+light; with the render of one view it takes 0.12–0.34 s on
+one A100 (Tab. S1).
+Is the dragon’s edit reference ground truth? No. The
+dataset ships no Blender file for the dragon, so its reference
+is a re-created scene fitted to the dataset images (Sec. S5.2);
+main Fig. 5 therefore shows the dragon’s edit but leaves it
+out of the sweep against the reference.
+Was the configuration tuned to the objects of the pa-
+per?
+The settings of the method are the same for
+every object;
+what differs is how the data are han-
+dled, listed here in full and in the object table of the
+code (configs/objects.py). The hair clip is trained
+on all its images, since the exclude list shipped with it re-
+moves every image; its masks cut more of the visual hull
+than on the other objects, so the visual-hull check of its sur-
+face export uses a threshold of 0.75 instead of 0.30, and
+its residual fit floors the per-image loss weights at 10% of
+the physics error, since the default weighting diverged. Five
+cameras of the joyful yell that the dataset mis-registers are
+left out of our training; every method is scored on the same
+views. The synthetic soap and candle do not sit where the
+camera axes meet, so the image given to the normal prior is
+chosen about the object’s center. The statue uses 2M sites
+instead of 262k. The paper’s soap, candle and dragon mod-
+els use an earlier surface extraction (Sec. S7). Section S3.4
+trains three further real captures once each with the released
+code at its defaults, except for the two data settings listed
+there; all three fall within the range of the main paper, and
+Table S18.
+Retrained with the released code, from scratch,
+against main Tab. 2: PSNR (dB) of the physics only and with the
+object residual.
+Physics only
++ residual
+paper
+released
+paper
+released
+Car (real)
+30.42
+30.26
+35.93
+35.81
+Soap
+31.40
+31.21
+42.63
+43.02
+Candle
+30.76
+30.94
+40.33
+40.26
+Dragon
+31.31
+30.40
+35.09
+34.65
+one, the dark green candle, is a failure case of the physics.
+Where does JADE fail? On glass, whose appearance is
+dominated by refraction, which a diffusion medium does
+not model (Fig. S5); under back light near the optical axis,
+where camera glare dominates the missing light; in opti-
+cally thin media, where lowering the extinction darkens in-
+stead of brightening, as physics predicts; and on media re-
+covered as almost opaque, such as the dark green candle of
+Sec. S3.4, where the residual carries much of the appear-
+ance.
+S7. Code and reproducibility
+The code we release on the project page trains both stages
+and the object residual, relights, and applies every edit of
+this paper; its README gives the commands. It uses one
+configuration of the method for all fourteen objects; the per-
+object data settings of Sec. S6 are in its object table. The pa-
+per’s soap, candle and dragon models were trained with an
+earlier surface extraction (no hole filling and 20 smoothing
+passes) that the released configuration replaces; Tab. S18
+compares retrains from scratch with the released code to
+the paper’s numbers. On the car, trained with the released
+configuration both times, the retrain is within 0.2 dB of the
+paper; on the soap, the candle and the dragon, whose surface
+extraction changed, it is within 0.4 dB, except the dragon’s
+physics-only render (−0.9 dB).
+38

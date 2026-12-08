@@ -1,0 +1,1590 @@
+GraLagGS: Physics-Aware Graph Lagrangian Dynamics
+for Predictive 3D Gaussian Splatting
+Shogo Sato, Shoichiro Takeda, Takuhiro Kaneko, Tomoyasu Shimada,
+Riku Inoue, Kazuhiko Murasaki, Takashi Sano, Ryuichi Tanida
+NTT, Inc.
+shg.sato@ntt.com
+Abstract
+Dynamic 3D Gaussian Splatting (3DGS) enables high-
+quality reconstruction of time-varying scenes, but reliable
+extrapolation remains challenging. As one promising ap-
+proach, LagrangeGS improves extrapolation by modeling
+Lagrangian dynamics of Gaussian particles to ensure phys-
+ical consistency. However, the resulting dynamics may not
+strictly follow Lagrangian dynamics because it assumes
+independent-particle dynamics for computational tractabil-
+ity and applies post-hoc alignment to consider relationships
+between particles, leading to low-quality and physically-
+inconsistent extrapolation. To follow Lagrangian dynamics,
+we propose GraLagGS that exploits a Lagrangian graph
+neural network (L-GNN) to model Lagrangian dynamics of
+Gaussian particles while naturally considering the parti-
+cle relationships via its graph structure. A naive approach
+exploiting a L-GNN is to assign each particle as a single
+node in a graph, but it is computational intractable due
+to the large number of particles (∼104 particles). There-
+fore, GraLagGS constructs a lightweight graph with ∼102
+control nodes through our graph initialization and topology
+optimization. Consequently, GraLagGS enables to follow
+Lagrangian dynamics well and improves extrapolation with
+a practical computational tractability. Experiments demon-
+strate that GraLagGS outperforms LagrangeGS in extrapo-
+lation across three benchmarks, while also supporting time
+reversal and counterfactual physics-based editing.
+1. Introduction
+Dynamic 3D Gaussian Splatting (3DGS) [9] enables high-
+quality reconstruction of time-varying scenes from multi-
+view videos [14, 17, 24, 27]. Most existing methods fit the
+temporal deformation of dense Gaussian particles (or parti-
+cles for short) to observed videos and achieve accurate re-
+construction within the observed time range (interpolation).
+However, their motion representations are learned primar-
+ily from visual consistency and do not explicitly incorpo-
+Figure 1.
+Conceptual comparison between LagrangeGS and
+GraLagGS. LagrangeGS models dense Gaussian particles inde-
+pendently and subsequently applies post-hoc alignment, hence, the
+resulting dynamics may not strictly follow Lagrangian dynamics.
+In contrast, to follow Lagrangian dynamics well, GraLagGS em-
+ploys a lightweight graph construction, and models Lagrangian
+dynamics with L-GNN. Finally, we propagate the node dynamics
+to the dense Gaussian particles.
+rate physical principles, resulting in low-quality reconstruc-
+tion outside the observed time range (extrapolation). Re-
+cent approaches improve reconstruction quality during ex-
+trapolation by explicitly modeling particle velocity and ac-
+celeration [11, 12]; however, they do not explicitly define
+how these kinematic quantities evolve over time according
+to physical laws, leading to physically inconsistent motion
+and geometric degradation during extrapolation.
+To improve the reconstruction quality, LagrangeGS [20]
+explicitly models Lagrangian dynamics of particles with
+a Lagrangian neural network (LNN) [3, 25] that enforces
+physical consistency.
+However, it assumes independent-
+particle dynamics for computational tractability and ap-
+plies a post-hoc alignment to consider relationships be-
+tween neighboring particles; consequently, the resulting dy-
+namics may not strictly follow Lagrangian dynamics, of-
+ten leading to low-quality and physically-inconsistent re-
+construction during extrapolation.
+In this paper, we propose GraLagGS, a graph-structured
+Lagrangian framework for dynamic 3DGS, that exploits a
+Lagrangian graph neural network (L-GNN) [1, 3, 25] to
+arXiv:2612.06543v1  [cs.CV]  3 Dec 2026
+
+
+model Lagrangian dynamics of particles while naturally
+considering the particle relationships via its graph struc-
+ture as depicted in Fig. 1. A naive approach constructing
+a graph is to assign each particle as a single node in the
+graph, but it causes computational intractability due to the
+large number of particles (∼104 particles). To solve this
+issue, GraLagGS represents the particle dynamics using a
+set of control nodes, each associated with multiple parti-
+cles, and shrinks the naive graph through our lightweight
+graph construction. In this graph construction, we initial-
+ize the edges between control nodes using network-Voronoi
+partitioning [4] and further optimize the topology by parti-
+tioning separated objects and merging redundant nodes in
+highly rigid regions. Consequently, GraLagGS constructs
+a lightweight graph with ∼102 nodes that retains more
+nodes in complex deformable regions while removing re-
+dundant ones in rigid regions. With this lightweight graph,
+GraLagGS efficiently models Lagrangian dynamics of par-
+ticles via the graph structure and achieves high-quality and
+physical-consistency reconstruction during extrapolation.
+We evaluate GraLagGS on the Dynamic Object [10], Dy-
+namic Indoor Scene [10], and NVIDIA Dynamic Scene [10]
+benchmarks, with extrapolation beyond the observed time
+range. GraLagGS outperforms LagrangeGS in the recon-
+struction quality during extrapolation across three dynamic-
+scene benchmarks, while also supporting time reversal and
+counterfactual physics-based editing.
+Our contributions are summarized as follows:
+• We propose GraLagGS, a graph-structured Lagrangian
+framework for 3DGS that exploits an L-GNN to model
+Lagrangian dynamics while naturally considering rela-
+tionships between neighboring particles.
+• We introduce a novel graph initialization and topology
+optimization to construct a lightweight graph, enabling
+GraLagGS to follow Lagrangian dynamics well while
+preserve the computational tractability.
+• We demonstrate that GraLagGS consistently improves
+reconstruction quality over LagrangeGS across three
+dynamic-scene benchmarks while also supporting time
+reversal and counterfactual physics-based editing.
+2. Related Works
+Dynamic 3D scene reconstruction. Dynamic neural ren-
+dering was initially developed with time-conditioned Neu-
+ral Radiance Fields (NeRFs) [16], using temporal em-
+beddings or deformation fields to represent scene evolu-
+tion [14, 17]. Dynamic 3DGS methods subsequently rep-
+resented time-varying scenes with explicit Gaussian parti-
+cles whose positions, rotations, and scales evolve over time,
+enabling high-quality reconstruction with efficient render-
+ing [24, 27]. Most of these methods learn temporal de-
+formation directly from observed videos and are there-
+fore primarily designed for interpolation within the train-
+ing range. SC-GS [8] represents dynamic 3DGS using con-
+trol nodes and propagates their deformation to particles,
+while DGT [29] constructs graph-based representations of
+node trajectories to capture structured motion. Although
+these approaches provide efficient representations of dy-
+namic 3DGS, they do not explicitly model how physical
+states evolve according to physical laws, limiting their ap-
+plicability to reliable extrapolation.
+Physics-aware scene representations.
+Physics-aware
+methods incorporate motion variables or physical priors to
+improve extrapolation quality. NVFi [10] jointly learns a
+scene representation and a 3D velocity field, while Free-
+Gave [12] and TRACE [11] explicitly model particle veloc-
+ity and acceleration from multi-view observations. These
+approaches improve extrapolation by representing such
+kinematic quantities, but predict them without modeling
+the governing physical dynamics.
+ParticleGS [19] mod-
+els dense Gaussian particles with latent physical states
+and learns their continuous-time evolution, whereas Ne-
+HaD [18] constrains particle deformation using Hamilto-
+nian mechanics. However, these approaches still impose
+physical priors on visually fitted deformation fields rather
+than explicitly modeling the underlying Lagrangian dynam-
+ics. LagrangeGS [20] explicitly models the Lagrangian dy-
+namics of particles using an LNN governed by the Euler–
+Lagrange equations. For computational tractability, how-
+ever, it assumes independent-particle dynamics and ap-
+plies post-hoc alignment to consider relationships between
+neighboring particles; consequently, the resulting dynamics
+may not strictly follow Lagrangian dynamics. GraLagGS
+instead exploits an L-GNN for control nodes to model La-
+grangian dynamics while naturally considering the particle
+relationships via its graph structure. Another line of work
+represents dynamic 3DGS with explicit physical simulators
+such as Material Point Method (MPM) [7, 21]. These meth-
+ods simulate scene deformation under specified material
+properties and external conditions [15, 26]. While such sim-
+ulators provide strong physical priors, differentiable simu-
+lation can lead substantial computational costs. GraLagGS
+learns Lagrangian dynamics directly from observed trajec-
+tories without physical simulator.
+Lagrangian neural dynamics. Neural ordinary differential
+equations [2] provide a general framework for continuous-
+time dynamics but do not explicitly impose classical me-
+chanical structure. Hamiltonian Neural Networks [6] de-
+rive conservative dynamics through Hamilton’s equations,
+while LNN [3] learn the Lagrangian and derive state evolu-
+tion through the Euler–Lagrange equations. For interacting
+systems, L-GNN represent components as nodes and their
+interactions as edges, enabling coupled-dynamics model-
+ing [1].
+GraLagGS utilize L-GNNs for dynamic 3DGS
+through a lightweight graph construction including graph
+initialization and topology optimization.
+
+
+Figure 2. Overview of GraLagGS. Multi-view videos are first reconstructed as dynamic 3D Gaussians. Subsequently, control nodes are
+sampled from the dense Gaussian particles to construct an lightweight graph by our graph initialization and topology optimization. The
+resulting graph is evolved with L-GNN. The control-node dynamics is propagated to the particles to update their positions, rotations, and
+scales, along with the polar decomposition.
+3. Method
+3.1. Preliminaries
+3DGS. 3DGS [9] represents a scene as a set of explicit
+anisotropic 3D Gaussian particles.
+Each particle has its
+3D position, rotation, scale, opacity, and appearance, and is
+projected onto the image plane for differentiable splatting
+and alpha blending.
+This explicit representation enables
+high-quality novel-view synthesis with efficient rendering.
+We refer readers to Sec. 3-6 of [9] for further details.
+Lagrangian dynamics. In what follows, we omit the ex-
+plicit dependence on time t for notational simplicity, unless
+otherwise specified. Consider a system of M particles in
+three-dimensional space, where qi ∈R3 denotes the gener-
+alized coordinate of the i-th particle. We define the stacked
+coordinate q and velocity vectors ˙q as
+q =
+
+
+
+
+
+q1
+q2
+...
+qM
+
+
+
+
+∈R3M,
+˙q =
+
+
+
+
+
+˙q1
+˙q2
+...
+˙qM
+
+
+
+
+∈R3M.
+(1)
+Then, the Lagrangian L(q, ˙q) is defined as
+L(q, ˙q) = T(q, ˙q) −U(q),
+(2)
+where T(q, ˙q) and U(q) denote the kinetic and potential en-
+ergies, respectively. The Lagrangian dynamics of the sys-
+tem are governed by the Euler–Lagrange equation as
+d
+dt
+∂L
+∂˙q
+
+−∂L
+∂q = 0.
+(3)
+By expanding the total derivative in Eq. (3) and solving for
+the acceleration ¨q, the Lagrangian dynamics of the system
+can be represented as
+¨q =
+∂2L
+∂˙q2
+−1 ∂L
+∂q −∂2L
+∂˙q∂q ˙q
+
+.
+(4)
+Lagrangian graph neural network (L-GNN). Suppose
+the above-mentioned system is represented by a graph G,
+where each particle corresponds to a node in G and edges
+connect pairs of interacting nodes.
+In this situation, an
+L-GNN parameterizes the kinetic and potential energies,
+T(q, ˙q) and U(q), in Eq. (2) through node-wise and edge-
+wise functions [1], denoted as Tθ(q, ˙q; G) and Uϕ(q; G) with
+weight parameters θ and ϕ, respectively. Accordingly, the
+Lagrangian in Eq. (2) is extended to incorporate the graph
+structure as
+L(q, ˙q; G) = Tθ(q, ˙q; G) −Uϕ(q; G).
+(5)
+Suppose the system is represented by multiple graphs
+G1, . . . , GL. Then, Eq. (5) can be extended as
+L(q, ˙q; G) =
+L
+X
+l=1
+(Tθ(q, ˙q; Gl) −Uϕ(q; Gl)) .
+(6)
+Substituting Eq. (5) or Eq. (6) into Eq. (4) allows interac-
+tions encoded by the graph edges to be directly incorpo-
+rated into the Lagrangian dynamics. We use velocity-Verlet
+integration [22] to numerically integrate the resulting ac-
+celeration over discrete time steps and update the particle
+coordinates and velocities.
+3.2. GraLagGS Overview
+Task formulation. Let Iτ
+n denote an RGB image captured
+by the n-th camera at time τ. Given synchronized multi-
+view videos {Iτ
+n}N
+n=1 captured by N cameras over an ob-
+served time interval Tobs := [0, τmax], our goal is to re-
+construct the dynamic scene and render it from arbitrary
+viewpoints at a target time. We consider both interpolation
+within Tobs and extrapolation beyond it, (τmax, 3τmax].
+Brief Summary. The overall architecture of GraLagGS is
+illustrated in Fig. 2. Following LagrangeGS [20], we first
+obtain dense Gaussian particles and their trajectories from
+FreeGave [12]. Then, GraLagGS constructs a lightweight
+graph from control node, each associated with multiple par-
+ticles (see Sec. 3.3). After the construction, we train L-GNN
+and predict the control-node dynamics through time integra-
+tion (see Sec. 3.4). Finally, these trajectories are propagated
+to the original dense particles (see Sec. 3.5).
+
+
+Figure 3. Lightweight graph construction. Given dense Gaus-
+sian particles, we first construct Gnai, and shrink it to initial graph
+Gk
+ini based on network-Voronoi partitioning. We further optimize
+the topology by separating kinematically separated objects for
+Gl
+reg and merge redundant nodes in highly rigid regions for Gl
+opt.
+3.3. Lightweight graph construction
+Given the dense Gaussian particles obtained from Free-
+Gave [12], we first construct a naive graph, and then shrink
+it using our graph initialization and topology optimization.
+This results in a lightweight graph for achieving Lagrangian
+dynamics of the particles within a practical time.
+Graph initialization. We first regard Gaussian particles
+as graph nodes and construct a naive graph Gnai using
+Euclidean k-nearest-neighbor (kNN) connections (this pa-
+per uses k = 20), where an edge between a node pair
+is weighted by the Euclidean distance between the corre-
+sponding particles. Subsequently, we select some control
+nodes among the nodes in Gnai using farthest-point sam-
+pling (FPS). These control nodes are used as seeds for
+network-Voronoi partitioning [4], and we apply this parti-
+tioning to assign one Voronoi region for each node in Gnai.
+After the partitioning, we discard nodes and edges in Gnai
+except the control nodes and then add an edge to each pair
+of control nodes if their Voronoi regions are adjacent. We
+call this new graph “initial graph” and denote it as Gini.
+If Gnai contains multiple separated objects, the above pro-
+cess naturally produces multiple initial graphs, denoted as
+G1
+ini, G2
+ini, . . . , GK
+ini where K is the number of objects. These
+graphs are further refined by the topology optimization de-
+scribed below.
+Topology optimization. To separate spatially-adjacent but
+kinematically separated objects, we partition each initial
+graph Gk
+ini by evaluating its rigid-motion consistency with
+the control-node trajectories as depicted in Fig. 3.
+Let
+qτ
+i ∈R3 denote the position of the i-th control node at time
+τ. For the k-th initial graph Gk
+ini, we evaluate its rigidity
+erigid(Gk
+ini) that measures how well trajectories of all con-
+trol nodes in Gk
+ini can be explained by a single rigid trans-
+formation:
+erigid(Gk
+ini) =
+1
+|Tobs||Vk
+ini|
+X
+τ∈Tobs
+min
+R∈SO(3)
+P ∈R3
+X
+i∈Vk
+ini
+∥Rq0
+i +P−qτ
+i ∥2
+2,
+(7)
+where Vk
+ini denotes the set of control nodes in Gk
+ini. A small
+erigid indicates that Gk
+ini moves approximately as a rigid
+body, whereas a large erigid suggests that it may contain
+multiple kinematically separated objects. If erigid exceeds a
+threshold, we partition Gk
+ini into two graphs using 2-Means
+clustering on their spatial locations and trajectories, and re-
+move graph edges crossing the resulting partition (these re-
+moved graphs are used in Sec. 3.4). This procedure is recur-
+sively applied until each graph exhibits a small erigid below
+the threshold. We denote the resulting graphs with rigid
+bodies as G1
+rig, . . . , GL
+rig.
+We further apply a stricter threshold on Eq. (7) to each
+graph Gl
+rig
+∈
+{G1
+rig, . . . , GL
+rig} to identify highly rigid
+graphs. Within each graph, we sort the existing edges by
+their weights and merge the nodes connected by the short-
+est edges. The two endpoint nodes are replaced by a single
+merged node, whose position and velocity are obtained by
+averaging those of the original nodes. The connected edges
+of the original nodes are inherited by the merged node. This
+process reduces redundant control nodes in rigid regions,
+yielding the optimized lightweight graphs G1
+opt, . . . , GL
+opt.
+3.4. L-GNN optimization and losses
+We optimize GraLagGS in two stages: the first stage learns
+the L-GNN dynamics by distilling the control-node tra-
+jectories obtained from FreeGave, while the second stage
+improves visual reconstruction quality through multi-view
+photometric supervision.
+The losses used in these two
+stages are described below.
+Trajectory loss Ltraj. To learn the L-GNN dynamics from
+the trajectory of FreeGave, we constrain the control-node
+trajectories qτ
+i predicted by GraLagGS with the correspond-
+ing FreeGave trajectories ˆqτ
+i :
+Ltraj =
+1
+M|Tobs|
+X
+τ∈Tobs
+M
+X
+i=1
+qi
+τ −ˆqi
+τ
+
+2
+2 ,
+(8)
+Rigid loss Lrig. To train GraLagGS with the as-rigid-as-
+possible (ARAP) prior, inspired from [8], we regularize
+each optimized graph Gl
+opt with rigid loss Lrig:
+Lrig = 1
+L
+L
+X
+l=1
+1
+|Treg||Vl|
+X
+τ∈Treg
+min
+R∈SO(3)
+P ∈R3
+X
+i∈Vl
+Rq0
+i + P −qτ
+i
+2
+2 ,
+(9)
+where Vl denotes the set of control nodes in Gl
+opt, and Treg
+denotes the rollout interval for structural regularization.
+Holonomic loss Lhol. Although topology optimization in
+Sec. 3.3 partitions non-rigid regions, some separated re-
+gions may exhibit semi-rigid motion with approximately
+preserved relative distances. We therefore impose a holo-
+nomic constraint on the corresponding removed edges to
+prevent them from drifting apart. Let Ecut denote the set of
+edges removed during the graph partitioning of the topology
+optimization. For each node pair (i, j) ∈Ecut, we measure
+
+
+Table 1. Short-term extrapolation performance on three dynamic-scene benchmarks. Best, second-best, and third-best results are high-
+lighted in red, blue, and bold, respectively. GraLagGS consistently improves upon LagrangeGS across all datasets and metrics.
+Dynamic Object Dataset
+Dynamic Indoor Scene Dataset
+NVIDIA Dynamic Scene
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+T-NeRF [17]
+13.818
+0.739
+0.324
+22.242
+0.700
+0.363
+21.120
+0.707
+0.358
+D-NeRF [17]
+14.660
+0.737
+0.312
+20.791
+0.692
+0.349
+20.633
+0.709
+0.327
+NSFF [13]
+-
+-
+-
+24.163
+0.795
+0.289
+-
+-
+-
+TiNeuVox [5]
+19.612
+0.940
+0.073
+21.029
+0.770
+0.281
+24.556
+0.863
+0.215
+NVFi [10]
+27.594
+0.972
+0.036
+29.745
+0.876
+0.204
+28.462
+0.876
+0.214
+DefGS [27]
+19.849
+0.949
+0.045
+21.380
+0.819
+0.188
+24.240
+0.895
+0.140
+TRACE [11]
+31.597
+0.987
+0.009
+34.824
+0.965
+0.054
+29.341
+0.933
+0.074
+FreeGave [12]
+31.987
+0.990
+0.007
+35.019
+0.966
+0.051
+27.250
+0.918
+0.086
+LagrangeGS [20]
+28.940
+0.977
+0.020
+33.097
+0.955
+0.059
+26.332
+0.920
+0.087
+GraLagGS
+29.593
+0.978
+0.016
+35.544
+0.963
+0.052
+29.392
+0.934
+0.071
+the temporal variation of its relative distance as
+ehol(i, j) =
+1
+|Tobs|
+X
+τ∈Tobs
+ dτ
+ij −d0
+ij
+2 ,
+(10)
+where dτ
+ij = ∥qτ
+i −qτ
+j ∥2. For each edge (i, j), we set whol
+ij
+=
+1 if ehol(i, j) is under the given threshold as the holonomic
+edge and whol
+ij
+= 0 otherwise. The holonomic loss Lhol is
+described as
+Lhol =
+1
+|Treg|
+X
+τ∈Treg
+P
+(i,j)∈Ecut whol
+ij
+ dτ
+ij −d0
+ij
+2
+P
+(i,j)∈Ecut whol
+ij
+,
+(11)
+Photometric loss Lpho. To improve the visual reconstruc-
+tion quality, we supervise the rendered images using multi-
+view observations. For arbitrary images x1 and x2, we first
+define the photometric residual as
+ℓpho(x1, x2) = (1−λssim)∥x1−x2∥1+λssim (1 −SSIM(x1, x2)) ,
+(12)
+where λssim balances the ℓ1 and SSIM terms,
+and
+SSIM(·, ·) denotes the Structural Similarity Index Measure
+(SSIM) [23]. We then compute the photometric loss Lpho
+between each observed video frame Iτ
+n and its correspond-
+ing rendered image ˆIτ
+n from GraLagGS:
+Lpho =
+1
+N|Tobs|
+X
+τ∈Tobs
+N
+X
+n=1
+ℓphoto(ˆIτ
+n, Iτ
+n).
+(13)
+Each stage objective. The first-stage objective is
+Lstage1 = Ltraj + λrigLrig + λholLhol.
+(14)
+While Ltraj is evaluated only within the observed interval,
+Lrig and Lhol are also applied to extended rollouts to im-
+prove long-term stability. The weighting coefficients λrig
+and λhol control the contributions of the rigid and holo-
+nomic regularization, respectively. The second-stage objec-
+tive is described as
+Lstage2 = Lpho + λrigLrig + λholLhol.
+(15)
+During this stage, the scene representation is jointly refined
+under photometric supervision.
+Table 2.
+Long-term geometric stability on the Fan scene mea-
+sured by temporal changes in foreground extent. GraLagGS sup-
+presses long-term degradation without post-hoc alignment of La-
+grangeGS.
+Method
+Constraint
+0.0 −0.5
+0.5 −1.0
+1.0 −1.5
+1.5 −2.0
+FreeGave [12]
+-
+1.92
+1.46
+6.41
+9.40
+LagrangeGS [20]
+✓
+1.95
+1.25
+2.63
+1.40
+GraLagGS
+-
+1.98
+1.30
+3.54
+2.83
+Model optimization. For each optimized graph Gl
+opt, the
+L-GNN computes the kinetic and potential energies accord-
+ing to Eq. (6), yielding the corresponding Lagrangian. The
+control-node accelerations are then derived from the La-
+grangian and integrated using the velocity-Verlet integra-
+tion [22] to obtain the trajectories used in the losses above.
+3.5. Particle motion propagation
+SC-GS [8] represents the scene dynamics with the posi-
+tion, rotation, and scale of each control node, which are di-
+rectly predicted by a deformation network and propagated
+to Gaussian particles through weighted blending. However,
+the control-node rotation and scale mainly describe visual
+deformation and have limited physical meaning as indepen-
+dent dynamical states. Therefore, GraLagGS models only
+the node position dynamics with the L-GNN and derives the
+rotation and scale from the predicted positions. Specifically,
+we estimate the local deformation of each control node from
+the relative motion of its neighboring nodes and decompose
+it into rotation and scale using polar decomposition. These
+derived quantities are then propagated to the Gaussian par-
+ticles as following to [8].
+4. Experiments
+We evaluate GraLagGS from both reconstruction and
+physics-based perspectives. Sec. 4.1 describes the experi-
+mental setup, including datasets, baselines, and implemen-
+tation details. Sec. 4.2 evaluates reconstruction quality dur-
+ing short-term and long-term extrapolations. Sec. 4.3 eval-
+uates physics-based editing, including time reversal and
+
+
+Figure 4.
+Visual comparison of extrapolation on the Dynamic Object (Fan), Dynamic Indoor Scene (Factory), and NVIDIA Dynamic
+Scene (Skating) benchmarks. Ground-truth frames are available only within the observed interval. FreeGave progressively suffers from
+geometric collapse, while LagrangeGS alleviates collapse but still exhibits noticeable geometric distortion in challenging scenes. In
+contrast, GraLagGS better preserves the scene geometry over long rollouts by modeling interactions between neighboring control nodes
+directly within the learned Lagrangian dynamics.
+counterfactual manipulation. Sec. 4.4 analyzes the effect
+of the optimized graph both quantitatively and visualy. Fi-
+nally, Secs. 4.5 and 4.6 present ablation studies and limita-
+tions, respectively.
+4.1. Experimental setup
+Datasets. We evaluate GraLagGS on three benchmarks:
+Dynamic Object [10], Dynamic Indoor Scene [10], and
+NVIDIA Dynamic Scene [28]. The Dynamic Object dataset
+contains six scenes exhibiting both rigid and deformable
+motions, while the Dynamic Indoor Scene dataset con-
+tains four scenes with multiple rigid objects moving against
+static backgrounds. To further evaluate our method on real-
+world dynamic scenes, we use the NVIDIA Dynamic Scene
+dataset, which contains diverse dynamic motions captured
+by a synchronized multi-camera system. For all datasets,
+we train on the observed temporal interval and evaluate fu-
+ture extrapolation beyond the training range.
+Baselines.
+We compare GraLagGS with representative
+dynamic-scene reconstruction and extrapolation methods.
+The deformation-based baselines include T-NeRF [17], D-
+NeRF [17], NSFF [13], and DefGS [27]. The physics-aware
+
+
+Figure 5. Physics-based manipulation. Comparison of LagrangeGS and GraLagGS under backward integration (t = −1.0, −0.5),
+forward rollout (t = 0.0, 0.5, 1.0), and counterfactual editing by scaling the learned potential energy (U × 0.5 and U × 0.25). GraLagGS
+retains the backward-integration and counterfactual-editing capabilities of LagrangeGS.
+baselines include NVFi [10], TRACE [11], FreeGave [12],
+and LagrangeGS [20].
+Evaluation metrics.
+For short-term extrapolation with
+available ground-truth images, we evaluate rendering qual-
+ity using Peak Signal-to-Noise Ratio (PSNR), Structural
+Similarity Index Measure (SSIM), and Learned Perceptual
+Image Patch Similarity (LPIPS). For long-term extrapola-
+tion, where ground-truth images are unavailable, we assess
+geometric stability using temporal changes in the rendered
+foreground extent, which indicate progressive expansion or
+collapse of the reconstructed scene.
+Implementation details. GraLagGS uses trajectories esti-
+mated by FreeGave [12] as supervision for control-node tra-
+jectory distillation. All experiments are conducted on a sin-
+gle NVIDIA DGX Spark. Detailed network architectures,
+optimization hyperparameters, graph-construction settings,
+and topology-optimization thresholds are provided in the
+supplementary material.
+4.2. Extrapolation
+We evaluate extrapolation quality by rolling out each
+method beyond the observed interval.
+Tab. 1 reports
+PSNR, SSIM, and LPIPS for short-term extrapolation.
+GraLagGS consistently outperforms LagrangeGS across all
+three benchmarks and all evaluation metrics. In particu-
+lar, GraLagGS improves PSNR over LagrangeGS by 0.65,
+2.45, and 3.06 dB on each dataset, respectively. GraLagGS
+also achieves the best PSNR on Dynamic Indoor Scene and
+the best performance across all three metrics on NVIDIA
+Dynamic Scene. The NVIDIA Dynamic Scene dataset pro-
+vides relatively sparse-view observations, the Lagrangian
+and graph-based constraints of GraLagGS provide effective
+regularization and enable state-of-the-art performance.
+For long-term extrapolation, ground-truth images are un-
+available; we therefore evaluate geometric stability.
+As
+shown in Tab. 2, FreeGave exhibits rapidly increasing ge-
+ometric distortion during extended rollout, whereas both
+Lagrangian approaches substantially suppress this degra-
+dation. LagrangeGS achieves the strongest geometric sta-
+bility by imposing a global-rigid alignment, under which
+geometric preservation is explicitly enforced. In contrast,
+GraLagGS substantially suppresses long-term geometric
+degradation without imposing such a global rigidity con-
+straint, demonstrating that stable scene structure can emerge
+from the learned graph-structured Lagrangian dynamics.
+Fig. 4 further illustrates the long-term extrapolation be-
+havior across the three benchmarks.
+FreeGave progres-
+sively suffers from geometric collapse, while LagrangeGS
+suppresses collapse but still exhibits noticeable geometric
+distortion in challenging scenes.
+In contrast, GraLagGS
+preserves the geometry during long-term extrapolation by
+considering the particle relationships via its graph structure
+directly in the learned Lagrangian dynamics, without rely-
+ing on post-hoc alignment.
+4.3. Physics-based editing
+Since GraLagGS, like LagrangeGS, explicitly models scene
+dynamics within a Lagrangian framework, it is expected
+to retain the same physics-based manipulation capabili-
+ties. We therefore evaluate time reversal and counterfactual
+physics editing.
+Time reversal.
+Following LagrangeGS, we validate the
+time-reversal capability of GraLagGS by rolling out the
+learned L-GNN dynamics backward using a negative time
+step −∆t. As shown in Fig. 5, GraLagGS produces coher-
+ent past states while preserving the learned graph structure
+and interactions.
+Counterfactual physics-based editing.
+Following La-
+grangeGS, we evaluate counterfactual physics-based edit-
+ing by directly rescaling the learned potential energy U at
+inference time. As shown in Fig. 5, changing the scaling
+factor alters the resulting motion without retraining, con-
+firming that GraLagGS retains the editable physical dynam-
+ics of LagrangeGS while modeling interactions through the
+graph structure.
+
+
+Table 3.
+Quantitative comparison of graph representations. The
+control-node representation substantially reduces graph size and
+the memory required for BPTT rollout training, while topology
+optimization further removes redundant nodes and edges.
+Graph
+# Nodes
+# Edges
+Parameter
+Memory
+naive graph
+47640
+198035
+1110175
+∼1 TB
+Initial graph
+133
+351
+74039
+1.88 GB
+Optimized graph
+31
+46
+71791
+0.31 GB
+Figure 6.
+Comparison of graph representations on the Dy-
+namic Object (Telescope) and Dynamic Indoor Scene (Chess-
+board) scenes. A naive graph requires tens of thousands of Gaus-
+sian particles as nodes, whereas the initial graph reduces the rep-
+resentation to approximately 102 nodes. Our topology optimiza-
+tion further removes redundant nodes, yielding a substantially
+lightweight graph for L-GNN.
+4.4. Analysis of graph construction
+We compare three graph representations: (i) a naive graph
+that treats each Gaussian particle as a node, (ii) the control-
+node graph constructed using graph initialization, and (iii)
+the optimized graph after topology optimization. As shown
+in Tab. 3, the naive graph contains 47,640 nodes and
+198,035 edges and requires approximately 1 TB of memory
+for back propagation through time (BPTT) rollout during
+training, making direct particle-wise L-GNN modeling im-
+practical. The initial graph representation reduces the graph
+to 133 nodes and 351 edges, lowering the BPTT memory
+requirement to 1.88 GB. Topology optimization further re-
+duces the graph to 31 nodes and 46 edges, requiring only
+0.31 GB. Fig. 6 qualitatively shows that redundant nodes
+are aggressively removed from coherently moving regions.
+4.5. Ablation Study
+We evaluate the three main components of GraLagGS in
+Tab. 4: graph initialization (Sec. 3.3), interaction modeling
+in the L-GNN potential (Sec. 3.1), and topology optimiza-
+tion (Sec. 3.3). For w/o graph init., we replace our graph
+initialization with a conventional Euclidean distance-based
+graph initialization. For w/o interaction potential, we re-
+Table 4.
+Ablation study of the main components of GraLagGS.
+We evaluate the effects of our graph initialization, interaction mod-
+eling in the L-GNN potential, and our topology optimization.
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+w/o graph init.
+22.164
+0.958
+0.041
+w/o interaction potential
+28.325
+0.958
+0.019
+w/o topology optim.
+29.460
+0.975
+0.016
+GraLagGS
+29.593
+0.978
+0.016
+move the interaction potential in L-GNN, preventing neigh-
+boring control nodes from directly influencing each other
+through the learned Lagrangian dynamics. For w/o topol-
+ogy optim., we keep the initial graph topology without our
+topology optimization. Replacing the our graph initializa-
+tion causes the largest performance degradation, indicating
+that avoiding spurious edges between spatially-adjacent but
+separated objects is critical for accurate dynamics. Remov-
+ing the interaction potential also degrades all metrics, con-
+firming the importance of explicitly modeling interactions
+between neighboring control nodes within the Lagrangian
+dynamics. Our topology optimization produces a smaller
+but consistent improvement in extrapolation quality, as well
+as the memory efficiency in Tab. 3. The full GraLagGS
+achieves the best overall performance.
+4.6. Limitations
+GraLagGS currently relies on control-node trajectories de-
+rived from a pre-trained FreeGave, making the learned dy-
+namics dependent on the quality of its estimated geome-
+try and dynamics. Reducing this dependence, for exam-
+ple by jointly learning the 3DGS and its physical dynamics
+without relying on pre-computed trajectories, is an impor-
+tant direction for future work. In addition, the optimized
+graph is computed from videos within the observed-time
+range and fixed during extrapolation. Extending GraLagGS
+to dynamically update its graph during extrapolation would
+enable modeling of previously unseen contacts, collisions,
+and topology changes, providing a more flexible represen-
+tation of physical interactions.
+5. Conclusion
+We presented GraLagGS that exploits a L-GNN to model
+Lagrangian dynamics while naturally considering the par-
+ticle relationships. For computational tractability, we con-
+struct a lightweight graph through our graph initialization
+and topology optimization. Experiments demonstrate that
+GraLagGS improves reconstruction quality during extrapo-
+lation on three dynamics-scene benchmarks, while also sup-
+porting time reversal and counterfactual physics-based edit-
+ing.
+
+
+References
+[1] Ravinder Bhattoo, Sayan Ranu, and NM Krishnan. Learning
+articulated rigid body dynamics with lagrangian graph neural
+network. NeurIPS, 35:29789–29800, 2022. 1, 2, 3, 10
+[2] Ricky TQ Chen, Yulia Rubanova, Jesse Bettencourt, and
+David K Duvenaud. Neural ordinary differential equations.
+NeurIPS, 31, 2018. 2
+[3] Miles Cranmer, Sam Greydanus, Stephan Hoyer, Peter
+Battaglia, David Spergel, and Shirley Ho. Lagrangian neural
+networks. arXiv preprint arXiv:2003.04630, 2020. 1, 2
+[4] Martin Erwig. The graph Voronoi diagram with applications.
+Networks, 36(3):156–163, 2000. 2, 4
+[5] Jiemin Fang, Taoran Yi, Xinggang Wang, Lingxi Xie, Xi-
+aopeng Zhang, Wenyu Liu, Matthias Nießner, and Qi Tian.
+Fast dynamic radiance fields with time-aware neural voxels.
+SIGGRAPH Asia, 1–9, 2022. 5
+[6] Samuel Greydanus, Misko Dzamba, and Jason Yosinski.
+Hamiltonian neural networks. NeurIPS, 32, 2019. 2
+[7] Yuanming Hu, Jiancheng Liu, Andrew Spielberg, Joshua B
+Tenenbaum, William T Freeman, Jiajun Wu, Daniela Rus,
+and Wojciech Matusik. Chainqueen: A real-time differen-
+tiable physical simulator for soft robotics. ICRA, 6265–6271,
+2019. 2
+[8] Yi-Hua Huang, Yang-Tian Sun, Ziyi Yang, Xiaoyang Lyu,
+Yan-Pei Cao, and Xiaojuan Qi. SC-GS: Sparse-controlled
+gaussian splatting for editable dynamic scenes.
+CVPR,
+4220–4230, 2024. 2, 4, 5, 11
+[9] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+George Drettakis, et al. 3D Gaussian Splatting for Real-Time
+Radiance Field Rendering. ACM ToG, 42(4):139–1, 2023. 1,
+3
+[10] Jinxi Li, Ziyang Song, and Bo Yang. NVFi: Neural Veloc-
+ity Fields for 3D Physics Learning from Dynamic Videos.
+NeurIPS, 36:34723–34751, 2023. 2, 5, 6, 7
+[11] Jinxi Li, Ziyang Song, and Bo Yang.
+TRACE: Learning
+3D Gaussian Physical Dynamics from Multi-view Videos.
+ICCV, 8820–8829, 2025. 1, 2, 5, 7
+[12] Jinxi Li, Ziyang Song, Siyuan Zhou, and Bo Yang. Free-
+Gave: 3D Physics Learning from Dynamic Videos by Gaus-
+sian Velocity. CVPR, 12433–12443, 2025. 1, 2, 3, 4, 5, 7,
+10
+[13] Zhengqi Li, Simon Niklaus, Noah Snavely, and Oliver Wang.
+Neural scene flow fields for space-time view synthesis of dy-
+namic scenes. CVPR, 6498–6508, 2021. 5, 6
+[14] Zhengqi Li, Qianqian Wang, Forrester Cole, Richard Tucker,
+and Noah Snavely. DynIBaR: Neural Dynamic Image-Based
+Rendering. CVPR, 4273–4284, 2023. 1, 2
+[15] Fangfu Liu, Hanyang Wang, Shunyu Yao, Shengjun Zhang,
+Jie Zhou, and Yueqi Duan. Physics3d: Learning physical
+properties of 3d gaussians via video diffusion. arXiv preprint
+arXiv:2406.04338, 2024. 2
+[16] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing Scenes as Neural Radiance Fields for View
+Synthesis.
+Communications of the ACM, 65(1):99–106,
+2021. 2
+[17] Albert Pumarola, Enric Corona, Gerard Pons-Moll, and
+Francesc Moreno-Noguer. D-NeRF: Neural Radiance Fields
+for Dynamic Scenes. CVPR, 10318–10327, 2021. 1, 2, 5, 6
+[18] Hai-Long Qin, Sixian Wang, Guo Lu, and Jincheng Dai.
+Neural Hamiltonian Deformation Fields for Dynamic Scene
+Rendering. SIGGRAPH Asia, 1–11, 2025. 2
+[19] Jinsheng Quan, Qiaowei Miao, Yichao Xu, Zizhuo Lin, Ying
+Li, Wei Yang, Zhihui Li, and Yawei Luo.
+ParticleGS:
+Learning Neural Gaussian Particle Dynamics from Videos
+for Prior-free Physical Motion Extrapolation. arXiv preprint
+arXiv:2505.20270, 2025. 2
+[20] Shogo Sato, Takuhiro Kaneko, Shoichiro Takeda, Tomoy-
+asu Shimada, Riku Inoue, Kazuhiko Murasaki, and Ryuichi
+Tanida.
+LagrangeGS: Non-Conservative Lagrangian Sys-
+tem on Dynamic 3D Gaussian Splatting.
+arXiv preprint
+arXiv:2608.22773, 2026. 1, 2, 3, 5, 7
+[21] Deborah Sulsky, Zhen Chen, and Howard L Schreyer.
+A
+particle method for history-dependent materials. Computer
+methods in applied mechanics and engineering, 118(1-2):
+179–196, 1994. 2
+[22] William C Swope, Hans C Andersen, Peter H Berens, and
+Kent R Wilson. A computer simulation method for the calcu-
+lation of equilibrium constants for the formation of physical
+clusters of molecules: Application to small water clusters.
+The Journal of chemical physics, 76(1):637–649, 1982. 3, 5
+[23] Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P
+Simoncelli. Image quality assessment: from error visibility
+to structural similarity. TIP, 13(4):600–612, 2004. 5
+[24] Guanjun Wu, Taoran Yi, Jiemin Fang, Lingxi Xie, Xiaopeng
+Zhang, Wei Wei, Wenyu Liu, Qi Tian, and Xinggang Wang.
+4D Gaussian Splatting for Real-Time Dynamic Scene Ren-
+dering. CVPR, 20310–20320, 2024. 1, 2
+[25] Shanshan Xiao, Jiawei Zhang, and Yifa Tang.
+Gen-
+eralized lagrangian neural networks.
+arXiv preprint
+arXiv:2401.03728, 2024. 1
+[26] Tianyi Xie, Zeshun Zong, Yuxing Qiu, Xuan Li, Yutao Feng,
+Yin Yang, and Chenfanfu Jiang.
+Physgaussian: Physics-
+integrated 3d gaussians for generative dynamics.
+CVPR,
+4389–4398, 2024. 2
+[27] Ziyi Yang, Xinyu Gao, Wen Zhou, Shaohui Jiao, Yuqing
+Zhang, and Xiaogang Jin.
+Deformable 3D Gaussians for
+High-Fidelity Monocular Dynamic Scene Reconstruction.
+CVPR, 20331–20341, 2024. 1, 2, 5, 6
+[28] Jae Shin Yoon, Kihwan Kim, Orazio Gallo, Hyun Soo Park,
+and Jan Kautz. Novel view synthesis of dynamic scenes with
+globally coherent depths from a monocular camera. CVPR,
+5335–5344, 2020. 6
+[29] Mingtong Zhang, Kaifeng Zhang, and Yunzhu Li. Dynamic
+3D Gaussian Tracking for Graph-Based Neural Dynamics
+Modeling. CoRL, 2024. 2
+
+
+GraLagGS: Physics-Aware Graph Lagrangian Dynamics
+for Predictive 3D Gaussian Splatting
+Supplementary Material
+Contents
+A. Additional Implementation Details . . . . . . . . . . . . . . . . . 10
+B. Additional Results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .12
+A. Additional Implementation Details
+A.1. L-GNN Architecture
+Overview.
+As described in the main paper, GraLagGS
+models the Lagrangian dynamics using an L-GNN [1]. The
+L-GNN consists of two GNNs, referred to as the potential-
+energy GNN (PE-GNN) and kinetic-energy GNN (KE-
+GNN), which predict the potential and kinetic energies, re-
+spectively. We compute the Lagrangian from these energies
+as Eq. (6). Both networks share the same basic architec-
+ture but process different state variables corresponding to
+the potential and kinetic terms.
+Input features and pre-processing. For a control node i,
+the L-GNN receives its position qi and velocity ˙qi. For an
+edge (i, j), we define the relative position ∆qij and velocity
+∆˙qij as
+∆qij = qi −qj,
+∆˙qij = ˙qi −˙qj.
+(16)
+We further define the velocity-related edge feature ωij as
+ωij = ∆qij × ∆˙qij.
+(17)
+The node and edge features are independently mapped to
+latent representations using MLPs fnode and fedge, respec-
+tively. For the PE-GNN, the initial node and edge embed-
+dings are given by
+h0
+i = σ(fnode(qi)) ,
+h0
+ij = σ(fedge(∆qij)) ,
+(18)
+where h0
+i and h0
+ij denote the initial latent representations of
+node i and edge (i, j), respectively. The KE-GNN instead
+uses ˙qi and ωij as the corresponding node and edge inputs.
+Here, σ(·) denotes the SquarePlus activation function.
+Message passing. The latent node and edge representa-
+tions are iteratively updated through message passing over
+the graph. Let hl
+i and hl
+ij denote the latent representations
+of node i and edge (i, j) at the l-th message-passing layer,
+respectively. The edge representation is first updated using
+the representations of its two endpoint nodes:
+hl+1
+ij
+= σ
+ f l
+E
+ hl
+ij + Wl
+E[hl
+i∥hl
+j]
+
+,
+(19)
+where f l
+E denotes the edge-update MLP, Wl
+E is a learnable
+linear transformation, and ∥denotes concatenation.
+The
+node representation is then updated by aggregating infor-
+mation from its incident edges:
+hl+1
+i
+= σ
+
+f l
+V
+
+hl
+i +
+X
+j∈Ni
+Wl
+Vhl
+ij
+
+
+
+,
+(20)
+where Ni denotes the set of neighboring nodes connected
+to node i, f l
+V denotes the node-update MLP, and Wl
+V is a
+learnable linear transformation. This message-passing op-
+eration allows the predicted energy to depend on the states
+of neighboring nodes through the graph topology.
+Potential and kinetic energy prediction. After message
+passing, the resulting latent representations are mapped to
+scalar energy contributions and aggregated over each graph.
+The PE-GNN and KE-GNN therefore output the graph-wise
+potential energy Uϕ and kinetic energy Tθ, respectively,
+which are used to compute the Lagrangian in Eq. (6) and
+node acceleration in Eq. (4).
+Network configuration. We follow the architecture and
+publicly available implementation1 of L-GNN [1].
+The
+node and edge features are projected to 5-dimensional la-
+tent representations, and each message-passing MLP con-
+tains one hidden layer with 10 units. SquarePlus is used for
+the nonlinear activation functions.
+A.2. Lightweight Graph Construction
+In this subsection, we first briefly revisit the lightweight
+graph construction described in the main paper, and then
+provide the implementation details and parameter settings
+that were omitted due to the space limitation. We organize
+the description according to the two main processes, graph
+initialization and topology optimization.
+Overview. We first prepare the dense Gaussian particles
+obtained from FreeGave [12]. We regard these particles as
+graph nodes and construct a naive graph Gnai by connecting
+each node to its Euclidean k-nearest neighbors with edges.
+We then sample control nodes from Gnai and construct
+an initial graph Gini by introducing edges between control
+nodes based on network-Voronoi partitioning. To separate
+spatially adjacent but kinematically distinct objects, we par-
+tition each Gini according to the rigid-motion consistency
+of the observed control-node trajectories. Finally, we merge
+redundant control nodes in highly rigid regions to obtain the
+optimized graph Gopt. The overall procedure is illustrated
+in Fig. 3.
+1https : / / github . com / M3RG - IITD / rigid _ body _
+dynamics_graph
+
+
+Table A. Scene-dependent parameters for lightweight graph con-
+struction.
+Scene
+Initial nodes
+Max. regions
+Merge ratio
+τhol
+Telescope
+100
+20
+0.5
+0.01
+Bat
+100
+20
+0.5
+0.01
+Whale
+100
+20
+0.5
+0.01
+Shark
+100
+20
+0.5
+0.01
+Fan
+200
+30
+0.3
+0.15
+Falling Ball
+200
+30
+0.3
+0.15
+Indoor scenes
+200
+30
+0.3
+0.15
+NVIDIA scenes
+200
+30
+0.3
+0.15
+Graph initialization. For graph initialization, FPS is ap-
+plied to the dynamic Gaussian particles at the canonical
+time t = 0 to select the control nodes. The number of
+control nodes is set to either 100 or 200 depending on the
+scene, as summarized in Tab. A. For network-Voronoi parti-
+tioning, we compute the shortest-path distance from all con-
+trol nodes to the Gaussian particles using multi-source Dijk-
+stra on the weighted graph, where each edge is weighted by
+the Euclidean distance between its endpoint particles. Each
+Gaussian particle is assigned to the control node with the
+shortest graph distance.
+An edge is then introduced be-
+tween two control nodes if at least one edge of the dense
+graph crosses their corresponding Voronoi regions.
+Topology optimization.
+Topology optimization is per-
+formed using the node trajectories from FreeGave.
+For
+graph partitioning, the rigidity threshold is automatically
+determined from the trajectory noise level as
+τrig = clamp(5ϵ, 0.005, 0.4),
+(21)
+where ϵ denotes the trajectory noise estimated from local
+Kabsch residuals.
+For 2-Means clustering, we concate-
+nate the normalized canonical positions and temporal dis-
+placements of the control nodes, with the trajectory feature
+weighted by 2.0. Topology refinement is performed every
+300 iterations between iterations 1500 and 4000. For node
+merging, only regions whose rigidity error is below 0.9τrig
+are considered highly rigid. Within each such region, short
+edges are successively contracted while respecting the min-
+imum node count and reduction ratio specified in Tab. A.
+Edges removed during graph partitioning are retained for
+holonomic regularization when their relative edge-length
+variation is below the corresponding threshold τhol. The
+scene-dependent parameters used for graph initialization
+and topology optimization are summarized in Tab. A.
+A.3. Training and Optimization
+As described in the main paper, GraLagGS is optimized in
+two stages. Stage 1 performs trajectory distillation for 5,000
+iterations, followed by Stage 2 photometric fine-tuning for
+20,000 iterations.
+We use Adam for optimization.
+The
+learning rate of the L-GNN parameters is initialized to
+8.0×10−4 and decayed to 1.6×10−6 using a delayed expo-
+nential schedule. Gradient clipping with a maximum norm
+of 1.0 is applied throughout training. The loss weights are
+set to λrig = 2.0 and λhol = 1.0 in Stage 1, and λrig = 0.2
+and λhol = 0.1 in Stage 2. For the photometric loss, we
+set λssim = 0.2. The rigid and holonomic regularizations
+are disabled during the first 1,000 iterations and linearly in-
+creased to their target weights over the subsequent 1,500
+iterations. The integration step ∆t is set to the temporal
+interval between consecutive teacher frames. For the ex-
+tended rollout used for structural regularization, we set the
+upper bound of Treg to 2.0. In Stage 1, only the L-GNN
+and node-related parameters are optimized while the Gaus-
+sian representation is fixed. In Stage 2, the L-GNN con-
+tinues to be optimized together with the Gaussian position,
+appearance, opacity, scale, and rotation parameters. Gaus-
+sian densification is disabled during this stage.
+A.4. Particle Motion Propagation
+As described in the main paper, GraLagGS predicts only the
+positions of the control nodes using the L-GNN, while their
+rotations and scales are derived from the predicted node po-
+sitions. Here, we describe the local-deformation estimation
+and polar decomposition used for this propagation.
+For each control node i, we estimate a local deformation
+gradient Fτ
+i ∈R3×3 from the relative positions of its neigh-
+boring nodes. Let Ni denote the neighboring control nodes
+of node i in the optimized graph, and let q0
+i and qτ
+i denote
+its canonical and predicted positions, respectively. The de-
+formation gradient is obtained by minimizing
+Fτ
+i = arg min
+F
+X
+j∈Ni
+(qτ
+j −qτ
+i ) −F(q0
+j −q0
+i )
+2
+2 ,
+(22)
+We then apply polar decomposition to the estimated local
+deformation gradient:
+Fτ
+i = Rτ
+i Sτ
+i ,
+(23)
+where Rτ
+i ∈SO(3) represents the local rotation and Sτ
+i
+is a symmetric positive-semidefinite matrix representing
+the local stretch.
+In practice, we compute the decom-
+position through the singular value decomposition Fτ
+i =
+Uτ
+i Στ
+i (Vτ
+i )⊤and obtain
+Rτ
+i = Uτ
+i (Vτ
+i )⊤,
+Sτ
+i = Vτ
+i Στ
+i (Vτ
+i )⊤.
+(24)
+The resulting translation, rotation, and local stretch of the
+control nodes are then propagated to the dense Gaussian
+particles through the weighted blending used in SC-GS [8].
+Accordingly, GraLagGS updates the Gaussian positions us-
+ing the predicted control-node trajectories, while their ro-
+tations and scales are updated from the locally estimated
+deformation without introducing additional dynamical vari-
+ables.
+
+
+Table B. Per-scene short-term extrapolation results on the Dynamic Object dataset, Dynamic Indoor Scene dataset.
+Dynamic Object (Fan)
+Dynamic Object (Telescope)
+Dynamic Object (Falling-ball)
+Dynamic Object (Bat)
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+FreeGave
+32.393
+0.986
+0.009
+40.401
+0.998
+0.002
+38.321
+0.997
+0.003
+27.235
+0.982
+0.013
+LagrangeGS
+33.908
+0.984
+0.014
+29.939
+0.977
+0.009
+40.862
+0.996
+0.005
+21.956
+0.969
+0.037
+GraLagGS
+29.939
+0.978
+0.016
+28.086
+0.968
+0.014
+40.437
+0.995
+0.005
+24.376
+0.974
+0.027
+Dynamic Object (Shark)
+Dynamic Object (Whale)
+NVIDIA Dynamic Scene (Skating)
+NVIDIA Dynamic Scene (Truck)
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+FreeGave
+29.236
+0.990
+0.005
+28.950
+0.989
+0.009
+26.486
+0.920
+0.095
+28.015
+0.915
+0.076
+LagrangeGS
+21.991
+0.963
+0.031
+24.983
+0.974
+0.022
+25.705
+0.933
+0.089
+26.958
+0.907
+0.086
+GraLagGS
+27.037
+0.977
+0.018
+27.683
+0.978
+0.017
+29.428
+0.943
+0.073
+29.356
+0.925
+0.070
+Dynamic Indoor (Dark room)
+Dynamic Indoor (Chessboard)
+Dynamic Indoor (Factory)
+Dynamic Indoor (Dining)
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+PSNR↑
+SSIM↑
+LPIPS↓
+FreeGave
+36.458
+0.963
+0.062
+35.016
+0.970
+0.044
+35.765
+0.966
+0.048
+32.838
+0.963
+0.048
+LagrangeGS
+35.409
+0.958
+0.067
+32.935
+0.939
+0.052
+34.067
+0.958
+0.054
+29.976
+0.947
+0.064
+GraLagGS
+36.805
+0.960
+0.065
+35.861
+0.973
+0.041
+34.711
+0.958
+0.051
+34.798
+0.960
+0.051
+B. Additional Results
+Detailed quantitative results. We provide per-scene short-
+term extrapolation results corresponding to the dataset-level
+results reported in the main paper. Tab. B reports PSNR,
+SSIM, and LPIPS for the six Dynamic Object scenes, four
+Dynamic Indoor Scene scenes, and two NVIDIA dynamic
+scenes. The per-scene results provide a more detailed com-
+parison between FreeGave, LagrangeGS, and GraLagGS,
+and confirm the overall trend reported in the main paper.
+Additional visual results. Figs. A to C provide additional
+extrapolation results on all evaluated scenes. GraLagGS
+generally preserves scene geometry more consistently dur-
+ing long-term extrapolation, particularly in challenging
+scenes such as NVIDIA dynamic scene dataset.
+
+
+Figure A. Additional extrapolation results on Dynamic Object scenes.
+
+
+Figure B. Additional extrapolation results on NVIDIA Dynamic scenes.
+
+
+Figure C. Additional extrapolation results on Dynamic Indoor scenes.

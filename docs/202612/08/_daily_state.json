@@ -1,0 +1,201 @@
+{
+  "date": "20261208",
+  "date_label": "",
+  "generated_at": "2026-12-08 06:59:10 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.02440v2",
+      "route": "202612/08/2612.02440v2-unified-multi-view-reconstruction-and-view-synthesis-for-scalable-visual-geometry-learning",
+      "title": "Unified Multi-view Reconstruction and View Synthesis for Scalable Visual Geometry Learning",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "联合相机几何恢复与新视角合成",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.06543v1",
+      "route": "202612/08/2612.06543v1-gralaggs-physics-aware-graph-lagrangian-dynamics-for-predictive-3d-gaussian-splatting",
+      "title": "GraLagGS: Physics-Aware Graph Lagrangian Dynamics for Predictive 3D Gaussian Splatting",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向动态三维高斯外推的物理感知动力学",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.07225v1",
+      "route": "202612/08/2612.07225v1-gsteer-steering-feed-forward-gaussian-splatting-with-ray-space-gradient-feedback",
+      "title": "GSteeR: Steering Feed-Forward Gaussian Splatting with Ray-Space Gradient Feedback",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "以渲染梯度反馈优化可迁移的前馈高斯重建",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2611.39801v1",
+      "route": "202612/08/2611.39801v1-jade-translucency-needs-a-medium----editable-subsurface-scattering-on-radiant-foam",
+      "title": "JADE: Translucency Needs a Medium -- Editable Subsurface Scattering on Radiant Foam",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "多视角表面重建及未知光照下重打光",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2611.40556v1",
+      "route": "202612/08/2611.40556v1-driverender-geometry-grounded-autoregressive-generative-rendering-for-driving-scenes",
+      "title": "DriveRender: Geometry-Grounded Autoregressive Generative Rendering for Driving Scenes",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "面向驾驶场景的几何约束新视角渲染",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.06591v1",
+      "route": "202612/08/2612.06591v1-robust3r-feed-forward-3d-reconstruction-from-unreliable-multimodal-data",
+      "title": "Robust3R: Feed-Forward 3D Reconstruction from Unreliable Multimodal Data",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "处理不可靠图像与深度的前馈三维重建",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.06914v1",
+      "route": "202612/08/2612.06914v1-frugal-gs-democratizing-large-scale-3dgs-training-via-locality-diversity-aware-image-reordering-and-attribute-wise-sparse-adam",
+      "title": "Frugal-GS: Democratizing Large-Scale 3DGS Training via Locality-Diversity Aware Image Reordering and Attribute-wise Sparse Adam",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "面向大规模三维高斯场景的低内存训练",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.07916v1",
+      "route": "202612/08/2612.07916v1-sdfer-a-feed-forward-signed-distance-function-model",
+      "title": "SDFer: A Feed Forward Signed Distance Function Model",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "前馈式隐式符号距离表面重建",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.06891v1",
+      "route": "202612/08/2612.06891v1-structart-dense-to-structural-representation-and-learning-for-physical-articulation-inference",
+      "title": "StructArt: Dense-to-Structural Representation and Learning for Physical Articulation Inference",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "多视图高斯重建与关节物体运动结构推断",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.01170v1",
+      "route": "202612/08/2612.01170v1-usgloc-uncertainty-aware-visual-localization-via-3d-evidential-semantic-gaussian-splatting",
+      "title": "USGLoc: Uncertainty-Aware Visual Localization via 3D Evidential Semantic Gaussian Splatting",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "利用语义三维高斯地图进行不确定性感知定位",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.03148v1",
+      "route": "202612/08/2612.03148v1-vla-ed-view-level-asymmetric-environmental-change-detection-via-adaptive-gaussian-splatting-and-probabilistic-mask-learning",
+      "title": "VLA-ED: View-Level Asymmetric Environmental Change Detection via Adaptive Gaussian Splatting and Probabilistic Mask Learning",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "多视角三维高斯参考场景重建",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    },
+    {
+      "paper_id": "2612.07286v1",
+      "route": "202612/08/2612.07286v1-sparse-view-localization-via-online-neural-3d-regression",
+      "title": "Sparse-View Localization via Online Neural 3D Regression",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "3dgs-nerf"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "稀疏视图三维点回归与相机位姿恢复可辅助重建",
+      "first_seen_at": "2026-12-08 06:59:10 UTC",
+      "updated_at": "2026-12-08 06:59:10 UTC"
+    }
+  ]
+}

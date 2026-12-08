@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 17 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 12 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>11</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 01:21:18 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 06:59:10 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日3D与4D重建日报：17篇论文，精读6篇、速读11篇。</p>
-<p>优先看两篇9分精读：一篇聚焦SfM条件下的多视角3D重建，另一篇关注自监督4D驾驶场景重建。</p>
-<p>普通读者可先读两篇的摘要，再按兴趣延伸到长序列全景或暗光4D重建。</p>
+<p>12月8日3D视觉日报：收录12篇，精读与速读各6篇。</p>
+<p>最值得关注的是多视角重建与视角合成、面向动态预测的3D高斯表示，两篇精读均获9.0分。</p>
+<p>建议先从这两篇入手，再按兴趣速览大规模3DGS训练与前馈SDF方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -83,7 +83,7 @@
     <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction">Scaffold3D: SfM-Conditioned Pointmap Prediction for Multi-View 3D Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction">Towards Self-Supervised, Generalizable and Decomposable 4D Driving Scene Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations">AnySpaceTime: Feed-Forward Spacetime Novel View Synthesis from Arbitrary Observations</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Unified Multi-view Reconstruction and View Synthesis for Scalable Visual Geometry Learning">Unified Multi-view Reconstruction and View Synthesis for Scalable Visual Geometry Learning</span></li><li><span class="dpr-home-dashboard-paper-title" title="GraLagGS: Physics-Aware Graph Lagrangian Dynamics for Predictive 3D Gaussian Splatting">GraLagGS: Physics-Aware Graph Lagrangian Dynamics for Predictive 3D Gaussian Splatting</span></li><li><span class="dpr-home-dashboard-paper-title" title="GSteeR: Steering Feed-Forward Gaussian Splatting with Ray-Space Gradient Feedback">GSteeR: Steering Feed-Forward Gaussian Splatting with Ray-Space Gradient Feedback</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>6</strong></span></div>
 </section>
@@ -93,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">11 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="LoP3R: Long Sequence Panoramic 3D Reconstruction">LoP3R: Long Sequence Panoramic 3D Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="4Sight: Feed-Forward 4D Reconstruction in the Dark">4Sight: Feed-Forward 4D Reconstruction in the Dark</span></li><li><span class="dpr-home-dashboard-paper-title" title="VGGT-$\forall$ : 3D Scene Affordance Discovery from Images Alone">VGGT-$\forall$ : 3D Scene Affordance Discovery from Images Alone</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Frugal-GS: Democratizing Large-Scale 3DGS Training via Locality-Diversity Aware Image Reordering and Attribute-wise Sparse Adam">Frugal-GS: Democratizing Large-Scale 3DGS Training via Locality-Diversity Aware Image Reordering and Attribute-wise Sparse Adam</span></li><li><span class="dpr-home-dashboard-paper-title" title="SDFer: A Feed Forward Signed Distance Function Model">SDFer: A Feed Forward Signed Distance Function Model</span></li><li><span class="dpr-home-dashboard-paper-title" title="StructArt: Dense-to-Structural Representation and Learning for Physical Articulation Inference">StructArt: Dense-to-Structural Representation and Learning for Physical Articulation Inference</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>11</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>6</strong></span></div>
 </section>
 </div>
 

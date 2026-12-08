@@ -1,0 +1,1071 @@
+VLA-ED: View-Level Asymmetric Environmental Change Detection via Adaptive
+Gaussian Splatting and Probabilistic Mask Learning
+Teng Wang1, Teng Yan1, Zhenchao Qi1, Beibei Du2, Bingzhuo Zhong1∗
+1The Hong Kong University of Science and Technology (Guangzhou), Guangzhou, China
+2Shanghai Jiao Tong University, Shanghai, China
+bingzhuoz@hkust-gz.edu.cn
+Abstract
+Multi-view environmental change detection is challenging be-
+cause viewpoint variation introduces severe projection ambi-
+guity and makes direct 2D comparison unreliable. Existing
+methods either depend on viewpoint-sensitive image differ-
+encing or model all scene changes jointly, which often en-
+tangles deletion and addition cues in 3D. We present VLA-
+ED(View-Level Asymmetric Environmental Detection), a 3D
+Gaussian Splatting based framework that formulates change
+detection as an asymmetric decomposition problem. The
+method first reconstructs a reference scene from before-state
+views, then learns deletion masks on the anchored refer-
+ence representation, and finally reconstructs residual additions
+from after-state observations. To enable multi-view consistent
+change localization, we attach learnable mask parameters to
+3D Gaussians and optimize them with camera-specific ob-
+jectives that separate reconstruction-preserving supervision
+from change-seeking supervision. We further use conserva-
+tive dual-cue pruning to suppress unreliable changed primi-
+tives. Experiments on PASLCD show that VLA-ED improves
+average mIoU under the adopted scene-level evaluation proto-
+col while maintaining competitive F1, with particularly clear
+benefits in scenes with larger viewpoint shifts. These results
+indicate that asymmetric 3D decomposition is a useful direc-
+tion for pose-agnostic environmental change detection.
+Introduction
+Detecting environmental changes in 3D is a cornerstone of
+modern robotics, long-term mapping, and augmented reality.
+Unlike traditional 2D change detection on registered image
+pairs, reasoning about semantic 3D changes from multi-view
+images with varying camera poses presents a significant chal-
+lenge. The same 3D modification appears differently across
+views, which demands robust 3D geometric reasoning to
+distinguish genuine scene alterations from simple viewpoint
+shifts.
+Recent neural scene representations have made 3D reason-
+ing more practical for this problem. In particular, 3D Gaus-
+sian Splatting (3DGS) (Kerbl et al. 2023) provides efficient
+scene reconstruction and differentiable rendering, making it
+attractive for multi-view analysis. However, directly extend-
+ing 3DGS to environmental change detection remains diffi-
+cult. A single scene representation is not naturally suited to
+∗Corresponding author.
+What has changed in the scene?
+Before
+After
+What’s Missing?
+What’s New?
+ Object Removed
+ Object Added
+Our Approach
+3D Scene Reconstrucon
+Detect Deleons
+Idenfy Addions
+?
+Figure 1: Conceptual Illustration of Asymmetric Change Detec-
+tion. Under viewpoint changes, the same scene contains both dele-
+tion and addition. VLA-ED uses a deletion-first pipeline—reference
+reconstruction, deletion localization, and addition modeling—to de-
+couple change types, while explicitly segmenting deleted and newly
+added objects with reduced cross-view projection ambiguity.
+describing both pre-change and post-change states at once,
+and joint optimization can mix unchanged structure with
+change-related content. This issue is especially pronounced
+when scene changes have different physical meanings, such
+as object deletion and object addition. Treating these two
+cases as a single undifferentiated task often leads to entan-
+gled optimization and ambiguous change signals.
+As illustrated in Figure 1, we argue that the problem is
+inherently asymmetric. The "before" scene, once recon-
+structed, provides a strong, reliable geometric and photo-
+metric prior. In contrast, "additions" represent novel, uncon-
+strained information. We posit that by first solving the more
+constrained problem—identifying what is missing from the
+reference model—we can dramatically simplify the subse-
+quent, less constrained problem of modeling what is new.
+This design enables decoupled environment segmentation.
+Content present in the before-scene but absent in the after-
+scene is identified as deletion, while newly introduced struc-
+tures are segmented as additions.
+Our technical innovations focus on converting mask learn-
+1
+arXiv:2612.03148v1  [cs.CV]  2 Dec 2026
+
+
+ing from a high-dimensional semantic segmentation problem
+into a tractable one by anchoring on 3D structure. Rather than
+predicting masks in 2D image space, we perform Gaussian-
+level change segmentation by attaching learnable parameters
+directly to 3D Gaussians and optimizing them through differ-
+entiable rendering. We introduce Dual-Parameter semantic
+segmentation of Gaussians. For each Gaussian primitive,
+we learn spatial probability (αdel
+n ) and appearance signature
+(f del
+n ) that jointly encode whether the primitive represents
+changed or unchanged content. Both parameters are initial-
+ized from the trained reference scene to inherit semantic
+grounding. This dual parameterization enables robust, multi-
+view consistent partitioning of the 3D scene into changed and
+unchanged Gaussian sets, while naturally respecting 3D oc-
+clusions and geometric consistency.
+This paper introduces VLA-ED, built on an Asymmetric
+Change Decomposition strategy that treats change detec-
+tion as a structured sequential process rather than a single
+task. Our contributions are threefold. First, a View-Level
+Asymmetric Decomposition Framework: a "deletion-first"
+paradigm that first leverages the reference scene to pre-
+cisely identify deleted components, simplifying the subse-
+quent task of modeling newly added objects from novel view-
+points. Second, Dual-Parameter Gaussian Segmentation:
+the spatial-appearance parameterization introduced above,
+optimized through multi-view consistent differentiable ren-
+dering and combined via conservative AND-logic thresh-
+olding (both αdel
+n > 0.5 and f del
+n
+> 0.5) to prune only high-
+confidence changed Gaussians while preserving 3D geomet-
+ric integrity. Third, Disentangled Multi-Stage Optimiza-
+tion with Asymmetric Camera-Losses: a training protocol
+that sequentially learns deletion masks, added geometry, and
+addition masks, with a camera-aware loss design that pre-
+vents gradient conflicts between before-state and after-state
+cameras.
+In the challenging PASLCD dataset, VLA-ED achieves
+state-of-the-art average mIoU under the unified scene-level
+protocol, while preserving competitive F1 scores.
+Related Work
+3D Scene Reconstruction and Neural
+Representations
+Modern 3D scene reconstruction has shifted from explicit
+geometric models to neural implicit and explicit representa-
+tions. NeRF (Mildenhall et al. 2021) pioneered neural ra-
+diance fields, enabling high-quality novel view synthesis
+through coordinate-based MLPs, albeit with high computa-
+tional cost. 3DGS (Kerbl et al. 2023) dramatically improves
+efficiency by differentiable rendering of discrete 3D Gaus-
+sians, achieving real-time performance while maintaining
+photorealistic quality. Semantic Gaussians (Guo et al. 2026)
+distill 2D semantic features into 3D Gaussians, and semantic
+NeRF (Zhi et al. 2021) shows that enriching neural represen-
+tations with semantic attributes improves interpretability.
+2D Change Detection
+Traditional change detection operates on spatially aligned,
+bi-temporal imagery. ChangeFormer (Bandara and Patel
+2022) uses transformer-based Siamese networks with spatial-
+temporal aggregation. DSIFN (Zhang et al. 2020) proposes
+the fusion of Siamese characters, while ScratchFormer (No-
+man et al. 2024) and CTD-Former (Zhang et al. 2023) intro-
+duce modern architectural enhancements. VcT (Jiang et al.
+2023) and SCD-SAM (Mei et al. 2024) further extend these
+paradigms. However, 2D methods fundamentally assume
+fixed viewpoints and break under camera pose variations,
+producing spurious parallax artifacts in unconstrained multi-
+view scenarios.
+3D-based Change Detection
+Recent works have taken change detection into the 3D space.
+C-NeRF (Huang et al. 2025) pioneered NeRF-based change
+detection through directional consistency constraints. 3DGS-
+CD (Lu, Ye, and Leonard 2025) extends 3DGS with zero-shot
+segmentation for object rearrangement. MV-3DCD (Galap-
+paththige et al. 2025) and Gaussian Difference (Jiang et al.
+2025) propose learning auxiliary change representations
+within 3D scene models.
+Asymmetric Learning and Temporal Scene
+Representations
+Asymmetric learning appears in video understanding
+(forward-backward consistency in optical flow) and few-
+shot learning (support-set anchoring). Temporal extensions
+of neural representations include D-NeRF (Pumarola et al.
+2021), Nerfies (Park et al. 2021), and continuous learning ap-
+proaches such as GaussianUpdate (Zeng et al. 2025), which
+model continuous dynamics or incremental updates.
+Positioning our approach.
+VLA-ED differs from prior
+work along several dimensions. (1) Asymmetric decom-
+position: rather than jointly optimizing before/after mod-
+els with symmetric losses, we exploit the asymmetry—the
+reference scene constrains deletions while additions remain
+unconstrained—optimizing each separately. (2) Joint opti-
+mization during reconstruction: unlike post-hoc compar-
+ison between independently trained models, VLA-ED opti-
+mizes change-aware attributes during reference reconstruc-
+tion on a single consistent geometry. (3) Dual-parameter
+semantic segmentation: complementary spatial and appear-
+ance parameters per Gaussian for multi-cue change reason-
+ing, combined via conservative AND-logic. (4) Discrete vs.
+continuous reasoning: we target discrete semantic changes
+(object addition/deletion) across two temporal snapshots,
+suited to mapping and surveillance rather than continuous
+deformation.
+Method
+Problem Setup and Definitions
+We focus on multi-view environmental change detection
+where a 3D scene undergoes discrete semantic changes be-
+tween two temporal states. Let Ibefore = {Ibefore
+i
+| i ∈
+[1, Nc]} denote the set of calibrated "before" images with
+known camera poses Cbefore, and Iafter = {Iafter
+j
+| j ∈
+[1, Mc]} the corresponding "after" images with poses Cafter.
+Typically, Nc ≈Mc ∼40 −50 images per temporal state.
+2
+
+
+Stage 1: Reference 
+Reconstrucon
+Stage 2: Deleon 
+Mask Learning
+Stage 3: Added 
+Object Reconstrucon
+Stage 4: Added 
+Object Mask Learning
+Stage 5: Mask 
+Fusion
+Before Views
+Train 3DGS
+Deleted Mask
+Segmentation Diff
+Segmentation
+RGB Diff Mask
+After Views
+Deleted Area
+After Views
+Freeze Reference Scene
+Added Mask
+Idenfy New Objects
+Learn Added Gaussians
+Deleon 
+Mask
+Added
+Mask
+Fuse Marks
+Figure 2: VLA-ED Overview. The pipeline has three stages, namely reference reconstruction from before-state views, asymmetric dele-
+tion/addition learning with camera-aware objectives, and final mask fusion for inference. This design enforces 3D geometric consistency for
+multi-view change localization.
+Environmental changes are decomposed into two comple-
+mentary, asymmetric components, namely Deletion (objects
+or regions present in the before-state but absent in the after-
+state) and Addition (new objects or modified regions present
+in the after-state but not in the before-state).
+For a point p in the 3D space, we define its change label
+yp ∈{0, 1}2 as a binary vector, yp = (ydel
+p , yadd
+p ), where
+ydel
+p
+= 1 if the point p was deleted and yadd
+p
+= 1 if the point
+p was added. The task is to render multi-view consistent
+change masks on novel viewpoints by learning these change
+labels for each 3D Gaussian in the scene.
+Framework Overview
+VLA-ED addresses the detection of multi-view environmen-
+tal changes through an asymmetric decomposition strategy,
+as illustrated in Figure 2. The framework is built on three core
+technical contributions. It includes (1) a Dual-Parameter
+Gaussian Segmentation scheme that partitions 3D Gaus-
+sians into changed/unchanged regions via learnable spatial
+and appearance parameters, (2) a Hybrid Training Strategy
+with camera-aware losses that prevents gradient conflicts be-
+tween temporal states, and (3) a Conservative AND-Logic
+Pruning mechanism that combines dual parameters to iden-
+tify only high-confidence changed Gaussians. The optimiza-
+tion procedure is summarized in Algorithm 1.
+Reference Scene Construction
+As a prerequisite for change detection, we establish a
+high-fidelity reference scene from before-state images us-
+ing 3DGS. This reference model provides a strong geometric
+and photometric anchor for all subsequent change reasoning.
+We optimize the Gaussian set Gref by minimizing the standard
+3DGS photometric loss.
+Lrgb = (1 −λsim) ℓ1( ˆI, I) + λsim(1 −SSIM( ˆI, I)),
+(1)
+where ˆI is the model rendering and I ∈Ibefore. Following
+standard 3DGS training with adaptive densification, we ob-
+tain Gref which encodes the clean geometry and appearance
+of the unchanged reference environment.
+Algorithm 1 VLA-ED - Asymmetric Change Decomposi-
+tion via Dual-Parameter Learning
+1: Input Before-images Ibefore, After-images Iafter.
+2: Output Final change mask renderable from any novel
+view.
+3: procedure VLA-ED(Ibefore, Iafter)
+4:
+Step 1 - Reference reconstruction
+5:
+Gref ←Train3DGS(Ibefore)
+▷Eq. 1
+6:
+Step 2: Dual-parameter deletion learning
+7:
+Freeze geometry of Gref
+8:
+Initialize αdel
+n ←αref
+n , f del
+n ←cref
+n
+▷Eq. 2
+9:
+Generate pseudo-labels ˜
+Mdel via Eq. 5
+10:
+Optimize dual parameters with camera-aware losses
+▷Eq. 6, 7
+11:
+Render deletion mask Mdel via Eq. 3
+12:
+Step 3: Residual addition reconstruction
+13:
+Initialize new Gaussians Gadd, freeze Gref
+14:
+Optimize Gadd with photometric loss
+▷Eq. 8
+15:
+Step 4: Dual-parameter addition learning and prun-
+ing
+16:
+Learn dual parameters αadd, f add on Gadd via Eq. 11
+17:
+Render addition mask Madd via Eq. 9
+18:
+Prune Gaussians: keepn = ¬[(αdel
+n > 0.5) ∧(f del
+n >
+0.5)]
+▷Eq. 12
+19:
+return Pruned Gref, masks Mdel, Madd
+20: end procedure
+Asymmetric Change Decomposition
+Rather than learning a single unified change model, we ex-
+ploit the fundamental asymmetry of before/after states. The
+reference scene provides a strong constraint, while additions
+are unconstrained. We decompose change learning into dele-
+tion and addition branches, each with specialized treatment.
+Deletion Learning via Dual-Parameter Parameterization
+To identify deleted content, we freeze the reference geome-
+try and learn two complementary parameters per Gaussian,
+enabling robust spatial-based and appearance-based change
+signals.
+3
+
+
+Parametric Representation.
+To partition the reference
+Gaussians into changed and unchanged regions, we em-
+ploy a dual-parameter semantic segmentation design. For
+each Gaussian gn ∈Gref, we learn complementary parame-
+ters that jointly encode whether the primitive belongs to the
+changed or unchanged subset through a spatial probabil-
+ity αdel
+n ∈[0, 1] capturing whether the Gaussian’s geometry
+underwent change (providing spatial segmentation signal),
+and an appearance signature f del
+n ∈[0, 1] encoding distinc-
+tive photometric changes (providing appearance segmenta-
+tion signal). These two parameters together form a learnable
+segmentation mask over the Gaussian set, enabling semantic
+partitioning of changed and unchanged 3D primitives.
+A critical design choice is the initialization strategy. Both
+parameters are seeded from the reference model.
+αdel
+n (t = 0) ←αref
+n ,
+f del
+n (t = 0) ←cref
+n ,
+(2)
+where αref
+n and cref
+n come from the trained reference model.
+This initialization ensures that the parameters inherit seman-
+tic meaning, avoiding pathological solutions where untrained
+priors lead to uninformative all-black masks.
+Differentiable Mask Synthesis.
+The deletion mask for a
+pixel is computed by accumulating the parametric contribu-
+tions during rendering.
+Mdel(x, y) =
+N
+X
+n=1
+αdel
+n · sigmoid(f del
+n ) · α′
+n(x, y),
+(3)
+where α′
+n(x, y) = αref
+n (x, y) Qn−1
+k=1(1−αref
+k (x, y)) is the con-
+tribution weighted by reference opacity. Crucially, this ren-
+dering pipeline respects 3D occlusions. Gaussians occluded
+in certain views automatically contribute zero, naturally en-
+forcing geometric consistency across viewpoints.
+Self-Supervised Change Signals.
+Since manual change
+annotations are prohibitive, we construct training signals by
+comparing reference predictions against after-state observa-
+tions. Mismatches identify likely deletions.
+Ddiff(x, y) = ∥ˆIref(Cafter) −Iafter(x, y)∥2.
+(4)
+The difference map is thresholded and cleaned through mor-
+phological opening.
+˜Mdel = MorphOpen(Ddiff > T, k = 5),
+(5)
+where T = 0.5. This captures rendering mismatches, which
+indicate regions where the reference geometry fails to explain
+observations—a direct signature of deletion.
+Camera-Aware Hybrid Training.
+A key insight is that
+before-state and after-state cameras serve different roles.
+Naive joint optimization creates conflicting gradient signals.
+One objective preserves RGB fidelity, while the other learns
+from photometric differences. We address this through role-
+specific loss objectives. First, before-state cameras opti-
+mize RGB reconstruction fidelity plus mask consistency (en-
+forcing Mdel ≈0).
+Lbefore = Lrgb + wmaskLmask(Mdel, 0).
+(6)
+Conversely, after-state cameras optimize solely mask pre-
+diction against pseudo-labels, with RGB mismatches ex-
+pected.
+Lafter = Lmask(Mdel, ˜Mdel).
+(7)
+This camera-aware strategy prevents gradient conflict.
+Before-state cameras preserve reconstruction quality, while
+after-state cameras drive robust change learning.
+Addition Learning via Residual Reconstruction
+After
+identifying deletions, we model additions through a com-
+plementary branch. Unlike deletions (constrained by the ref-
+erence), additions are unconstrained—they must be learned
+entirely from post-change observations.
+We employ a residual reconstruction strategy, which intro-
+duce fresh Gaussians Gadd initialized randomly, while keep-
+ing Gref frozen. This ensures Gadd explains only residual con-
+tent unexplained by the reference.
+Lrgb
+add = (1 −λsim) ℓ1(ˆIref+add, Iafter)
++ λsim(1 −SSIM(ˆIref+add, Iafter)),
+(8)
+where ˆIref+add is the combined rendering. The frozen ref-
+erence acts as a strong inductive bias, guiding Gadd to re-
+construct only missing modifications. This decomposition
+reduces the solution space, improving convergence versus
+joint training.
+Consistent Mask Prediction and Gaussian
+Segmentation
+Following geometry learning, we identify which primitives
+represent genuine changes through dual-parameter masking,
+applied independently to additions. Addition parameters are
+learned on Gadd with fresh initialization (independent of ref-
+erence). The addition mask is rendered as follows.
+Madd(x, y) =
+M
+X
+m=1
+αadd
+m · sigmoid(f add
+m ) · β′
+m(x, y),
+(9)
+where β′
+m(x, y) is the combined contribution during render-
+ing. Addition supervision is constructed symmetrically.
+˜Madd = MorphOpen(∥ˆIref −Iafter∥2 > T, k = 5),
+(10)
+Since only after-state observations constrain additions, we
+use the following objective.
+Lmask
+add = Lmask(Madd, ˜Madd),
+(11)
+Conservative Gaussian Segmentation.
+Following mask
+learning, we finalize the Gaussian segmentation by identify-
+ing which primitives reliably correspond to changed regions.
+Rather than single-parameter thresholding (which produces
+unreliable segmentation), we employ conservative AND-
+logic over both learned parameters.
+changedn = (αdel
+n > τα) ∧(f del
+n > τf),
+(12)
+where thresholds are set to τα = τf = 0.5. This AND-logic
+ensures that only Gaussians exhibiting strong agreement be-
+tween spatial and appearance signals are marked as changed,
+effectively performing high-confidence semantic segmenta-
+tion. Geometrically, it partitions the 3D space into changed
+regions (marked Gaussians) and unchanged background (re-
+maining Gaussians), dramatically reducing spurious false
+positives from noisy single-parameter decisions.
+4
+
+
+Inference - Unified Change Prediction
+At inference on novel views, we render both deletion and
+addition signals and integrate them into change predictions
+using a pixelwise maximum, described by
+Mfinal(x, y) = max(Mdel(x, y), Madd(x, y)).
+(13)
+This fusion combines the two change responses without an
+additional parameterized fusion network.
+Experiments
+Dataset and Experimental Setup
+PASLCD Dataset.
+We used the PASLCD (Pose-Agnostic
+Scene Level Change Detection) dataset containing 10 di-
+verse indoor and outdoor environments, including Cantina,
+Lounge, Printing Area, Lunch Room, Meeting Room, Gar-
+den, Pots, Zen, Playground, and Porch. Each environment
+includes ∼45 calibrated multi-view images from the before
+state and after state, with 2 change instances per environ-
+ment (20 total test cases). The ground-truth binary masks
+distinguish deleted and added regions. The image resolution
+is 1024 × 768.
+Baselines.
+We compare VLA-ED against diverse rep-
+resentative baselines, including SplatPose (Kruse et al.
+2024), CSCDNet (Sakurada, Shibuya, and Wang 2020),
+and CYWS-2D (Sachdeva and Zisserman 2023). Their re-
+ported numbers are taken from the MV-3DCD benchmark
+paper under the same PASLCD evaluation protocol. We
+further benchmark against state-of-the-art multi-view meth-
+ods, namely 3DGS-CD (Lu, Ye, and Leonard 2025) and
+MV-3DCD (Galappaththige et al. 2025) (using published
+PASLCD benchmark numbers). To ensure a fair comparison
+for 3DGS-CD on the challenging small-change environments
+characteristic of PASLCD, we evaluate it utilizing detection-
+based masks from 3DGS-CD and further report Ours (Det.
+Mask), which denotes the training-mask output from our
+3DGS-CD-based detection stage before final rendering, and
+Ours as the final VLA-ED result under this unified proto-
+col. For ablation, we also include a Diff-Feature input (from
+MV-3DCD (Galappaththige et al. 2025)) as an alternative
+mask source.
+Metrics.
+mIoU (mean Intersection-over-Union) and F1-
+score on full-resolution binary change masks, reported per
+scene and averaged across all scenes.
+Implementation and Reproducibility Details.
+Our train-
+ing schedule allocates 7k/3k/5k/5k iterations to Stages 1–4
+(20k total). Following Eq. 2, the change opacity αdel
+n
+and
+feature f del
+n
+are strictly initialized from the trained refer-
+ence scene, preventing pathological all-black masks. Dele-
+tion pseudo-labels (Eq. 4–5) and addition pseudo-labels
+(Eq. 10) both use photometric differencing thresholded at
+0.5 with morphological opening. Gaussian pruning (Eq. 12)
+requires both parameters to exceed 0.5, and inference (Eq. 13)
+fuses branches via a non-parametric maximum, requiring no
+learned post-processing.
+The reported VLA-ED (re-eval) numbers in Table 1 are
+obtained by averaging two instances per scene and then av-
+eraging over all 10 scenes.
+Main Results
+Table 1 demonstrates scene-wise comparisons across the
+PASLCD benchmark. We evaluate representative baselines
+including SplatPose (Kruse et al. 2024), CSCDNet (Saku-
+rada, Shibuya, and Wang 2020), CYWS-2D (Sachdeva and
+Zisserman 2023), and multi-view 3D methods (3DGS-
+CD (Lu, Ye, and Leonard 2025), MV-3DCD (Galappaththige
+et al. 2025)), followed by our intermediate training-mask out-
+put (Ours (Det. Mask)) and final output (Ours). For fair eval-
+uation on PASLCD’s small-change cases, we adapt 3DGS-
+CD using detection-based masks. The reported SplatPose,
+CSCDNet, and CYWS-2D results are taken from the MV-
+3DCD paper under the same benchmark protocol. As high-
+lighted in the table, VLA-ED (Ours) ranks first or second on
+both metrics in 9 of the 10 scenes and achieves the best av-
+erage mIoU (0.521) and F1 (0.646) overall, with MV-3DCD
+taking the top spot on Meeting Room and Garden and Ours
+(Det. Mask) leading on Playground, indicating robust but not
+universal localization gains under viewpoint variation.
+Ablation Study
+Table 2 highlights two key findings. First, our detection-stage
+mask source is markedly stronger than direct Diff-Feature in-
+put (0.467 vs. 0.264 mIoU), indicating that high-quality ini-
+tialization is critical for robust change localization. Second,
+downstream training consistently improves both inputs. It
+raises Diff-Feature performance from 0.264 to 0.392 mIoU
+and further boosts Ours (Det. Mask) from 0.467 to 0.521
+mIoU and from 0.591 to 0.646 in F1. Together, these results
+show that strong initialization and geometry-aware down-
+stream optimization are complementary.
+Per-Scene Breakdown
+Detailed trends per-scene are summarized in Table 1. Our
+method demonstrates maximal effectiveness on complex out-
+door layouts and under long-baseline viewpoint shifts (e.g.,
+Pots, Porch, Zen, and Playground), where 3D geometric an-
+choring effectively filters out 2D pixel misalignments. Con-
+versely, performance drops in certain indoor and semi-indoor
+scenes (e.g., Garden, Lunch Room, Meeting Room) with
+small reflective regions and limited effective object resolu-
+tion, where local glass reflections and fine-scale boundaries
+degrade early 2D segmentation quality and propagate errors
+to downstream optimization.
+Qualitative Results
+Visually (Figure 3), VLA-ED produces sharper, cleaner
+masks than strong 2D and 3D baselines. The 2D-based
+CSCDNet generates scattered false positives under multi-
+view baseline variance, and the 3D proxy SplatPose struggles
+to separate coupled environmental factors. In contrast, VLA-
+ED’s asymmetric 3D grounding (visualized directly in 3D
+property space in Figure 4) enforces high spatial coherence,
+naturally resolving ambiguities caused by severe viewpoint
+shifts.
+Efficiency Analysis
+Table 3 reports per-scene training cost. MV-3DCD (Galap-
+paththige et al. 2025) requires 0.59 h and 3.92 GB versus
+5
+
+
+Table 1: Quantitative results on the PASLCD dataset (Galappaththige et al. 2025). For each scene, orange marks the best-performing method
+and yellow the second-best, ranked separately for mIoU and F1.
+Scene
+FF/360
+SplatPose
+CSCDNet
+CYWS-2D
+3DGS-CD
+MV-3DCD
+Ours (Det. Mask)
+Ours
+mIoU ↑F1 ↑mIoU ↑F1 ↑mIoU ↑F1 ↑mIoU ↑F1 ↑mIoU ↑F1 ↑mIoU ↑
+F1 ↑
+mIoU ↑F1 ↑
+Cantina
+FF
+0.188
+0.304
+0.079
+0.138
+0.277
+0.408
+0.444
+0.595
+0.580
+0.729
+0.541
+0.685
+0.652
+0.783
+Lounge
+FF
+0.262
+0.410
+0.195
+0.318
+0.221
+0.348
+0.432
+0.574
+0.463
+0.626
+0.543
+0.689
+0.587
+0.726
+Printing Area
+FF
+0.183
+0.288
+0.147
+0.246
+0.327
+0.457
+0.423
+0.568
+0.588
+0.734
+0.593
+0.727
+0.697
+0.812
+Lunch Room
+360
+0.133
+0.215
+0.035
+0.062
+0.123
+0.204
+0.295
+0.385
+0.389
+0.546
+0.367
+0.487
+0.466
+0.588
+Meeting Room
+360
+0.130
+0.211
+0.213
+0.330
+0.138
+0.233
+0.218
+0.322
+0.350
+0.507
+0.211
+0.306
+0.247
+0.367
+Garden
+FF
+0.185
+0.300
+0.241
+0.383
+0.346
+0.509
+0.218
+0.344
+0.436
+0.601
+0.223
+0.346
+0.342
+0.498
+Pots
+FF
+0.140
+0.290
+0.022
+0.041
+0.351
+0.531
+0.487
+0.628
+0.540
+0.693
+0.692
+0.801
+0.734
+0.835
+Zen
+FF
+0.186
+0.296
+0.010
+0.018
+0.450
+0.575
+0.502
+0.617
+0.500
+0.633
+0.489
+0.611
+0.582
+0.688
+Playground
+360
+0.081
+0.133
+0.134
+0.219
+0.059
+0.107
+0.151
+0.218
+0.249
+0.378
+0.391
+0.522
+0.306
+0.427
+Porch
+360
+0.239
+0.363
+0.176
+0.292
+0.439
+0.607
+0.576
+0.699
+0.518
+0.676
+0.618
+0.737
+0.596
+0.738
+Average
+–
+0.173
+0.281
+0.125
+0.204
+0.273
+0.398
+0.374
+0.495
+0.461
+0.612
+0.467
+0.591
+0.521
+0.646
+After View &
+GT Mask 
+After View &
+GT Mask 
+Ours
+(Final Rendered)
+Ours
+(Final Rendered)
+Ours
+(Detection Mask)
+Ours
+(Detection Mask)
+MV-3DCD
+MV-3DCD
+Cantina
+Lounge
+Printing Area 
+Lunch Room
+Meeting Room
+Porch
+Playground
+Zen
+Pots
+Garden
+3DGS-CD
+3DGS-CD
+Figure 3: Qualitative Comparison against Multi-view Baselines. Columns from left to right are 3DGS-CD, MV-3DCD, Ours (Det. Mask),
+Ours (Final Rendered), and after-state view with GT mask. Across representative PASLCD scenes, our final output shows cleaner boundaries
+and fewer scattered false positives.
+Table 2: Ablation Analysis Demonstrating Component Impor-
+tance.
+Configuration
+mIoU
+F1
+Diff-Feature input (MV-3DCD)
+0.264
+0.382
+Ours (Det. Mask) baseline
+0.467
+0.591
+Diff-Feature input + our downstream train-
+ing
+0.392
+0.532
+Ours (Det. Mask) + our downstream train-
+ing
+0.521
+0.646
+1.18 h and 4.80 GB for our downstream stage, under the
+same evaluation protocol.
+Table 3: Computational Cost Comparison (per scene).
+Method
+Training
+(h)
+GPU Mem
+(peak) (GB)
+3DGS-CD baseline
+0.49
+9.4
+MV-3DCD
+0.59
+3.92
+Ours (Det. Mask) baseline
+0.47
+36.7
+Ours downstream training
+1.18
+4.8
+Discussion
+VLA-ED’s gains stem from three design choices. First,
+single-parameter predictions are ambiguous—a low value
+may mean geometric conservation, poor appearance match,
+6
+
+
+Cantina
+Lounge
+Printing Area 
+Lunch Room
+Meeting Room
+Porch
+Playground
+Zen
+Pots
+Garden
+Added
+Deleted
+Added
+Deleted
+Figure 4: 3D Change Representation in Gaussian Space. Visualization of the 3D segmentation results, where the scene is partitioned into
+deleted and added regions by rendering learned change parameters. The asymmetric decomposition separates complementary change types in
+3D space, improving interpretability under viewpoint variation.
+Diff-Feature
+(MV-3DCD)
+Ours
+(Det. Mask)
+Diff-Feature +
+Downstream
+Det. Mask +
+Downstream
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Score
+0.264
+0.467
+0.392
+0.521
+0.382
+0.591
+0.532
+0.646
++0.203 mIoU
++0.055 F1
+mIoU
+F1
+Figure 5: Ablation of Mask Source and Downstream Training.
+Grouped bars compare the four configurations in Table 2 using
+mIoU and F1. Ours (Det. Mask) provides a stronger initialization,
+and downstream training further improves the final result.
+or a weak training signal—so we require consensus be-
+tween spatial (αdel
+n ) and appearance (f del
+n ) cues via AND-
+logic thresholding (Eq. 12). Second, optimizing before- and
+after-state cameras with a single loss creates gradient con-
+flicts between preserving before-state fidelity and fitting
+mismatched after-state content; we instead assign different
+objectives per camera set—RGB+mask before, mask-only
+after—which preserves supervision quality. Third, ground-
+ing masks in a 3DGS representation (Eq. 3) enforces geomet-
+ric consistency across views, suppressing the viewpoint- and
+reflection-induced false positives common to 2D methods
+(Figure 3).
+Limitations. VLA-ED targets discrete, rigid changes
+rather than continuous deformation, remains sensitive to
+strong illumination shifts and non-stationary reflections, and
+incurs non-trivial offline training cost—directions we leave
+to future work.
+Conclusion
+This paper introduces VLA-ED, a view-level framework
+that reformulates multi-view environmental change de-
+tection as an asymmetric decomposition problem with
+dual-parameter mask learning. Our contributions—dual-
+parameter change representation, reference-scene initializa-
+tion, camera-asymmetric losses, and conservative Gaus-
+sian pruning—decouple deletions from additions and en-
+force multi-view occlusion consistency through differen-
+tiable rendering. VLA-ED achieves higher mIoU while pre-
+serving strong F1, pointing toward interpretable, geometri-
+cally grounded scene reasoning for robotic mapping.
+References
+Bandara, W. G. C.; and Patel, V. M. 2022. A transformer-
+based siamese network for change detection.
+In IGARSS
+2022-2022 IEEE International Geoscience and Remote Sens-
+ing Symposium, 207–210. IEEE.
+Galappaththige, C. J.; Lai, J.; Windrim, L.; Dansereau, D.;
+Sunderhauf, N.; and Miller, D. 2025.
+Multi-view pose-
+agnostic change localization with zero labels. In Proceedings
+of the Computer Vision and Pattern Recognition Conference,
+11600–11610.
+Guo, J.; Ma, X.; Fan, Y.; Liu, H.; and Li, Q. 2026. Seman-
+tic gaussians: Open-vocabulary scene understanding with 3d
+gaussian splatting. IEEE Transactions on Circuits and Sys-
+tems for Video Technology.
+Huang, R.; Tao, H.; Jiang, B.; Zhao, Q.; Wan, L.; and Guo,
+Q. 2025. C-nerf: Representing scene changes as directional
+7
+
+
+consistency difference-based nerf.
+IEEE Transactions on
+Image Processing, 34: 7502–7513.
+Jiang, B.; Huang, R.; Zhao, Q.; and Zhang, Y. 2025. Gaussian
+difference: find any change instance in 3D scenes. In ICASSP
+2025-2025 IEEE International Conference on Acoustics,
+Speech and Signal Processing (ICASSP), 1–5. IEEE.
+Jiang, B.; Wang, Z.; Wang, X.; Zhang, Z.; Chen, L.; Wang,
+X.; and Luo, B. 2023. VcT: Visual change transformer for
+remote sensing image change detection. IEEE Transactions
+on Geoscience and Remote Sensing, 61: 1–14.
+Kerbl, B.; Kopanas, G.; Leimkühler, T.; Drettakis, G.; et al.
+2023. 3d gaussian splatting for real-time radiance field ren-
+dering. ACM Trans. Graph., 42(4): 139–1.
+Kruse, M.; Rudolph, M.; Woiwode, D.; and Rosenhahn, B.
+2024. Splatpose & detect: Pose-agnostic 3d anomaly de-
+tection. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 3950–3960.
+Lu, Z.; Ye, J.; and Leonard, J. 2025.
+3dgs-cd: 3d gaus-
+sian splatting-based change detection for physical object re-
+arrangement. IEEE Robotics and Automation Letters, 10(3):
+2662–2669.
+Mei, L.; Ye, Z.; Xu, C.; Wang, H.; Wang, Y.; Lei, C.; Yang,
+W.; and Li, Y. 2024. SCD-SAM: Adapting segment any-
+thing model for semantic change detection in remote sens-
+ing imagery. IEEE Transactions on Geoscience and Remote
+Sensing, 62: 1–13.
+Mildenhall, B.; Srinivasan, P. P.; Tancik, M.; Barron, J. T.;
+Ramamoorthi, R.; and Ng, R. 2021.
+Nerf: Representing
+scenes as neural radiance fields for view synthesis. Commu-
+nications of the ACM, 65(1): 99–106.
+Noman, M.; Fiaz, M.; Cholakkal, H.; Narayan, S.; Anwer,
+R. M.; Khan, S.; and Khan, F. S. 2024. Remote sensing
+change detection with transformers trained from scratch.
+IEEE Transactions on Geoscience and Remote Sensing, 62:
+1–14.
+Park, K.; Sinha, U.; Barron, J. T.; Bouaziz, S.; Goldman,
+D. B.; Seitz, S. M.; and Martin-Brualla, R. 2021.
+Ner-
+fies: Deformable neural radiance fields. In Proceedings of
+the IEEE/CVF international conference on computer vision,
+5865–5874.
+Pumarola, A.; Corona, E.; Pons-Moll, G.; and Moreno-
+Noguer, F. 2021. D-nerf: Neural radiance fields for dynamic
+scenes. In Proceedings of the IEEE/CVF conference on com-
+puter vision and pattern recognition, 10318–10327.
+Sachdeva, R.; and Zisserman, A. 2023.
+The change you
+want to see (now in 3d). In Proceedings of the IEEE/CVF
+International Conference on Computer Vision, 2060–2069.
+Sakurada, K.; Shibuya, M.; and Wang, W. 2020. Weakly su-
+pervised silhouette-based semantic scene change detection.
+In 2020 IEEE International conference on robotics and au-
+tomation (ICRA), 6861–6867. IEEE.
+Zeng, L.; Zhao, B.; Hu, J.; Shen, X.; Dang, Z.; Bao, H.;
+and Cui, Z. 2025. Gaussianupdate: Continual 3d gaussian
+splatting update for changing environments. In Proceedings
+of the IEEE/CVF International Conference on Computer Vi-
+sion, 25800–25809.
+Zhang, C.; Yue, P.; Tapete, D.; Jiang, L.; Shangguan, B.;
+Huang, L.; and Liu, G. 2020. A deeply supervised image
+fusion network for change detection in high resolution bi-
+temporal remote sensing images. ISPRS Journal of Pho-
+togrammetry and Remote Sensing, 166: 183–200.
+Zhang, K.; Zhao, X.; Zhang, F.; Ding, L.; Sun, J.; and Bruz-
+zone, L. 2023. Relation changes matter: Cross-temporal dif-
+ference transformer for change detection in remote sensing
+images. IEEE Transactions on Geoscience and Remote Sens-
+ing, 61: 1–15.
+Zhi, S.; Laidlow, T.; Leutenegger, S.; and Davison, A. J. 2021.
+In-place scene labelling and understanding with implicit
+scene representation. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision, 15838–15847.
+8
