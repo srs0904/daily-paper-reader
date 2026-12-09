@@ -1,0 +1,1729 @@
+VSurf: Feed-forward Visual Surface Learning with Structured Scene States
+Zipeng Wang1
+Zehao Wu2
+Dan Xu1
+1The Hong Kong University of Science and Technology
+2Nanjing University
+zwang253@cse.ust.hk
+zehaowu@smail.nju.edu.cn
+danxu@cse.ust.hk
+VGGT-𝛺
+Surflo
+Per-view Pointmaps
+Unstructured Global State
+VSurf 
+Structured Scene States
+VSurf  Normals
+In-the-wild Results of VSurf
+…
+Multi-view
+Images
+Colored Points
+Normals
+VSurf Points
+Figure 1. Feed-forward surface reconstruction with VSurf. Given unposed multi-view images, existing per-view geometry models pro-
+duce redundant and inconsistent pointmaps, while unstructured global representations struggle to preserve fine-grained geometric details.
+In contrast, VSurf consolidates multi-view geometry into spatially organized Structured Scene States, enabling coherent and detailed sur-
+face reconstruction. We further demonstrate its generalization to diverse in-the-wild scenes, with RGB-colored points and surface normals.
+Abstract
+Recovering coherent 3D surfaces from multi-view images
+is a fundamental task in computer vision.
+Existing vi-
+sual geometry transformers produce redundant and po-
+tentially inconsistent per-view pointmaps, while methods
+based on spatially unstructured global states struggle to
+preserve fine-grained geometric details. In this work, we
+introduce VSurf, a feed-forward framework that recon-
+structs coherent 3D surfaces from unposed multi-view im-
+ages. VSurf consolidates noisy multi-view geometry pre-
+dictions into Structured Scene States, a spatially organized
+sparse 3D representation that enables global geometric rea-
+soning while preserving local surface details. Specifically,
+VSurf employs contractive voxelization to accommodate un-
+bounded geometry, followed by a voxel transformer that in-
+terleaves global voxel self-attention with cross-attention to
+frontend context features. We further incorporate 3D ge-
+ometric priors into cross-attention through a parameter-
+free positional embedding that lifts frontend context tokens
+into a shared 3D coordinate space.
+The resulting scene
+states are progressively upsampled through a sparse con-
+volutional surface decoder to recover detailed, surface-
+aligned oriented points. Extensive experiments across di-
+verse datasets demonstrate that VSurf achieves superior ge-
+ometric accuracy and surface normal consistency over ex-
+isting feed-forward methods, with consistent improvements
+across multiple geometry transformer frontends.
+Project
+page: https://v-surf.github.io/
+1. Introduction
+Reconstructing coherent 3D surfaces from multi-view im-
+ages is a fundamental problem in computer vision. Tra-
+ditional methods rely on per-scene optimization [33, 34,
+40, 45], often requiring dedicated pipelines and substantial
+computation. Recent feed-forward methods [21, 42, 54],
+particularly visual geometry transformers [22, 38, 39, 44],
+have significantly simplified this process by directly pre-
+dicting dense 3D geometry from unposed images. However,
+their predictions remain pixel-aligned and view-indexed, re-
+1
+arXiv:2612.10398v1  [cs.CV]  7 Dec 2026
+
+
+sulting in redundant and inconsistent points across views
+that are difficult to fuse into a coherent surface.
+To learn a single coherent surface, a natural alternative
+is to adopt a shared scene representation instead of per-
+view pointmaps.
+Recent approaches [1, 6, 12, 29] have
+explored this direction by compressing multi-view obser-
+vations into global latent tokens to reduce view-dependent
+redundancy. However, these methods employ a fixed num-
+ber of latent tokens across scenes regardless of geometric
+complexity, which limits their capacity to preserve fine-
+grained surface details in complex scenes. Moreover, these
+representations lack explicit spatial organization, requiring
+additional mechanisms to establish spatial correspondence
+during decoding, as exemplified by the generative decoders
+in [6, 12].
+Spatially structured scene representations offer a promis-
+ing direction to address these limitations. Recent 3D gen-
+erative models [30, 52, 53] demonstrate the effectiveness
+of sparse voxel features for high-resolution geometry mod-
+eling. However, these methods primarily operate on ex-
+plicit 3D assets with reliable surface information and well-
+defined boundaries, such as object meshes. Extending this
+paradigm to general scene reconstruction is non-trivial, as
+geometry transformers produce noisy, inconsistent, and po-
+tentially unbounded geometric predictions. The key chal-
+lenge is to consolidate such imperfect observations into co-
+herent surfaces without losing fine detail.
+In this work, we introduce VSurf, a feed-forward frame-
+work that reconstructs coherent surface geometry from un-
+posed multi-view images.
+Our core idea is to consoli-
+date noisy and redundant per-view geometric predictions
+into Structured Scene States, a spatially organized sparse
+3D representation that supports global geometric reasoning
+while preserving local surface details. Unlike per-view re-
+construction methods, these states provide a shared geomet-
+ric representation independent of individual image observa-
+tions. Compared with spatially unstructured global repre-
+sentations, they explicitly associate learned geometric fea-
+tures with 3D locations, facilitating spatially grounded fea-
+ture aggregation and detailed surface recovery.
+Specifically, VSurf builds upon a frozen geometry trans-
+former frontend that provides coarse pointmaps and geo-
+metric context features. We first employ contractive vox-
+elization to map potentially unbounded geometry into a
+bounded domain for sparse voxelization.
+A sparse con-
+volutional encoder aggregates local observations, followed
+by a voxel transformer that interleaves global voxel self-
+attention with cross-attention to frontend context features.
+To incorporate 3D geometric priors into context fusion, we
+introduce Context-Lifted Positional Embedding (CLiPE), a
+parameter-free technique that lifts visual context tokens into
+a shared 3D coordinate space to enable spatially grounded
+context fusion. The refined features are filtered by an occu-
+pancy predictor to form Structured Scene States, which are
+then progressively decoded into high-resolution, surface-
+aligned oriented points. VSurf is trained with geometric
+supervision derived from posed RGB-D data without re-
+quiring high-quality scene-level meshes, and can be readily
+adapted to different geometry transformer frontends.
+To summarize, our contributions are: (1) We introduce
+VSurf, a feed-forward framework that consolidates noisy
+multi-view geometry into spatially organized Structured
+Scene States for coherent surface reconstruction. (2) We de-
+velop a structured geometry consolidation strategy that inte-
+grates contractive voxelization, global voxel self-attention,
+and geometry-aware context fusion. (3) Extensive exper-
+iments demonstrate that VSurf achieves superior geomet-
+ric accuracy and surface normal consistency across diverse
+benchmarks, with consistent improvements using different
+geometry transformer frontends.
+2. Related Work
+Feed-forward 3D Reconstruction. Recent feed-forward
+3D reconstruction methods [10, 20, 21, 37, 41, 46, 50] have
+significantly simplified traditional multi-view reconstruc-
+tion pipelines [33, 34]. DUSt3R [42] directly predicts dense
+3D pointmaps from image pairs without requiring known
+camera poses. Subsequent methods, including Fast3R [54],
+VGGT [38], π3 [44], and Depth Anything 3 (DA3) [22],
+extend this paradigm to multi-view reconstruction. Despite
+their strong geometric reasoning capabilities, these meth-
+ods produce pixel-aligned, per-view geometry predictions,
+resulting in redundant and inconsistent surface observations
+across views. In contrast, VSurf consolidates these observa-
+tions into a shared, spatially structured scene representation
+to recover coherent surface geometry.
+Surface Reconstruction. Recovering coherent 3D surfaces
+from images or point clouds has been extensively stud-
+ied [7, 18, 19, 25, 27, 40, 45]. Recent approaches further
+explore generalizable feed-forward surface reconstruction.
+IVGT [49] learns an implicit neural scene representation
+from unposed multi-view images, enabling continuous SDF
+queries and surface extraction. More closely related to our
+work, NOVA3R [6] and Surflo [12] compress multi-view
+observations into global latent states and employ flow-based
+decoders to generate surface points. However, these meth-
+ods employ a fixed number of latent tokens across scenes
+of varying geometric complexity, limiting their capacity to
+preserve fine-grained surface details. Moreover, their lack
+of explicit 3D spatial organization makes direct structured
+decoding challenging, while their iterative flow-based de-
+coders introduce additional inference overhead.
+In con-
+trast, VSurf learns a scene-adaptive set of spatially struc-
+tured states, enabling global geometric reasoning and effi-
+cient, progressive surface decoding.
+Structured 3D Scene Representations. Spatially struc-
+2
+
+
+Frozen 
+VGGT-Ω
+Frontend
+Point
+Enc.
+Surface
+Dec.
+Points
+(d)
+Normals
+(e)
+(a)
+(b)
+(c)
+Multi-view 
+Images
+Cross 
+Attn3D
+Self 
+Attn3D
+Self 
+Attn3D
+×𝐿!
+×𝐿"
+Contractive 
+Voxelization
+Occ. 
+Pruner
+Context 
+Tokens
+Context-Lifted Positional 
+Embedding (CLiPE)
+(a) Frontend Points
+(b) Contracted Voxels
+(c) Struct. Scene States
+(d) VSurf Points
+(e) VSurf Normals
+…
+Sparse 3D Conv.
+Parameter-free Op.
+Figure 2. Overview of VSurf. A frozen geometry transformer extracts coarse pointmaps and context features from unposed multi-view
+images. Contractive voxelization and a sparse point encoder construct voxel features, which are consolidated through interleaved global
+voxel self-attention and voxel-to-context cross-attention. A parameter-free Context-Lifted Positional Embedding (CLiPE) incorporates 3D
+geometric priors into cross-attention. The refined features are pruned to form Structured Scene States, which are progressively decoded into
+surface-aligned oriented points. The bottom row illustrates the progression from noisy frontend predictions to coherent surface geometry.
+tured representations have been widely explored for scal-
+able 3D geometry modeling.
+Local Implicit Grids [16]
+and Convolutional Occupancy Networks [28] leverage spa-
+tially organized feature grids to represent complex shapes
+and scenes. Recent sparse voxel-based methods, including
+SparseFlex [13], TRELLIS [52], and TRELLIS.2 [53], fur-
+ther demonstrate the effectiveness of structured represen-
+tations for high-resolution geometry modeling. However,
+these approaches primarily learn structured geometry from
+explicit 3D data, rather than noisy and potentially inconsis-
+tent multi-view predictions. VSurf instead learns Structured
+Scene States directly from geometry transformer outputs,
+combining global voxel reasoning with spatially grounded
+visual context to recover coherent surface geometry.
+3. Method
+Given M unposed RGB images, VSurf reconstructs coher-
+ent 3D surfaces in a single feed-forward pass. As illus-
+trated in Fig. 2, a frozen geometry transformer provides
+coarse pointmaps and geometric context (Sec. 3.1).
+We
+organize these observations into voxel features and multi-
+scale context tokens (Sec. 3.2), which are consolidated into
+Structured Scene States through a voxel transformer with
+interleaved global voxel self-attention and voxel-to-context
+cross-attention (Sec. 3.3). A progressive surface decoder re-
+constructs high-resolution, surface-aligned oriented points
+from these states (Sec. 3.4). Training objectives and imple-
+mentation details are provided in Sec. 3.5.
+3.1. Coarse Geometry from Frozen Frontend
+We adopt VGGT-Ω[39] as our frozen geometry transformer
+frontend. Given unposed multi-view images, the frontend
+estimates camera parameters and pixel-aligned depth maps.
+We obtain per-view pointmaps {Pm}M
+m=1 by unprojecting
+the predicted depths using the estimated camera parame-
+ters, where Pm ∈RH×W ×3. Each 3D point is associated
+with its RGB color and a surface normal estimated from the
+predicted depth map. We additionally extract intermediate
+patch tokens to provide complementary geometric context.
+Our framework is also compatible with other visual geome-
+try transformers [20, 22, 38, 44] that provide pointmaps and
+intermediate patch tokens as context.
+3.2. Geometry and Context Encoding
+We construct spatially organized voxel features from pre-
+dicted pointmaps and multi-level context tokens from inter-
+mediate transformer layers of the frozen frontend, which
+provide complementary information for subsequent geo-
+metric consolidation.
+Contractive Voxelization. Uniform voxelization of pre-
+dicted pointmaps is challenging for scenes with large or
+unbounded spatial extents.
+Moreover, geometric estima-
+tion errors in distant regions can cause substantial misalign-
+ment between predicted and ground-truth voxel supports.
+To address this, we employ Contractive Voxelization, which
+maps unbounded geometry into a bounded domain before
+sparse voxel discretization. Specifically, we estimate a ro-
+bust scene center µ as the median of the predicted points
+3
+
+
+-100
+-10
+-1
+0
+1
+10
+100
+-100
+-10
+-1
+0
+1
+10
+100
+(a) Unbounded input points
+A
+B
+C
+D
+−2
+−1
+0
+1
+2
+−2
+−1
+0
+1
+2
+(b) Contracted points
+A
+B
+C
+D
+Unchanged space
+Contracted space
+Figure 3. Contractive voxelization of unbounded geometry. (a)
+Four input points are displayed on symmetric logarithmic axes.
+(b) The same points after radial contraction on linear axes. Points
+inside the yellow unit disk are unchanged, while points outside it
+are mapped into the blue annulus.
+and a scene scale s as their median distance to µ. Each
+point p is normalized as x = (p −µ)/s. Following [3], we
+apply the nonlinear scene contraction:
+f(x) =
+
+
+
+
+
+x,
+∥x∥2 ≤1,
+
+2 −
+1
+∥x∥2
+
+x
+∥x∥2
+,
+∥x∥2 > 1.
+(1)
+As illustrated in Fig. 3, this mapping preserves the central
+region while progressively compressing distant geometry,
+reducing the sensitivity of voxel discretization to geometric
+errors and improving the alignment between predicted and
+ground-truth voxel supports. The contracted points are then
+discretized into a sparse voxel grid of resolution R3
+in.
+Point Encoder. Given the contracted pointmaps, we ag-
+gregate points within each occupied voxel to construct ini-
+tial voxel features. Specifically, we average their local off-
+sets relative to the voxel center, surface normals, and RGB
+colors. These attributes are concatenated and linearly pro-
+jected into Din-dimensional features. A hierarchical sparse
+3D convolutional encoder further aggregates local geome-
+try while progressively downsampling the grid to resolution
+R3
+neck, producing voxel tokens H(0) ∈RK×Dneck, where K
+denotes the number of active voxels.
+Multi-level Context Tokens.
+To complement the vox-
+elized geometry, we extract intermediate patch tokens from
+frontend layers {4, 11, 17, 23}. These tokens are concate-
+nated along the channel dimension and linearly projected to
+Dneck, yielding geometric context tokens T ∈RJ×Dneck.
+3.3. Voxel Transformer
+Architecture. We introduce a voxel transformer to consol-
+idate noisy and redundant multi-view predictions into co-
+herent, spatially organized scene features. The transformer
+interleaves L1 pairs of global voxel self-attention and voxel-
+to-context cross-attention, followed by L2 additional global
+self-attention blocks for further refinement.
+Global self-
+attention enables scene-wide geometric reasoning, while
+cross-attention incorporates complementary geometric in-
+formation from the frontend context features. After trans-
+former refinement, a lightweight sparse convolutional occu-
+pancy predictor filters voxels unlikely to contain surfaces.
+The retained voxel features and their spatial coordinates
+constitute the Structured Scene States:
+S = {(ci, hi)}K′
+i=1,
+(2)
+where ci and hi denote the spatial coordinate and refined
+geometric feature of each retained voxel, respectively.
+Global Voxel Self-Attention. To capture scene-wide ge-
+ometric relationships, we apply global self-attention over
+all active voxel tokens, allowing direct interactions between
+spatially distant regions. Since each voxel token is associ-
+ated with a 3D location in the contracted coordinate space,
+we incorporate its spatial position through 3D Rotary Po-
+sitional Embeddings (3D RoPE) [57, 58]. Specifically, we
+apply 3D RoPE to the attention queries and keys:
+Attn3D(Q, K, V) = softmax
+R(Q, Xq)R(K, Xk)⊤
+√
+d
+
+V,
+(3)
+where R denotes 3D RoPE, d is the attention head dimen-
+sion, and Xq and Xk are voxel centers in the contracted
+space, i.e., Xq = Xk = {ci}K
+i=1.
+Voxel-to-Context Cross-Attention. To incorporate com-
+plementary geometric cues from the frontend, we perform
+cross-attention between voxel tokens and frontend context
+tokens. However, voxel tokens are spatially organized in
+3D, whereas context tokens are associated with 2D im-
+age patches, making their geometric relationships diffi-
+cult to capture directly. To bridge this gap, we introduce
+Context-Lifted Positional Embedding (CLiPE), a parameter-
+free technique that lifts context tokens into a shared 3D co-
+ordinate space for spatially grounded cross-attention. For
+each context token j corresponding to an image patch Ωj in
+view m, we compute its 3D position as
+pctx
+j
+= f
+medianu∈Ωj Pm(u) −µ
+s
+
+,
+(4)
+where the median is computed independently along each
+coordinate dimension, and f denotes the scene contraction
+in Eq. (1). The patch-wise median provides a robust es-
+timate of each context token’s 3D position, reducing sen-
+sitivity to noisy geometric predictions. We then apply 3D
+RoPE following Eq. (3), using voxel centers {ci} as query
+positions and lifted context positions {pctx
+j
+} as key posi-
+tions. By establishing a shared spatial reference between
+voxel and context tokens, CLiPE enables cross-attention to
+explicitly encode relative 3D geometric relationships when
+integrating frontend context into structured voxel features.
+4
+
+
+3.4. Surface Decoder
+The surface decoder progressively reconstructs high-
+resolution, surface-aligned oriented points from the Struc-
+tured Scene States using a self-pruning upsampler followed
+by a lightweight oriented point prediction head.
+Self-pruning Upsampler. Following XCube [30], the up-
+sampler progressively increases the spatial resolution from
+Rneck to Rout. At each stage, sparse convolutions refine the
+features and predict which subdivided voxels should be ac-
+tivated, preventing cubic growth in memory consumption.
+Progressive subdivision also enables the decoder to recover
+missing local structures and correct geometric inaccuracies
+within supported regions of frontend predictions.
+Oriented Point Head. For each active output voxel, the
+prediction head produces an oriented, colored point consist-
+ing of a local position offset, a unit surface normal, and
+an RGB color.
+Position offsets are predicted relative to
+voxel centers in the contracted coordinate space. The result-
+ing point coordinates are then mapped back to the original
+Euclidean space through inverse contraction, while surface
+normals and RGB colors are predicted directly in their re-
+spective output spaces.
+3.5. Training
+Geometry Alignment and Occupancy Supervision. We
+construct geometric supervision directly from RGB-D
+observations without requiring high-quality ground-truth
+meshes. Specifically, ground-truth points unprojected from
+depth maps are first aligned with the frontend predictions
+using robust similarity estimation following [9]. We then
+apply the same scene normalization and contraction map-
+ping to both point sets. The aligned ground-truth points are
+voxelized, with voxels containing at least one ground-truth
+surface point labeled as occupied.
+Training Objectives.
+We train VSurf end-to-end while
+keeping the geometry transformer frontend frozen, using
+occupancy and oriented point reconstruction losses:
+L = λ1Locc + λ2Lpoint.
+(5)
+The occupancy loss Locc supervises both the bottleneck oc-
+cupancy predictor and the self-pruning upsampler using bi-
+nary cross-entropy against ground-truth surface occupancy.
+Following [30, 53], we adopt teacher-guided training, where
+ground-truth occupancy determines active-voxel selection
+during training, while the corresponding predictors learn to
+estimate these masks for inference. The point reconstruc-
+tion loss Lpoint supervises the predicted oriented points us-
+ing voxelized ground-truth RGB-D observations. We apply
+ℓ1 losses to point offsets and RGB colors, together with a
+cosine similarity loss for surface normals.
+Implementation Details. We set the input, bottleneck, and
+output voxel resolutions to Rin = 1024, Rneck = 64, and
+Rout = 1024, respectively. The voxel transformer con-
+sists of 8 interleaved pairs of global voxel self-attention and
+geometric cross-attention, followed by 8 additional self-
+attention blocks. We train the model for 50K iterations on 8
+NVIDIA H800 GPUs, taking approximately 2 days. We use
+a learning rate of 3×10−4 with cosine decay and 5K warm-
+up iterations, BF16 mixed precision, and gradient clipping
+with a maximum norm of 1.0. Training datasets are detailed
+in the supplementary material.
+4. Experiments
+We evaluate VSurf on feed-forward surface reconstruction.
+We also study the contributions of individual components,
+positional embeddings in context fusion, the number of in-
+put views, and the choice of frontend. All inference experi-
+ments are conducted on a single NVIDIA H800 GPU.
+4.1. Feed-forward Surface Reconstruction
+Datasets. We evaluate the surface reconstruction quality of
+VSurf on five datasets: 7-Scenes [35], N-RGBD [2], Scan-
+Net++ [56], BMVS [55], and DTU [15]. This selection
+covers a wide range of indoor, outdoor, and object-level
+scenes, all with high-quality reference geometry. We uni-
+formly sample 100 input images for each scene with more
+than 100 images and use all available images for the re-
+maining scenes. For ScanNet++ and BMVS, which are also
+used for training, we randomly select 20 held-out scenes
+from each dataset, ensuring no overlap with the training set.
+Baselines. We compare VSurf with five representative per-
+view methods: VGGT [38], MapAnything [20], π3 [44],
+Depth Anything 3 (DA3) [22], and VGGT-Ω[39], and two
+global-state methods: NOVA3R [6] and Surflo [12]. We
+use the Giant variant of DA3 and evaluate Surflo in its
+plain mode without test-time optimization. Following Sur-
+flo [12], for per-view methods, we fuse the predicted depth
+maps using TSDF fusion [7] and uniformly sample 100K
+points from the resulting meshes. For global-state meth-
+ods and VSurf, we first downsample the predicted surface
+points using the same voxel size as TSDF fusion, then sam-
+ple 100K points for evaluation. We uniformly sample 1M
+points from the scene reference geometry as ground truth.
+Metrics. During evaluation, we align the predicted camera
+poses using Umeyama alignment [36]. To separate errors
+in global registration from surface reconstruction, we apply
+Iterative Closest Point (ICP) registration [32] to register the
+predicted geometry to the ground-truth coordinate system.
+For consistent evaluation, we report Chamfer distance (CD)
+as a percentage of the ground-truth scene diagonal, F1 at a
+threshold of 0.5% of this diagonal, and bidirectional normal
+consistency (NC) using cosine similarity. F1 and NC are
+reported in percent. We also report the average inference
+time across all 5 datasets in seconds, excluding data loading
+5
+
+
+Ours
+VGGT-Ω
+Surflo
+Ours
+VGGT-Ω
+Surflo
+Colored Point Clouds
+Surface Normals
+Figure 4. Qualitative comparison of surface reconstruction with VGGT-Ω[39] and Surflo [12]. We visualize colored point clouds (left)
+and surface normals (right) from the same viewpoints. Compared with the baselines, VSurf produces more coherent surface geometry with
+fewer scattered points and better-preserved local structures. Red boxes highlight fine-grained geometric details.
+and postprocessing. Frontend time is included for Surflo,
+NOVA3R and our method.
+Results. Table 1 shows that VSurf achieves the best CD,
+F1, and NC across all five datasets, improving surface ac-
+curacy and normal consistency across indoor, outdoor, and
+object-level scenes. VSurf runs in 2.6 seconds per scene on
+average, adding 0.8 seconds to its VGGT-Ωfrontend and
+remaining faster than both global-state baselines. Figure 4
+provides complementary qualitative comparisons.
+VSurf
+recovers more coherent surfaces and cleaner normal fields
+than VGGT-Ωand Surflo. The highlighted regions show
+better-preserved local structures and fewer scattered points.
+4.2. Ablation Studies
+To validate our design, we remove one component at a time
+from the full model, yielding three ablated variants. All
+variants are trained from scratch with the same protocol as
+the full model. Quantitative results on N-RGBD [2] are re-
+ported in Table 2, with visual comparisons in Fig. 5.
+w/o Contractive Voxelization. We replace contractive vox-
+elization with a robust uniform voxelization strategy: we
+first derive a bounding box using the 1st–99th percentile
+range of predicted points, then expand the bounding box
+by a factor of 1.1 and discretize the points within the ex-
+panded bounding box uniformly at the same resolution as in
+the full model. Removing contraction worsens CD and F1
+and increases runtime, with missing distant structure visi-
+ble in Fig. 5. We attribute this to two factors: (1) percentile
+cropping can remove valid structure even after expanding
+the bounding box, and (2) frontend errors are larger in dis-
+tant regions, so predicted and ground-truth voxel supports
+are poorly aligned there, which weakens supervision. Con-
+tractive voxelization, in contrast, compresses distant points
+and improves this alignment.
+w/o Frontend Context. To examine the complementary
+effect of frontend context, we replace all cross-attention
+blocks with self-attention among voxel tokens, so the mul-
+tiscale context tokens are no longer used. This variant per-
+forms worst on all three quality metrics. Figure 5 shows
+rougher surfaces and weaker local detail without frontend
+context, indicating that it provides complementary geomet-
+ric information to the pointmaps.
+w/o Occupancy Pruner. We remove the occupancy pruner
+between the transformer and the progressive surface de-
+coder. Without it, CD and NC worsen and runtime increases
+slightly. Noisy voxels from the frontend are carried into the
+decoder, producing visible floaters in Fig. 5. These results
+support pruning unsupported voxels before passing them to
+the progressive surface decoder.
+4.3. Analysis
+Positional embedding. Table 3 compares three positional
+embedding strategies on N-RGBD [2]: (1) no positional
+embeddings (No PE), (2) coordinate injection (Coord. In-
+jection) which adapts the 3D positional encoding in Sur-
+flo [12] by adding Fourier-encoded 3D positions to voxel
+and context tokens. and (3) our CLiPE. Coordinate injection
+slightly improves F1 and NC over No PE, whereas CLiPE
+achieves the best values for all three metrics.
+Different frontends. We evaluate VSurf with three widely
+used geometry transformers: VGGT, π3, and DA3, to assess
+its compatibility with different frontends. Table 4 shows
+6
+
+
+Table 1. Feed-forward surface reconstruction on 7-Scenes [35], N-RGBD [2], ScanNet++ [56], BMVS [55], and DTU [15]. CD is
+expressed as a percentage of the ground-truth diagonal. F1 uses a 0.5% threshold. Both F1 and NC are reported in percent. Best results are
+in bold; second-best results are underlined.
+Method
+7-Scenes
+N-RGBD
+ScanNet++
+BMVS
+DTU
+Time (s)↓
+CD↓
+F1↑
+NC↑
+CD↓
+F1↑
+NC↑
+CD↓
+F1↑
+NC↑
+CD↓
+F1↑
+NC↑
+CD↓
+F1↑
+NC↑
+Per-view
+VGGT [38]
+1.59
+57.07
+73.81
+0.43
+80.70
+88.15
+0.81
+71.76
+82.68
+0.61
+73.23
+77.91
+0.44
+80.60
+88.53
+3.4
+MapAnything [20]
+1.65
+55.45
+73.73
+1.30
+55.28
+80.08
+1.38
+41.49
+76.49
+0.54
+71.08
+77.31
+2.10
+40.66
+79.90
+2.2
+π3 [44]
+1.14
+57.92
+73.16
+0.43
+79.22
+88.19
+0.81
+72.22
+82.46
+0.54
+76.29
+73.68
+0.40
+81.27
+88.60
+2.5
+DA3 [22]
+1.81
+57.20
+75.04
+0.46
+81.77
+88.54
+0.83
+67.96
+82.72
+0.57
+75.21
+78.43
+0.40
+81.04
+88.43
+3.1
+VGGT-Ω[39]
+1.43
+55.52
+73.65
+0.44
+83.28
+88.65
+1.12
+71.95
+81.10
+0.58
+75.15
+78.50
+0.39
+81.98
+88.47
+1.8
+Global-state
+NOVA3R [6]
+2.52
+29.76
+54.87
+1.79
+35.49
+42.66
+2.60
+27.18
+55.56
+1.80
+42.89
+59.18
+2.32
+59.37
+73.35
+12.0
+Surflo [12]
+1.53
+43.14
+58.64
+1.23
+48.17
+66.51
+1.34
+33.44
+61.14
+1.14
+55.54
+62.73
+0.58
+80.20
+76.16
+10.4
+Ours
+0.98
+59.89
+76.44
+0.35
+86.52
+89.98
+0.72
+77.84
+84.59
+0.43
+77.91
+80.17
+0.34
+83.32
+89.41
+2.6
+Table 2. Model component ablations on N-RGBD [2]. Each vari-
+ant removes one component from the full model.
+CD↓
+F1↑
+NC↑
+Time (s)↓
+w/o Contractive Voxelization
+0.41
+84.67
+88.85
+4.2
+w/o Frontend Context
+0.42
+83.92
+87.70
+3.1
+w/o Occupancy Pruner
+0.39
+85.55
+88.58
+3.5
+Full model
+0.35
+86.52
+89.98
+3.4
+w/o Contractive Voxelization
+w/o Frontend Context
+Full Model
+w/o Occupancy Pruner
+Figure 5. Qualitative comparison of model components. Sur-
+face normals reveal missing distant structure without contractive
+voxelization (arrow), rough surfaces without frontend context (in-
+set), and residual floaters without the occupancy pruner.
+consistent improvements in CD, F1, and NC across all three
+frontends on 7-Scenes [35]. These gains require 0.9–1.1
+seconds of additional runtime. Figure 6 shows fewer scat-
+tered points and more coherent surface normals, supporting
+the applicability of our framework for various frontends.
+Different number of input views. We evaluate VSurf on
+7-Scenes [35] using 4, 32, 128, and 256 input images per
+scene to assess how the number of views affects recon-
+Table 3. Ablation of positional embedding (PE) in context fusion
+on N-RGBD [2].
+CD↓
+F1↑
+NC↑
+No PE
+0.38
+84.44
+87.48
+Coord. Injection
+0.38
+84.58
+87.51
+CLiPE (Ours)
+0.35
+86.52
+89.98
+Table 4. Performance with different frontends on 7-Scenes [35].
+Parentheses indicate the frontend used by our method.
+CD↓
+F1↑
+NC↑
+Time (s)↓
+VGGT
+1.59
+57.07
+73.81
+4.2
+Ours (VGGT)
+1.23
+58.45
+76.41
+5.1
+π3
+1.14
+57.92
+73.16
+3.3
+Ours (π3)
+0.99
+59.49
+75.89
+4.2
+DA3
+1.81
+57.20
+75.04
+3.9
+Ours (DA3)
+1.02
+59.13
+76.26
+5.0
+Table 5. Effect of the number of input views on VSurf reconstruc-
+tion quality and runtime on 7-Scenes [35].
+Input views
+CD↓
+F1↑
+NC↑
+Time (s)↓
+4
+1.26
+57.63
+74.42
+0.38
+32
+1.03
+58.82
+76.33
+1.47
+128
+0.97
+59.98
+76.64
+5.24
+256
+0.95
+60.07
+76.73
+15.8
+struction quality and computational cost. As shown in Ta-
+ble 5, reconstruction quality improves across all three met-
+rics as the number of views increases. However, increas-
+ing from 128 to 256 views yields only small quality gains
+while roughly tripling runtime, indicating diminishing re-
+turns from additional views.
+Spatial point distribution. In Fig. 7, we visualize RGB-
+colored point clouds (top) and their local point densities on
+7
+
+
+VGGT
+Ours (VGGT)
+DA3
+Ours (DA3)
+𝜋!
+Ours (𝜋! )
+Figure 6. Surface reconstruction with different frontends. Sur-
+face normals compare each frontend with its corresponding VSurf
+variant. Across VGGT, π3, and DA3, VSurf reduces scattered
+points and produces more coherent surfaces.
+a logarithmic scale (bottom) for VGGT-Ω[39] and VSurf.
+The per-view pointmaps produced by VGGT-Ωexhibit ir-
+regular spatial sampling and localized high-density concen-
+trations. In contrast, VSurf produces a more balanced point
+distribution through reconstruction from Structured Scene
+States, reducing local point redundancy while preserving
+coherent scene geometry.
+VGGT-Ω Points
+VSurf Points
+VSurf Density
+VGGT-Ω Density
+Figure 7. Spatial point distribution. Colored point clouds (top)
+and local point densities on a logarithmic scale (bottom) compare
+VGGT-Ωwith VSurf. VSurf reduces localized density concentra-
+tions while preserving scene structure.
+Robustness. To assess sensitivity to imperfect inputs, we
+compare VSurf with VGGT-Ω[39] on N-RGBD [2] un-
+der clean and perturbed camera inputs. We generate in-
+dependent Gaussian pose errors per camera, with an RMS
+Table 6.
+Robustness to camera input perturbations on N-
+RGBD [2]. We compare VGGT-Ωand VSurf under clean and
+perturbed camera inputs.
+Method
+Camera
+CD↓
+F1↑
+NC↑
+VGGT-Ω
+Clean
+0.44
+83.28
+88.65
+Perturbed
+0.54
+75.07
+83.46
+VSurf
+Clean
+0.35
+86.52
+89.98
+Perturbed
+0.39
+82.94
+88.22
+VGGT-Ω (Clean Cam.)
+VGGT-Ω (Perturbed Cam.)
+Ours (Clean Cam.)
+Ours (Perturbed Cam.)
+Figure 8. Robustness to camera pose perturbations. VSurf pre-
+serves more coherent local geometry under camera perturbations.
+rotation of 1◦and an RMS translation of 1% of the clean
+VGGT-Ωpoint-cloud radius. Table 6 shows that VSurf out-
+performs VGGT-Ωacross all three metrics under both clean
+and perturbed inputs, with smaller degradation under per-
+turbations. This indicates greater robustness to the tested
+camera pose errors. Fig. 8 provides a qualitative compari-
+son: VSurf preserves clearer local structures under camera
+perturbations, while VGGT-Ωexhibits more scattered ge-
+ometry in the highlighted regions.
+Limitations. VSurf assumes static scenes and may fail to
+recover correct scene structure when the pretrained frontend
+produces severely inaccurate geometry. Its fixed voxel de-
+coding resolution also limits the preservation of fine details
+in very large scenes. We refer readers to the supplementary
+material for detailed analysis and failure cases.
+5. Conclusion
+We presented VSurf, a feed-forward framework for recon-
+structing coherent 3D surfaces from unposed multi-view
+images. VSurf consolidates noisy per-view geometry into
+Structured Scene States through contractive voxelization,
+spatially grounded context fusion, and occupancy prun-
+ing. A progressive sparse decoder transforms these states
+into detailed, surface-aligned oriented points. Experiments
+across five datasets demonstrate improved geometric ac-
+curacy and normal consistency over existing feed-forward
+methods, while ablations confirm the contributions of the
+8
+
+
+core components. Consistent gains across multiple geome-
+try frontends further support the effectiveness of this struc-
+tured scene representation. Future work will explore dy-
+namic scenes, greater robustness to inaccurate frontend pre-
+dictions, and scalable decoding for larger environments.
+References
+[1] Mohammad Asim,
+Christopher Wewer,
+and Jan Eric
+Lenssen. Scenetok: A compressed, diffusable token space
+for 3d scenes. CVPR, 2026. 2
+[2] Dejan Azinovi´c, Ricardo Martin-Brualla, Dan B Goldman,
+Matthias Nießner, and Justus Thies. Neural rgb-d surface
+reconstruction. In CVPR, 2022. 5, 6, 7, 8, 12, 13
+[3] Jonathan T Barron, Ben Mildenhall, Dor Verbin, Pratul P
+Srinivasan, and Peter Hedman. Mip-nerf 360: Unbounded
+anti-aliased neural radiance fields. In CVPR, 2022. 4
+[4] Gilad Baruch, Zhuoyuan Chen, Afshin Dehghan, Tal Dimry,
+Yuri Feigin, Peter Fu, Thomas Gebauer, Brandon Joffe,
+Daniel Kurz, Arik Schwartz, et al. Arkitscenes: A diverse
+real-world dataset for 3d indoor scene understanding using
+mobile rgb-d data. NeurIPS, 2021. 11
+[5] Yohann Cabon, Naila Murray, and Martin Humenberger. Vir-
+tual kitti 2. arXiv preprint, 2020. 11
+[6] Weirong Chen, Chuanxia Zheng, Ganlin Zhang, Andrea
+Vedaldi, and Daniel Cremers. Nova3r: Non-pixel-aligned vi-
+sual transformer for amodal 3d reconstruction. ICLR, 2026.
+2, 5, 7
+[7] Brian Curless and Marc Levoy. A volumetric method for
+building complex models from range images. In Proceedings
+of the 23rd annual conference on Computer graphics and
+interactive techniques, 1996. 2, 5
+[8] Angela Dai, Angel X Chang, Manolis Savva, Maciej Hal-
+ber, Thomas Funkhouser, and Matthias Nießner. Scannet:
+Richly-annotated 3d reconstructions of indoor scenes.
+In
+CVPR, 2017. 11
+[9] Kai Deng, Zexin Ti, Jiawei Xu, Jian Yang, and Jin Xie. Vggt-
+long: Chunk it, loop it, align it–pushing vggt’s limits on
+kilometer-scale long rgb sequences. In ICRA, 2026. 5, 12
+[10] Xianze Fang, Jingnan Gao, Zhe Wang, Zhuo Chen, Xingyu
+Ren, Jiangjing Lyu, Qiao-Mu Ren, Zhonglei Yang, Xiaokang
+Yang, Yichao Yan, et al. Dens3r: A foundation model for 3d
+geometry prediction. In ICLR, 2026. 2
+[11] Michael Fonder and Marc Van Droogenbroeck. Mid-air: A
+multi-modal dataset for extremely low altitude drone flights.
+In CVPRW, 2019. 11
+[12] Antoine Gu´edon, Shu Nakamura, Nicolas Dufour, Jiahui Lei,
+Ko Nishino, and Angjoo Kanazawa. Surflo: Consistent 3d
+surface flow model with global state. NeurIPS, 2026. 2, 5,
+6, 7, 13
+[13] Xianglong He, Zi-Xin Zou, Chia-Hao Chen, Yuan-Chen
+Guo, Ding Liang, Chun Yuan, Wanli Ouyang, Yan-Pei
+Cao, and Yangguang Li. Sparseflex: High-resolution and
+arbitrary-topology 3d shape modeling. In ICCV, 2025. 3
+[14] Po-Han Huang, Kevin Matzen, Johannes Kopf, Narendra
+Ahuja, and Jia-Bin Huang. Deepmvs: Learning multi-view
+stereopsis. In CVPR, 2018. 11
+[15] Rasmus Jensen, Anders Dahl, George Vogiatzis, Engin Tola,
+and Henrik Aanæs. Large scale multi-view stereopsis evalu-
+ation. In CVPR, 2014. 5, 7
+[16] Chiyu Jiang, Avneesh Sud, Ameesh Makadia, Jingwei
+Huang, Matthias Nießner, and Thomas Funkhouser. Local
+implicit grid representations for 3d scenes. In CVPR, 2020.
+3
+[17] Hanwen Jiang, Zexiang Xu, Desai Xie, Ziwen Chen, Haian
+Jin, Fujun Luan, Zhixin Shu, Kai Zhang, Sai Bi, Xin Sun,
+et al. Megasynth: Scaling up 3d scene reconstruction with
+synthesized data. In CVPR, 2025. 11
+[18] Michael Kazhdan and Hugues Hoppe. Screened poisson sur-
+face reconstruction. ACM Transactions on Graphics, 32(3):
+1–13, 2013. 2, 13
+[19] Michael Kazhdan, Matthew Bolitho, Hugues Hoppe, et al.
+Poisson surface reconstruction. In Proceedings of the fourth
+Eurographics symposium on Geometry processing, 2006. 2
+[20] Nikhil Keetha, Norman M¨uller, Johannes Sch¨onberger,
+Lorenzo Porzi,
+Yuchen Zhang,
+Tobias Fischer,
+Arno
+Knapitsch, Duncan Zauss, Ethan Weber, Nelson Antunes,
+et al. Mapanything: Universal feed-forward metric 3d re-
+construction. In 3DV, 2026. 2, 3, 5, 7
+[21] Vincent Leroy, Yohann Cabon, and J´erˆome Revaud. Ground-
+ing image matching in 3d with mast3r. In ECCV, 2024. 1,
+2
+[22] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen,
+Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth
+anything 3: recovering the visual space from any views.
+arXiv preprint, 2025. 1, 2, 3, 5, 7
+[23] Lu Ling, Yichen Sheng, Zhi Tu, Wentian Zhao, Cheng Xin,
+Kun Wan, Lantao Yu, Qianyu Guo, Zixun Yu, Yawen Lu,
+et al.
+Dl3dv-10k: A large-scale scene dataset for deep
+learning-based 3d vision. In CVPR, 2024. 11
+[24] John McCormac, Ankur Handa, Stefan Leutenegger, and
+Andrew J Davison. Scenenet rgb-d: Can 5m synthetic im-
+ages beat generic imagenet pre-training on indoor segmenta-
+tion? In ICCV, 2017. 11
+[25] Lars Mescheder, Michael Oechsle, Michael Niemeyer, Se-
+bastian Nowozin, and Andreas Geiger. Occupancy networks:
+Learning 3d reconstruction in function space.
+In CVPR,
+2019. 2
+[26] Xiaqing Pan, Nicholas Charron, Yongqian Yang, Scott Pe-
+ters, Thomas Whelan, Chen Kong, Omkar Parkhi, Richard
+Newcombe, and Yuheng Carl Ren. Aria digital twin: A new
+benchmark dataset for egocentric 3d machine perception. In
+ICCV, 2023. 11
+[27] Jeong Joon Park, Peter Florence, Julian Straub, Richard
+Newcombe, and Steven Lovegrove. Deepsdf: Learning con-
+tinuous signed distance functions for shape representation.
+In CVPR, 2019. 2
+[28] Songyou Peng, Michael Niemeyer, Lars Mescheder, Marc
+Pollefeys, and Andreas Geiger.
+Convolutional occupancy
+networks. In ECCV, 2020. 3
+[29] Jiawei Ren, Michal Jan Tyszkiewicz, Jiahui Huang, and Zan
+Gojcic. Tokengs: Decoupling 3d gaussian prediction from
+pixels with learnable tokens. CVPR, 2026. 2
+9
+
+
+[30] Xuanchi Ren, Jiahui Huang, Xiaohui Zeng, Ken Museth,
+Sanja Fidler, and Francis Williams.
+Xcube: Large-scale
+3d generative modeling using sparse voxel hierarchies. In
+CVPR, 2024. 2, 5
+[31] Mike Roberts, Jason Ramapuram, Anurag Ranjan, Atulit
+Kumar, Miguel Angel Bautista, Nathan Paczan, Russ Webb,
+and Joshua M Susskind. Hypersim: A photorealistic syn-
+thetic dataset for holistic indoor scene understanding.
+In
+ICCV, 2021. 11
+[32] Szymon Rusinkiewicz and Marc Levoy. Efficient variants of
+the icp algorithm. In Proceedings third international confer-
+ence on 3-D digital imaging and modeling, 2001. 5
+[33] Johannes
+Lutz
+Sch¨onberger
+and
+Jan-Michael
+Frahm.
+Structure-from-motion revisited. In CVPR, 2016. 1, 2
+[34] Johannes Lutz Sch¨onberger, Enliang Zheng, Marc Pollefeys,
+and Jan-Michael Frahm. Pixelwise view selection for un-
+structured multi-view stereo. In ECCV, 2016. 1, 2
+[35] Jamie Shotton, Ben Glocker, Christopher Zach, Shahram
+Izadi, Antonio Criminisi, and Andrew Fitzgibbon. Scene co-
+ordinate regression forests for camera relocalization in rgb-d
+images. In CVPR, 2013. 5, 7
+[36] Shinji Umeyama. Least-squares estimation of transforma-
+tion parameters between two point patterns.
+IEEE Trans-
+actions on pattern analysis and machine intelligence, 13(4):
+376–380, 1991. 5
+[37] Hengyi Wang and Lourdes Agapito. 3d reconstruction with
+spatial memory. In 3DV, 2025. 2
+[38] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea
+Vedaldi, Christian Rupprecht, and David Novotny. Vggt: Vi-
+sual geometry grounded transformer. In CVPR, 2025. 1, 2,
+3, 5, 7, 11
+[39] Jianyuan Wang, Minghao Chen, Shangzhan Zhang, Nikita
+Karaev, Johannes Sch¨onberger, Patrick Labatut, Piotr Bo-
+janowski, David Novotny, Andrea Vedaldi, and Christian
+Rupprecht.
+VGGT-Ω.
+In CVPR, 2026.
+1, 3, 5, 6, 7, 8,
+11, 13
+[40] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. Neus: Learning neural implicit
+surfaces by volume rendering for multi-view reconstruction.
+NeurIPS, 2021. 1, 2
+[41] Qianqian
+Wang,
+Yifei
+Zhang,
+Aleksander
+Holynski,
+Alexei A. Efros, and Angjoo Kanazawa. Continuous 3d per-
+ception model with persistent state. In CVPR, 2025. 2
+[42] Shuzhe Wang,
+Vincent Leroy,
+Yohann Cabon,
+Boris
+Chidlovskii, and Jerome Revaud. Dust3r: Geometric 3d vi-
+sion made easy. In CVPR, 2024. 1, 2
+[43] Wenshan Wang, Delong Zhu, Xiangwei Wang, Yaoyu Hu,
+Yuheng Qiu, Chen Wang, Yafei Hu, Ashish Kapoor, and Se-
+bastian Scherer. Tartanair: A dataset to push the limits of
+visual slam. In IROS, 2020. 11
+[44] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. π3: Permutation-equivariant visual
+geometry learning. In ICLR, 2026. 1, 2, 3, 5, 7
+[45] Zipeng Wang and Dan Xu.
+Hyrf: Hybrid radiance fields
+for memory-efficient and high-quality novel view synthesis.
+NeurIPS, 2025. 1, 2
+[46] Zipeng Wang and Dan Xu. Flashvggt: Efficient and scalable
+visual geometry transformers with compressed descriptor at-
+tention. In CVPR, 2026. 2
+[47] Tong Wu, Jiarui Zhang, Xiao Fu, Yuxin Wang, Jiawei Ren,
+Liang Pan, Wayne Wu, Lei Yang, Jiaqi Wang, Chen Qian,
+et al. Omniobject3d: Large-vocabulary 3d object dataset for
+realistic perception, reconstruction and generation. In CVPR,
+2023. 11
+[48] Xiaoyang Wu, Li Jiang, Peng-Shuai Wang, Zhijian Liu, Xi-
+hui Liu, Yu Qiao, Wanli Ouyang, Tong He, and Hengshuang
+Zhao. Point transformer v3: Simpler, faster, stronger. In
+2024 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 4840–4851. IEEE, 2024. 12
+[49] Yuqi Wu, Tianyu Hu, Wenzhao Zheng, Yuanhui Huang,
+Haowen Sun, Jie Zhou, and Jiwen Lu. Ivgt: Implicit visual
+geometry transformer for neural scene representation. arXiv
+preprint, 2026. 2
+[50] Yuqi Wu, Wenzhao Zheng, Jie Zhou, and Jiwen Lu. Point3r:
+Streaming 3d reconstruction with explicit spatial pointer
+memory. NeurIPS, 2026. 2
+[51] Hongchi Xia, Yang Fu, Sifei Liu, and Xiaolong Wang. Rgbd
+objects in the wild: Scaling real-world 3d object learning
+from rgb-d videos. In CVPR, 2024. 11
+[52] Jianfeng Xiang, Zelong Lv, Sicheng Xu, Yu Deng, Ruicheng
+Wang, Bowen Zhang, Dong Chen, Xin Tong, and Jiaolong
+Yang. Structured 3d latents for scalable and versatile 3d gen-
+eration. In CVPR, 2025. 2, 3
+[53] Jianfeng Xiang, Xiaoxue Chen, Sicheng Xu, Ruicheng
+Wang, Zelong Lv, Yu Deng, Hongyuan Zhu, Yue Dong, Hao
+Zhao, Nicholas Jing Yuan, et al. Native and compact struc-
+tured latents for 3d generation. In CVPR, 2026. 2, 3, 5, 12
+[54] Jianing Yang, Alexander Sax, Kevin J Liang, Mikael Henaff,
+Hao Tang, Ang Cao, Joyce Chai, Franziska Meier, and Matt
+Feiszli. Fast3r: Towards 3d reconstruction of 1000+ images
+in one forward pass. In CVPR, 2025. 1, 2
+[55] Yao Yao, Zixin Luo, Shiwei Li, Jingyang Zhang, Yufan Ren,
+Lei Zhou, Tian Fang, and Long Quan. Blendedmvs: A large-
+scale dataset for generalized multi-view stereo networks. In
+CVPR, 2020. 5, 7, 11
+[56] Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner,
+and Angela Dai. Scannet++: A high-fidelity dataset of 3d
+indoor scenes. In ICCV, 2023. 5, 7, 11
+[57] Kadir Yilmaz, Adrian Kruse, Tristan H¨ofer, Daan de Geus,
+and Bastian Leibe. Volume transformer: Revisiting vanilla
+transformers for 3d scene understanding. In ECCV, 2026. 4,
+11
+[58] Yuanwen Yue, Damien Robert, Jianyuan Wang, Sunghwan
+Hong, Jan Dirk Wegner, Christian Rupprecht, and Konrad
+Schindler. Litept: Lighter yet stronger point transformer. In
+CVPR, 2026. 4, 11
+10
+
+
+VSurf: Feed-forward Visual Surface Learning with Structured Scene States
+Supplementary Material
+Overview
+This supplementary material provides details of 3D rotary
+positional embeddings, training datasets, and the imple-
+mentation of VSurf. We present additional evaluations of
+global self-attention, runtime and memory usage, test-time
+resolution scaling, and mesh reconstruction, followed by a
+discussion of limitations and future directions.
+A. Details of 3D RoPE
+Extending rotary positional embeddings (RoPE) to 3D has
+been investigated in previous works, including VolT [57]
+and LitePT [58]. We include the details here for the sake
+of completeness. The key idea is to partition the query and
+key channels into three groups and apply rotary embeddings
+independently along the three spatial axes.
+For a single attention head, let q, k ∈Rd denote query
+and key vectors. We write q = concat(qx, qy, qz), and
+similarly for k, where each axis group has an even dimen-
+sion da and dx + dy + dz = d. For axis a ∈{x, y, z}, the
+rotary transformation at coordinate t is
+Ra(t) = diag
+ B(tθa,0), . . . , B(tθa,da/2−1)
+
+,
+(6)
+where {θa,m} are fixed rotary frequencies and each 2 × 2
+block rotates a pair of channels:
+B(ϕ) =
+cos ϕ
+−sin ϕ
+sin ϕ
+cos ϕ
+
+.
+(7)
+For a token at position p = (px, py, pz), the 3D rotary em-
+bedding is therefore
+R(q, p) = concat(Rx(px)qx, Ry(py)qy, Rz(pz)qz) .
+(8)
+The same transformation is applied to keys, while values
+remain unchanged. Since Ra(u)⊤Ra(v) = Ra(v −u), the
+dot product between a query at pi and a key at pj satisfies
+R(qi, pi)⊤R(kj, pj)
+=
+X
+a∈{x,y,z}
+q⊤
+i,aRa(pj,a −pi,a)kj,a.
+(9)
+Thus, positional information enters attention through rel-
+ative 3D offsets, without constructing an explicit pairwise
+positional embedding.
+In VSurf, these rotations use positions in the shared con-
+tracted coordinate space. For global voxel self-attention,
+both query and key positions are voxel centers ci.
+For
+voxel-to-context cross-attention, query positions are voxel
+centers, while key positions are the lifted context coordi-
+nates pctx
+j
+from Eq. (4). The rotated queries and keys are
+then used in the scaled dot-product attention of Eq. (3).
+B. Training Datasets
+We train VSurf on 15 datasets, including ARKitScenes [4],
+DL3DV [23], Aria Synthetic Environments [26], Hyper-
+sim [31], MegaSynth [17], MVS-Synth [14], OmniOb-
+ject3D [47], ScanNet [8], ScanNet++ [56], SceneNet [24],
+TartanAirV2 [43], BlendedMVS [55], Virtual KITTI [5],
+MidAir [11], and WildRGB-D [51]. These datasets cover
+real-world and synthetic environments, spanning object
+captures and diverse indoor and outdoor scenes. We cap
+the number of frames per scene at 500 using uniform sam-
+pling. Table 7 summarizes the training datasets, including
+their sources, scene types, and numbers of scenes.
+Table 7. Training datasets. We report the source, scene type, and
+number of scenes. Each scene is capped at 500 frames using uni-
+form sampling.
+Dataset
+Source
+Type
+Num. scenes
+AriaSyntheticENV [26]
+Synthetic
+Indoor
+5,000
+ARKitScenes [4]
+Real
+Indoor
+3,344
+BlendedMVS [55]
+Real
+Object, Outdoor
+502
+DL3DV [23]
+Real
+Indoor, Outdoor
+10,412
+Hypersim [31]
+Synthetic
+Indoor
+456
+MegaSynth [17]
+Synthetic
+Indoor
+6,720
+MidAir [11]
+Synthetic
+Outdoor
+144
+MVS-Synth [14]
+Synthetic
+Outdoor
+120
+OmniObject3D [47]
+Synthetic
+Object
+3,502
+ScanNet [8]
+Real
+Indoor
+1,512
+ScanNet++ [56]
+Real
+Indoor
+886
+SceneNetRGBD [24]
+Synthetic
+Indoor
+17,865
+TartanAirV2 [43]
+Synthetic
+Indoor, Outdoor
+1,122
+VKitti [5]
+Synthetic
+Outdoor
+50
+WildRGB-D [51]
+Real
+Object
+18,797
+C. Additional Implementation Details
+We use a frozen VGGT-Ω[39] frontend to estimate initial
+geometry and extract image features. Input images have a
+long-edge resolution of 512 pixels, with aspect ratios sam-
+pled uniformly from [0.33, 1.0]. We follows the adaptive
+batching strategy from VGGT [38]. During training, we
+uniformly sample S ∈{1, . . . , 24} views per scene and dy-
+namically set the per-GPU batch size to ⌊24/S⌋scenes.
+We set the input, bottleneck, and output voxel resolutions
+to Rin = 1024, Rneck = 64, and Rout = 1024, respec-
+tively. The sparse convolutional encoder operates at reso-
+lutions (1024, 512, 256, 128, 64) with channel dimensions
+11
+
+
+(64, 128, 256, 512, 1024) and two residual sparse 3D con-
+volution blocks from [53] per stage. Each block comprises
+a 3 × 3 × 3 sparse convolution, LayerNorm, and a two-
+layer MLP with SiLU activation and an expansion ratio of
+4. Residual spatial-to-channel blocks downsample by a fac-
+tor of 2. The decoder reverses this resolution and channel
+schedule, using two residual sparse 3D convolution blocks
+before each channel-to-spatial upsampling block. Each up-
+sampling block predicts occupancy for eight child voxels,
+with ground-truth subdivision masks used during training.
+Separate prediction heads output RGB colors, surface nor-
+mals, and local point offsets.
+At the bottleneck, the voxel transformer contains eight
+alternating pairs of geometric cross-attention and global
+voxel self-attention, and then eight additional self-attention
+blocks.
+All attention blocks use a feature dimension of
+1024, 16 attention heads, and an MLP expansion ratio of
+4. We add eight learnable register tokens to the voxel to-
+kens. During training, we randomly retain at most 16,384
+bottleneck voxel tokens per scene. A two-block occupancy
+pruner operates at resolution 643 after the transformer and
+before the surface decoder.
+Ground-truth geometry is aligned to the frontend pre-
+dictions using a robust similarity transformation estimated
+from at most 16,384 point correspondences in a similar way
+to VGGT-Long [9]. We center each predicted scene using
+its coordinate-wise median and normalize it by its median
+point radius before applying scene contraction. Ground-
+truth points undergo the corresponding normalization and
+contraction to construct sparse supervision. Ground-truth
+occupancy guides bottleneck pruning and decoder subdivi-
+sion during training. We supervise pruning and subdivision
+using binary cross-entropy, RGB colors and local point off-
+sets using ℓ1 losses, and surface normals using a cosine loss.
+All five loss coefficients are set to 1, with subdivision losses
+summed over decoder levels.
+We train for 50,000 optimization steps on eight NVIDIA
+H800 GPUs with 80 GB memory each, taking approxi-
+mately 37 hours. We use AdamW with weight decay 0.01
+and a peak learning rate of 3 × 10−4, independent of the
+number of GPUs. We apply linear warm-up over the first
+5,000 steps, followed by cosine decay to zero. Training uses
+BF16 mixed precision, gradient checkpointing, and gradi-
+ent clipping with a maximum norm of 1.0, without gradient
+accumulation. The random seed is set to 42.
+D. Effectiveness of Global Self-Attention
+We evaluate the effectiveness of global self-attention on
+N-RGBD [2] by comparing VSurf with two architectural
+variants: (1) a fully convolutional architecture. This vari-
+ant replaces the voxel transformer and shallow sparse back-
+bone with a sparse convolutional encoder–decoder similar
+to SC-VAE in [53], while retaining our RGB and geom-
+etry prediction heads. The encoder uses channel dimen-
+sions (128, 256, 512, 1024) and block counts (4, 8, 16, 4);
+the decoder reverses both schedules. It uses a determinis-
+tic 1024-channel bottleneck and omits voxel self-attention
+and image-feature cross-attention.
+The encoder–decoder
+has approximately 831M parameters which is slightly larger
+than VSurf. (2) a windowed-attention variant. This vari-
+ant replaces all 16 global voxel self-attention operations
+with local attention over serialized voxel patches.
+Suc-
+cessive self-attention blocks cycle through spatial serializa-
+tion orders, whose sequence is randomly shuffled, follow-
+ing PointTransformerV3 [48]. The eight geometric cross-
+attention blocks, feature dimensions, MLPs, and positional
+encoding remain unchanged.
+Table 8 shows that global attention achieves the best re-
+construction quality across all three metrics and the lowest
+runtime among the compared architectures. Compared with
+the fully convolutional variant, VSurf reduces CD from 0.51
+to 0.35 and improves F1 and NC by 6.21 and 6.44 percent-
+age points, respectively, while reducing runtime from 4.1
+to 3.4 seconds and parameter count from 831M to 792M.
+Compared with windowed attention at the same parameter
+count, global attention reduces CD from 0.40 to 0.35 and
+improves F1 and NC by 1.68 and 2.85 percentage points, re-
+spectively, while reducing runtime from 3.6 to 3.4 seconds.
+The Point Transformer V3-style windowed-attention vari-
+ant requires reordering and regrouping tokens under differ-
+ent spatial serialization orders, introducing additional over-
+head that makes it slower than global attention in our im-
+plementation.
+These results support the effectiveness of
+scene-wide feature interactions for surface reconstruction,
+with global attention providing both higher reconstruction
+quality and lower runtime in this comparison.
+Table 8. Comparison of backbone architectures on N-RGBD [2].
+Architecture
+CD↓
+F1↑
+NC↑
+Param (M)↓
+Time (s)↓
+Fully convolutional
+0.51
+80.31
+83.54
+831
+4.1
+Windowed attention
+0.40
+84.84
+87.13
+792
+3.6
+Global attention (VSurf)
+0.35
+86.52
+89.98
+792
+3.4
+E. Runtime and Memory
+Table 9 reports runtime and peak GPU memory on N-
+RGBD [2] for 4–300 input views, measuring VSurf sepa-
+rately from its VGGT-Ωfrontend. At 4–10 views, VSurf
+takes 0.10–0.16 seconds, slightly longer than the frontend’s
+0.06–0.13 seconds. With more views, the frontend becomes
+the dominant runtime cost: at 300 views, VSurf takes 2.55
+seconds compared with 16.28 seconds for VGGT-Ω. VSurf
+also uses less peak memory at every tested view count,
+reaching 20.83 GB versus 24.69 GB at 300 views. Over
+the tested range, VSurf’s runtime grows more slowly than
+12
+
+
+Table 9.
+Inference runtime and GPU memory consumption of
+VSurf and the VGGT-Ω[39] frontend on N-RGBD [2] with vary-
+ing numbers of input views. The metrics of VSurf are measured
+separately, excluding the VGGT-Ωfrontend.
+Metric
+Method
+4
+8
+10
+20
+50
+100
+200
+300
+Time (s)
+VSurf
+0.10
+0.14
+0.16
+0.25
+0.53
+0.95
+1.76
+2.55
+VGGT-Ω
+0.06
+0.11
+0.13
+0.27
+0.88
+2.47
+7.86
+16.28
+Mem. (GB)
+VSurf
+4.95
+5.39
+5.62
+6.03
+7.42
+9.13
+14.96
+20.83
+VGGT-Ω
+6.63
+6.87
+7.00
+7.61
+9.44
+12.49
+18.59
+24.69
+that of the frontend as the number of views increases, while
+its peak GPU memory remains lower.
+F. Test-time Resolution Scaling
+VSurf supports increasing the voxel resolution at test time
+to capture finer surface details and better accommodate
+larger scenes. For example, we can increase the input and
+output voxel resolutions from 10243 to 20483, together with
+the bottleneck resolution from 643 to 1283. Figure 9 com-
+pares reconstructions of a large scene captured by a drone.
+Increasing the output resolution from 10243 to 20483 yields
+clearer local geometry and better preserves fine details, as
+highlighted in the enlarged regions. This flexibility is par-
+ticularly useful for large-scale scenes, where the default
+voxel resolution may be insufficient to resolve small struc-
+tures.
+Higher resolutions require additional computation
+and memory, offering a flexible trade-off between recon-
+struction quality and computational cost at test time.
+G. Mesh Reconstruction
+The oriented points produced by VSurf can be readily con-
+verted into a mesh using screened Poisson surface recon-
+struction (SPSR) [18]. We evaluate this conversion on N-
+RGBD [2], applying SPSR at a resolution of 512 to VSurf’s
+predicted points and sampling 100K points from each re-
+sulting mesh. We evaluate these sampled points using the
+same alignment procedure and metrics as in the main ex-
+periments. Table 10 compares the mesh-based results with
+direct point evaluation and the VGGT-Ωand Surflo base-
+lines. Mesh reconstruction yields nearly identical results to
+direct point evaluation: CD remains at 0.35, while F1 de-
+creases by 0.15 percentage points and NC increases by 0.14
+percentage points. These results indicate that SPSR pre-
+serves VSurf’s reconstruction quality when converting its
+oriented points into meshes. Figure 10 shows qualitative
+mesh reconstruction results across diverse scenes.
+H. Limitations and Future Works
+Dependence on frontend geometry. VSurf uses the pre-
+trained frontend’s geometry to construct its initial voxel
+support and organize image features in 3D. Although the
+VGGT-Ω
+VSurf (1024!)
+VSurf (2048!)
+Figure 9.
+Test-time resolution scaling on a large drone-
+captured scene. RGB-colored (left) and normal-colored (right)
+reconstructions from VGGT-Ωand VSurf at output resolutions of
+10243 and 20483. Red boxes and enlarged views highlight the
+finer details recovered at the higher resolution.
+Table 10. Surface reconstruction on N-RGBD. VSurf (Mesh) uses
+SPSR at a resolution of 512, followed by sampling 100K points
+for evaluation.
+Method
+CD↓
+F1↑
+NC↑
+VGGT-Ω[39]
+0.44
+83.28
+88.65
+Surflo [12]
+1.23
+48.17
+66.51
+VSurf (Point)
+0.35
+86.52
+89.98
+VSurf (Mesh)
+0.35
+86.37
+90.12
+structured scene representation can consolidate noisy pre-
+dictions, severely inaccurate frontend geometry may place
+features at incorrect locations or leave insufficient support
+for the true surface. In such cases, subsequent context fu-
+sion and decoding may not recover the correct scene struc-
+ture. Figure 11 illustrates this limitation: VSurf produces
+more coherent surfaces than the frontend, but the high-
+lighted box remains incompletely reconstructed.
+Future
+work could incorporate confidence-aware feature fusion and
+jointly refine the frontend geometry and voxel support to
+better handle unreliable initial predictions.
+Static-scene assumption. VSurf aggregates observations
+into a single scene representation and assumes that the un-
+derlying geometry remains static across views. Moving ob-
+jects can introduce inconsistent geometric evidence, poten-
+tially causing duplicated, blurred, or missing surfaces. Ex-
+tending the representation with temporal information and
+separating static structure from dynamic components are
+13
+
+
+Colored 
+Mesh
+Surface 
+Mesh
+Surface 
+Normal
+Figure 10. Mesh reconstruction from VSurf’s oriented points using screened Poisson surface reconstruction. From top to bottom,
+we show colored meshes, uncolored surface meshes, and surface normals across diverse scenes.
+Ground Truth RGB
+VSurf
+VGGT-Ω
+Ground Truth Normals
+Figure 11. Failure case with inaccurate frontend geometry. Red
+boxes and enlarged views highlight an object for which VSurf fails
+to recover the complete surface despite more coherent geometry.
+promising directions for reconstructing scenes with motion.
+Fine details in large environments. Spatial discretization
+may limits fine detail for very large scenes, making thin
+structures and small objects harder to recover. Test-time res-
+olution scaling alleviates this limitation but increases com-
+putation and memory requirements. Future work could ex-
+plore adaptive-resolution decoding and divide-and-conquer
+strategies to better preserve detail without uniformly in-
+creasing memory and computation costs.
+14

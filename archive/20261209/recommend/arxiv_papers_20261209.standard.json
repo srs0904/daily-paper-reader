@@ -1,0 +1,855 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-09T04:58:10.492473+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 17,
+    "deep_cap": 6,
+    "deep_selected": 14,
+    "quick_candidates": 5,
+    "quick_skim_target": 11,
+    "quick_selected": 5
+  },
+  "deep_dive": [
+    {
+      "id": "2612.08286v1",
+      "source": "arxiv",
+      "title": "Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction",
+      "abstract": "The most accurate surface reconstruction methods built on 3D Gaussian Splatting use the multi-view loss of Multi-View Stereo (MVS). However, they select neighbor views by camera pose alone and compare small, unweighted patches. The depth is thus poorly constrained along camera paths, where adjacent views have a short baseline, and on textureless surfaces. Classical MVS addresses these problems with view selection and weighted windows, but not for a geometry that evolves during training. We propose to adapt both to the evolving Gaussian geometry. First, once the geometry has formed, we select the neighbor views that together triangulate most of the rendered depth at a wide angle. Second, we compare patches with a wide bilateral window, which gathers faint texture without crossing intensity edges while the geometry forms, and then narrows to recover curved detail. With one set of parameters for every dataset, we reconstruct the most accurate surfaces among the compared methods without monocular priors on object, outdoor, and indoor scenes. On textureless rooms, a method with a monocular prior leads, and our loss improves it.",
+      "authors": [
+        "Lorenzo De Rebotti",
+        "Emanuele Giacomini",
+        "Luca Di Giammarino",
+        "Martin R. Oswald",
+        "Giorgio Grisetti"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.GR"
+      ],
+      "published": "2026-12-04T20:22:33+00:00",
+      "link": "https://arxiv.org/pdf/2612.08286v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 10.0,
+      "llm_evidence_en": "Improves multi-view geometric matching for accurate 3DGS surface reconstruction.",
+      "llm_evidence_cn": "改进多视图几何匹配以提升3DGS表面重建精度",
+      "llm_evidence": "改进多视图几何匹配以提升3DGS表面重建精度",
+      "canonical_evidence": "改进多视图几何匹配以提升3DGS表面重建精度",
+      "llm_tldr_en": "3DGS surface reconstruction can suffer from weak depth constraints and textureless regions. This work adapts MVS view selection and patch weighting to evolving Gaussian geometry, aiming to improve triangulation and surface accuracy.",
+      "llm_tldr_cn": "基于3D高斯泼溅的表面重建常因邻视角基线过短、纹理缺失而导致深度约束不足。本文针对训练中不断变化的高斯几何，动态选择能够从宽角度共同三角化深度的视图，并采用宽域双边窗口比较图像块。该方法将经典多视图立体几何策略适配到高斯优化过程，旨在提升表面几何的可靠性与重建精度。",
+      "llm_tldr": "基于3D高斯泼溅的表面重建常因邻视角基线过短、纹理缺失而导致深度约束不足。本文针对训练中不断变化的高斯几何，动态选择能够从宽角度共同三角化深度的视图，并采用宽域双边窗口比较图像块。该方法将经典多视图立体几何策略适配到高斯优化过程，旨在提升表面几何的可靠性与重建精度。",
+      "llm_title_zh": "面向3DGS表面重建的三角化引导自适应匹配",
+      "llm_motivation_cn": "现有3DGS表面重建的视角选择与局部匹配难以约束短基线和无纹理区域的深度。",
+      "llm_method_cn": "方法依据当前高斯几何选择宽角度三角化视图，并以宽域双边窗口进行自适应图像块匹配。",
+      "llm_result_cn": "摘要提出针对动态几何适配MVS策略，以改善深度约束；未提供具体量化结果。",
+      "llm_conclusion_cn": "将视图选择和加权窗口引入演化中的高斯几何，有望提高多视图表面重建精度。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Accurate 3D surface, mesh, and normal reconstruction from multi-view images using 2D/3D Gaussian Splatting or neural SDF",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10655v1",
+      "source": "arxiv",
+      "title": "SparCity: Grounding 3D Generative Priors with Sparse Satellite Observations for Training-Free City-Scale Gaussian Splatting",
+      "abstract": "Reconstructing navigable 3D urban scenes from satellite imagery is pivotal for digital twins yet hindered by the extreme perspective extrapolation of near-nadir orbital views, which capture horizontal layouts but leave vertical facades heavily foreshortened or occluded. While per-scene optimization collapses without dense multi-view sequences for initialization, feed-forward 3D generative models lack metric physical grounding, causing elevation drift and distorted building footprints. To resolve this tension, we propose SparCity, a training-free framework that steers a frozen 3D generative prior with sparse satellite observations to reconstruct metric-accurate, city-scale 3D Gaussian Splatting (3DGS) scenes. SparCity first lifts stereo digital surface models (DSMs) into an observation-anchored surfel scaffold, establishing a stratified prior that anchors observed surface geometry while delineating free space and unobserved regions. To complete unobserved regions, we design a unified satellite-anchored local routing cross-attention mechanism that projects 3D spatial queries to image coordinates across structural geometry and appearance latent generation, strictly anchoring observed rooftops to physical satellite pixels while routing auxiliary oblique views to guide generative facade completion. Finally, an observation-guided residual color calibration step aligns decoded Gaussians with source satellite views, eliminating generative color drift and restoring authentic radiometric appearance. Extensive evaluations on US3D and IARPA benchmarks confirm that SparCity outperforms existing satellite reconstruction and 3D generation baselines in geometric accuracy and walkthrough realism. Notably, with as few as two satellite images, SparCity scales seamlessly to expansive, 5 km^2 navigable urban blocks on a single consumer-grade GPU without task-specific training.",
+      "authors": [
+        "Yixiao Wang",
+        "Xuejun Huang",
+        "Yi Wan",
+        "Yongjun Zhang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T09:10:27+00:00",
+      "link": "https://arxiv.org/pdf/2612.10655v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 10.0,
+      "llm_evidence_en": "Reconstructs metric, city-scale 3D Gaussian Splatting scenes from sparse satellite imagery.",
+      "llm_evidence_cn": "从稀疏卫星影像重建具有度量尺度的城市级3DGS场景",
+      "llm_evidence": "从稀疏卫星影像重建具有度量尺度的城市级3DGS场景",
+      "canonical_evidence": "从稀疏卫星影像重建具有度量尺度的城市级3DGS场景",
+      "llm_tldr_en": "Near-nadir satellite images poorly capture urban facades, making city-scale reconstruction difficult and generative priors prone to metric drift. SparCity steers a frozen 3D generative prior with sparse satellite observations to produce grounded, city-scale Gaussian Splatting reconstructions.",
+      "llm_tldr_cn": "近天底卫星影像能呈现城市布局，却因立面严重缩短或遮挡而难以恢复完整城市几何；单靠生成先验还可能产生高度漂移和建筑轮廓变形。SparCity提出免训练框架，以稀疏卫星观测引导冻结的三维生成先验，重建具有度量尺度的城市级3D高斯泼溅场景。该方法针对大范围城市数字孪生中的稀疏观测难题，将生成式场景先验与真实测量约束结合。",
+      "llm_tldr": "近天底卫星影像能呈现城市布局，却因立面严重缩短或遮挡而难以恢复完整城市几何；单靠生成先验还可能产生高度漂移和建筑轮廓变形。SparCity提出免训练框架，以稀疏卫星观测引导冻结的三维生成先验，重建具有度量尺度的城市级3D高斯泼溅场景。该方法针对大范围城市数字孪生中的稀疏观测难题，将生成式场景先验与真实测量约束结合。",
+      "llm_title_zh": "SparCity：利用稀疏卫星观测约束三维生成先验，实现免训练城市级高斯泼溅",
+      "llm_motivation_cn": "稀疏近天底卫星影像难以观察城市立面，生成先验还会出现高度漂移和建筑轮廓失真。",
+      "llm_method_cn": "以稀疏卫星观测引导冻结的三维生成先验，进行免训练的城市级高斯泼溅重建。",
+      "llm_result_cn": "目标是从稀疏卫星影像恢复具有度量准确性的城市级3DGS场景。",
+      "llm_conclusion_cn": "将真实卫星观测用于生成先验的物理定位，可支持大规模城市数字孪生重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.04347v1",
+      "source": "arxiv",
+      "title": "TTT-Drive: Test-Time Scene Memory for Feed-Forward Dynamic Urban Reconstruction",
+      "abstract": "Feed-forward reconstruction of urban driving scenes must aggregate synchronized multi-camera observations over long temporal horizons while preserving moving traffic participants. Existing methods often rely on global cross-view attention, whose quadratic cost becomes prohibitive for long driving clips. We present TTT-Drive, a local-to-global framework tailored to this structure: views synchronized at each timestep first exchange spatial evidence, and the resulting features are then aggregated into a TTT fast-weight memory. This hierarchy bounds explicit attention while enabling long-range temporal aggregation. To model motion, we separate static and dynamic Gaussians, propagate dynamic instances using object-motion cues, and apply dynamic-region and temporal-warp supervision. On long-horizon nuScenes and zero-shot Waymo and Argoverse 2 evaluations, TTT-Drive outperforms the evaluated baselines in full-image and dynamic-region quality while remaining feasible at horizons where several attention-based methods run out of memory. Our project page: https://aim-uofa.github.io/TTT-Drive/",
+      "authors": [
+        "Duochao Shi",
+        "Weijie Wang",
+        "Donny Y. Chen",
+        "Huanyi Zheng",
+        "Jia-Wang Bian",
+        "Bohan Zhuang",
+        "Hao Chen",
+        "Chunhua Shen"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-02T18:58:20+00:00",
+      "link": "https://arxiv.org/pdf/2612.04347v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Feed-forward dynamic urban reconstruction separates static and moving Gaussians over long driving sequences.",
+      "llm_evidence_cn": "前馈动态城市场景重建并区分静态与运动高斯",
+      "llm_evidence": "前馈动态城市场景重建并区分静态与运动高斯",
+      "canonical_evidence": "前馈动态城市场景重建并区分静态与运动高斯",
+      "llm_tldr_en": "TTT-Drive addresses costly attention in long multi-camera driving clips while preserving moving traffic. It aggregates synchronized views locally and stores longer-term evidence in a test-time memory, using separate static and dynamic Gaussians with motion cues for urban reconstruction.",
+      "llm_tldr_cn": "长时段多相机驾驶视频需要汇聚跨视角与时间信息，同时保留交通参与者运动，但全局注意力的计算成本会随片段增长。TTT-Drive采用局部到全局框架，先在同步视图间交换空间证据，再将特征聚合到测试时快速权重记忆中；同时分离静态与动态高斯，并利用物体运动线索传播动态实例。该方法面向前馈式动态城市场景重建，兼顾长程聚合与动态物体建模。",
+      "llm_tldr": "长时段多相机驾驶视频需要汇聚跨视角与时间信息，同时保留交通参与者运动，但全局注意力的计算成本会随片段增长。TTT-Drive采用局部到全局框架，先在同步视图间交换空间证据，再将特征聚合到测试时快速权重记忆中；同时分离静态与动态高斯，并利用物体运动线索传播动态实例。该方法面向前馈式动态城市场景重建，兼顾长程聚合与动态物体建模。",
+      "llm_title_zh": "TTT-Drive：用于前馈式动态城市重建的测试时场景记忆",
+      "llm_motivation_cn": "长时段驾驶视频的多相机全局注意力开销高，同时必须保留运动交通参与者。",
+      "llm_method_cn": "方法先局部融合同步视图，再以测试时记忆聚合长程特征，并分离动静高斯。",
+      "llm_result_cn": "该框架支持长时序城市场景证据聚合，并以运动线索建模动态实例。",
+      "llm_conclusion_cn": "测试时记忆与动静高斯分解适用于前馈式动态驾驶场景重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Dynamic 4D Gaussian Splatting and spatiotemporal scene reconstruction for dynamic objects and autonomous driving",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.08153v1",
+      "source": "arxiv",
+      "title": "SwiftEvGS: Efficient Event-Based Pose-Free Gaussian Splatting",
+      "abstract": "Event cameras offer high temporal resolution and dynamic range for 3D Gaussian splatting (3DGS)-based novel view synthesis. Recently, pose-free event-based 3DGS methods have achieved high-fidelity reconstruction and accurate pose estimation. However, these methods rely on a time-consuming incremental reconstruction pipeline and suffer from redundant scene representations with high storage overhead. To address these issues, we propose SwiftEvGS, an efficient pose-free event-based 3DGS framework. To accelerate training, we introduce event-to-geometry initialization that bypasses incremental reconstruction. Specifically, we adapt VGGT to event data to directly predict dense 3D points and camera poses. Guided by edge cues from events, a coarse sampling then removes redundant points while preserving fine structures. To compact scene representations, we propose a multi-stage restoration and rollback pruning method. Specifically, to mitigate structure loss during pruning, we use edge information extracted from events to restore pruned Gaussians that support details. We further perform an adaptive rollback-based pruning method to determine the suitable number of Gaussians for different scenes. Experiments demonstrate state-of-the-art performance among the evaluated methods. Compared with the strongest baseline, our method reduces average training time and average model size by factors of 37 and 4, respectively, on the TUM-VIE.",
+      "authors": [
+        "Xin Dong",
+        "Wenhao Xu",
+        "Yiqing Huang",
+        "Shankai Chen",
+        "Zixiao Jin",
+        "Siyu Zhu",
+        "Haisheng Fu",
+        "Zhiwei Xiong",
+        "Jie Liang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-01T19:29:58+00:00",
+      "link": "https://arxiv.org/pdf/2612.08153v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Feed-forward pose-free 3DGS predicts geometry and camera poses directly from event data",
+      "llm_evidence_cn": "从事件数据直接预测几何与相机位姿，支持无位姿三维高斯重建",
+      "llm_evidence": "从事件数据直接预测几何与相机位姿，支持无位姿三维高斯重建",
+      "canonical_evidence": "从事件数据直接预测几何与相机位姿，支持无位姿三维高斯重建",
+      "llm_tldr_en": "SwiftEvGS addresses slow incremental reconstruction and redundant representations in pose-free event-based 3DGS. It adapts VGGT to predict dense geometry and camera poses from events, with edge-guided sampling to improve efficiency for novel-view synthesis.",
+      "llm_tldr_cn": "无位姿事件相机三维高斯重建虽能实现高保真新视角合成和位姿估计，却依赖耗时的增量式流程，并产生冗余场景表示。SwiftEvGS将视觉几何变换器适配到事件数据，直接预测稠密三维点和相机位姿，再以事件边缘线索指导高斯采样。该框架旨在绕过逐步重建并减少存储开销，为高效、无位姿的事件式三维重建提供方案。",
+      "llm_tldr": "无位姿事件相机三维高斯重建虽能实现高保真新视角合成和位姿估计，却依赖耗时的增量式流程，并产生冗余场景表示。SwiftEvGS将视觉几何变换器适配到事件数据，直接预测稠密三维点和相机位姿，再以事件边缘线索指导高斯采样。该框架旨在绕过逐步重建并减少存储开销，为高效、无位姿的事件式三维重建提供方案。",
+      "llm_title_zh": "SwiftEvGS：高效的基于事件、无位姿高斯泼溅",
+      "llm_motivation_cn": "无位姿事件式三维高斯重建依赖耗时的增量流程，且场景表示冗余、存储开销较大。",
+      "llm_method_cn": "方法将视觉几何模型适配至事件数据，直接预测稠密三维点与相机位姿，并用边缘线索筛选高斯。",
+      "llm_result_cn": "事件到几何的初始化跳过增量重建，边缘引导采样则用于削减冗余表示并提升效率。",
+      "llm_conclusion_cn": "该工作将前馈几何预测用于无位姿事件式高斯泼溅，推动高效的新视角合成重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.08438v1",
+      "source": "arxiv",
+      "title": "GeoFix: Repairing Sparse-View 3DGS Renders with Multi-View Geometric Diffusion",
+      "abstract": "Sparse-view 3D Gaussian splatting (3DGS) renders often suffer from floaters, blur, and missing geometry. Diffusion models adapted to refine 3DGS renders can mitigate such artifacts. However, refiners built on single-view or video diffusion models lack explicit geometric supervision and can hallucinate content inconsistent with the training views. We introduce GeoFix, which instead refines renders in the latent space of a geometric foundation model trained on multi-view 3D reconstruction tasks. This provides a geometry-aware representation for relating the degraded render to the training views. GeoFix also warps all training views into the target camera and uses the resulting pixel-aligned image, together with the nearest training views, to guide refinement. Our approach achieves state-of-the-art performance across a range of metrics and datasets, with the highest PSNR on the held-out DL3DV test set (20.44 vs. 18.13 dB for the best prior method) and on six unseen datasets, with the largest gains on nuScenes (19.89 vs. 17.54 dB) and RealEstate10K (23.36 vs. 21.17 dB).",
+      "authors": [
+        "Tanushree Banerjee",
+        "Inbum Park",
+        "Pranav Asthana",
+        "Abhinav Shrivastava",
+        "Matthias Zwicker"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.GR"
+      ],
+      "published": "2026-12-05T00:01:17+00:00",
+      "link": "https://arxiv.org/pdf/2612.08438v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Refines sparse-view 3DGS renders using multi-view geometric supervision",
+      "llm_evidence_cn": "以多视图几何监督修复稀疏视角三维高斯渲染",
+      "llm_evidence": "以多视图几何监督修复稀疏视角三维高斯渲染",
+      "canonical_evidence": "以多视图几何监督修复稀疏视角三维高斯渲染",
+      "llm_tldr_en": "GeoFix targets floaters, blur, and missing geometry in sparse-view 3DGS renders. It refines renders using a geometric foundation model and pixel-aligned warped training views, aiming for visually improved results that remain consistent with observed views.",
+      "llm_tldr_cn": "稀疏视角三维高斯泼溅渲染常出现漂浮伪影、模糊和几何缺失，普通扩散式修复还可能产生与输入视图不一致的内容。GeoFix借助多视图重建基础模型的几何潜空间，并将训练视图变换到目标相机作为引导。该方法旨在提升渲染质量并保持跨视角几何一致性，为稀疏视图新视角合成提供更可靠的修复方案。",
+      "llm_tldr": "稀疏视角三维高斯泼溅渲染常出现漂浮伪影、模糊和几何缺失，普通扩散式修复还可能产生与输入视图不一致的内容。GeoFix借助多视图重建基础模型的几何潜空间，并将训练视图变换到目标相机作为引导。该方法旨在提升渲染质量并保持跨视角几何一致性，为稀疏视图新视角合成提供更可靠的修复方案。",
+      "llm_title_zh": "GeoFix：利用多视图几何扩散修复稀疏视角三维高斯泼溅渲染",
+      "llm_motivation_cn": "稀疏视角三维高斯渲染容易出现漂浮物、模糊及几何缺失，现有修复还可能产生视图不一致。",
+      "llm_method_cn": "方法在多视图几何基础模型的潜空间中修复渲染，并利用对齐到目标相机的训练图像提供约束。",
+      "llm_result_cn": "该设计针对渲染伪影和缺失结构进行几何感知修复，并抑制与观测视图矛盾的内容。",
+      "llm_conclusion_cn": "将多视图几何监督引入渲染修复，有助于改善稀疏视角三维高斯场景的新视角结果。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting radiance field novel view synthesis rendering",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.08739v1",
+      "source": "arxiv",
+      "title": "SDFleap: Neural SDF Just Needs a Good Start",
+      "abstract": "Sharp neural surface reconstruction need not require hours of optimization. We present SDFleap, which reconstructs detailed surfaces in minutes by separating coarse shape acquisition from photometric refinement. Rather than learning global shape from a generic initialization, we initialize a neural signed distance field (SDF) from coarse geometry predicted by a feedforward geometry model. However, directly fitting an SDF to depth-derived points can leave spurious surfaces and floaters. We instead fuse the predicted depths and carve observed free space to construct a watertight mesh, which provides a consistent inside-outside structure for SDF pretraining. On ten Skoltech3D objects with sharp surface detail, our method achieves a mean F1-score of 74.4%, outperforming Gaussian Wrapping and PGSR by 10.1 and 14.0 points, respectively.",
+      "authors": [
+        "Ilia Chelak",
+        "Yoichi Sato",
+        "Yasuyuki Matsushita"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-05T10:00:39+00:00",
+      "link": "https://arxiv.org/pdf/2612.08739v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Uses a neural signed distance field and watertight mesh initialization for detailed surface reconstruction.",
+      "llm_evidence_cn": "利用神经符号距离场与水密网格初始化进行精细表面重建",
+      "llm_evidence": "利用神经符号距离场与水密网格初始化进行精细表面重建",
+      "canonical_evidence": "利用神经符号距离场与水密网格初始化进行精细表面重建",
+      "llm_tldr_en": "Neural SDF surface reconstruction can be slow and suffer floaters when initialized from depth points. SDFleap builds a watertight mesh by fusing predicted depth and carving free space, then pretrains an SDF before photometric refinement; it reports a 74.4% mean F1 score on ten objects.",
+      "llm_tldr_cn": "神经符号距离场能够重建精细表面，但优化耗时较长，直接用深度点初始化还可能产生漂浮伪面。SDFleap先利用前馈几何模型获取粗形状，再融合预测深度并剔除观测到的自由空间，构建具有一致内外结构的水密网格，用于预训练SDF，随后进行光度细化。在十个具有尖锐细节的物体上，方法取得74.4%的平均F1分数，展示了快速高质量表面重建的潜力。",
+      "llm_tldr": "神经符号距离场能够重建精细表面，但优化耗时较长，直接用深度点初始化还可能产生漂浮伪面。SDFleap先利用前馈几何模型获取粗形状，再融合预测深度并剔除观测到的自由空间，构建具有一致内外结构的水密网格，用于预训练SDF，随后进行光度细化。在十个具有尖锐细节的物体上，方法取得74.4%的平均F1分数，展示了快速高质量表面重建的潜力。",
+      "llm_title_zh": "SDFleap：神经SDF只需良好的起点",
+      "llm_motivation_cn": "神经SDF表面重建优化耗时，依据深度点直接拟合还容易产生漂浮伪面。",
+      "llm_method_cn": "融合前馈预测深度并雕刻观测自由空间，构建水密网格以初始化SDF，再进行光度细化。",
+      "llm_result_cn": "在十个带尖锐细节的物体上取得74.4%的平均F1分数，优于文中对比方法。",
+      "llm_conclusion_cn": "可靠的粗几何与内外结构能加速神经SDF优化并改善精细表面重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D surface mesh reconstruction SDF 2D Gaussian Splatting multi-view geometry",
+      "matched_requirement_id": "req-4",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.09874v1",
+      "source": "arxiv",
+      "title": "3D Consistency Tokens: Explicit Geometric Anchors for Feedforward 3D Gaussian Splatting",
+      "abstract": "Feedforward generalizable Gaussian models offer an efficient alternative to optimization-based methods but still lag in rendering quality. One potential factor is their use of geometry. Unlike optimization-based methods, which typically use explicit scene point clouds, feedforward models primarily rely on image features to infer scene geometry. In this work, we present 3D consistency tokens, a compact set of 3D anchors that provide a shared reference for establishing cross-view correspondences. Through bidirectional cross-attention, image tokens observing the same 3D region interact with the consistency token anchored to that region, thereby establishing implicit cross-view correspondences. Since the Gaussians are still predicted from the image tokens, their spatial coverage is not constrained by the density or completeness of the input point cloud. This allows a single architecture to leverage point clouds from diverse sources, from sparse COLMAP reconstructions to dense predictions from geometry foundation models. On DL3DV, our method achieves the best performance among feedforward baselines with both types of point clouds. With COLMAP point clouds, it also achieves quality competitive with optimization-based methods, including in zero-shot evaluations on Mip-NeRF 360 and Tanks & Temples. Furthermore, a variant without multi-view attention still produces view-consistent reconstructions even from sparse and incomplete point clouds, which demonstrates that the consistency tokens can establish implicit correspondences between image tokens observing the same 3D regions.",
+      "authors": [
+        "Seungtae Nam",
+        "Jungwoo Kim",
+        "Gyeongjin Kang",
+        "Younggeun Lee",
+        "Seungkwon Yang",
+        "Eunbyung Park"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-06T16:52:26+00:00",
+      "link": "https://arxiv.org/pdf/2612.09874v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Improves feed-forward generalizable Gaussian splatting with explicit 3D cross-view anchors",
+      "llm_evidence_cn": "以显式三维跨视图锚点改进前馈通用高斯泼溅",
+      "llm_evidence": "以显式三维跨视图锚点改进前馈通用高斯泼溅",
+      "canonical_evidence": "以显式三维跨视图锚点改进前馈通用高斯泼溅",
+      "llm_tldr_en": "Generalizable feed-forward Gaussian models can underperform because image features alone provide weak geometric correspondence. This paper introduces 3D consistency tokens as shared spatial anchors, using bidirectional cross-attention to connect views and improve geometry-aware Gaussian prediction and rendering.",
+      "llm_tldr_cn": "前馈通用高斯模型无需逐场景优化，但仅依靠图像特征推断几何时，跨视图对应关系可能不足，影响渲染质量。本文提出三维一致性令牌，作为共享空间锚点连接观察同一区域的图像令牌，并通过双向交叉注意力建立隐式对应。该设计为高斯预测加入显式几何参照，增强多视图一致性，推动高效且可泛化的高斯重建。",
+      "llm_tldr": "前馈通用高斯模型无需逐场景优化，但仅依靠图像特征推断几何时，跨视图对应关系可能不足，影响渲染质量。本文提出三维一致性令牌，作为共享空间锚点连接观察同一区域的图像令牌，并通过双向交叉注意力建立隐式对应。该设计为高斯预测加入显式几何参照，增强多视图一致性，推动高效且可泛化的高斯重建。",
+      "llm_title_zh": "三维一致性令牌：用于前馈三维高斯泼溅的显式几何锚点",
+      "llm_motivation_cn": "通用前馈高斯模型依赖图像特征推断几何，跨视图对应与渲染质量仍有不足。",
+      "llm_method_cn": "设置共享三维锚点令牌，通过双向交叉注意力建立不同视图间的隐式对应。",
+      "llm_result_cn": "方法为高斯预测引入几何参照，旨在提升跨视图一致性与渲染表现。",
+      "llm_conclusion_cn": "显式三维锚点为可泛化前馈高斯重建提供了有效的几何信息路径。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10383v1",
+      "source": "arxiv",
+      "title": "RoadSplat: Feed-forward Road Surface Reconstruction with Meshgrid Gaussian",
+      "abstract": "Accurate 3D road reconstruction is crucial for autonomous driving. Recent 3D Gaussian Splatting (3DGS) methods achieve high-fidelity rendering but rely on time-consuming per-scene optimization. Feed-forward architectures bypass this bottleneck but predict unconstrained primitives, causing severe geometric fragmentation on texture-less asphalt. To resolve this, we propose RoadSplat, an optimization-free, feed-forward 3DGS framework. RoadSplat introduces a strong geometric prior by anchoring Gaussian primitives to a trajectory-guided reference meshgrid. Furthermore, a height-adaptive pillar sampling mechanism lifts multi-view features into a structured Bird's-Eye-View (BEV) representation. This design robustly recovers the true 3D topology and decodes physical attributes in a single forward pass. Extensive experiments on large-scale datasets demonstrate that RoadSplat achieves state-of-the-art rendering fidelity and geometric consistency. By eliminating per-scene optimization, our method delivers a superior accuracy-efficiency trade-off while simultaneously outputting accurate 2D semantic maps. Our project page is at https://zackh2002.github.io/RoadSplat_HomePage/",
+      "authors": [
+        "Dahang Huang",
+        "Kangwei Liu",
+        "Bo Zheng",
+        "Jianbin Chen",
+        "Shaohua Qian",
+        "Wang Chengliang",
+        "Fan Ren",
+        "Yifeng Pan",
+        "Ji Tao"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T05:45:02+00:00",
+      "link": "https://arxiv.org/pdf/2612.10383v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Feed-forward 3DGS reconstructs road surfaces and topology from multiview features using a meshgrid prior",
+      "llm_evidence_cn": "利用网格先验和多视图特征前馈重建道路表面与拓扑",
+      "llm_evidence": "利用网格先验和多视图特征前馈重建道路表面与拓扑",
+      "canonical_evidence": "利用网格先验和多视图特征前馈重建道路表面与拓扑",
+      "llm_tldr_en": "RoadSplat targets fragmented road geometry from feed-forward Gaussian prediction, especially on textureless asphalt. It anchors Gaussians to a trajectory-guided meshgrid and lifts multiview features into a structured BEV representation, enabling optimization-free road surface reconstruction for autonomous driving.",
+      "llm_tldr_cn": "自动驾驶需要准确的三维道路表面，但前馈高斯方法在缺少纹理的沥青路面上容易产生几何碎片，逐场景优化又耗时。RoadSplat将高斯原语锚定到轨迹引导的参考网格，并通过高度自适应柱状采样把多视图特征提升至结构化鸟瞰表示。该框架无需逐场景优化，旨在恢复道路真实拓扑，为自动驾驶场景中的前馈表面重建提供几何先验。",
+      "llm_tldr": "自动驾驶需要准确的三维道路表面，但前馈高斯方法在缺少纹理的沥青路面上容易产生几何碎片，逐场景优化又耗时。RoadSplat将高斯原语锚定到轨迹引导的参考网格，并通过高度自适应柱状采样把多视图特征提升至结构化鸟瞰表示。该框架无需逐场景优化，旨在恢复道路真实拓扑，为自动驾驶场景中的前馈表面重建提供几何先验。",
+      "llm_title_zh": "RoadSplat：利用网格高斯进行前馈道路表面重建",
+      "llm_motivation_cn": "逐场景三维高斯优化耗时，而无约束前馈预测在无纹理道路上容易造成几何碎片。",
+      "llm_method_cn": "方法以轨迹引导参考网格锚定高斯，并通过高度自适应柱采样构建结构化鸟瞰特征。",
+      "llm_result_cn": "结构化先验帮助恢复道路真实拓扑，支持无需逐场景优化的三维道路表面重建。",
+      "llm_conclusion_cn": "该工作将前馈高斯与网格几何先验结合，适用于自动驾驶道路表面重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Accurate 3D surface, mesh, and normal reconstruction from multi-view images using 2D/3D Gaussian Splatting or neural SDF",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10398v1",
+      "source": "arxiv",
+      "title": "VSurf: Feed-forward Visual Surface Learning with Structured Scene States",
+      "abstract": "Recovering coherent 3D surfaces from multi-view images is a fundamental task in computer vision. Existing visual geometry transformers produce redundant and potentially inconsistent per-view pointmaps, while methods based on spatially unstructured global states struggle to preserve fine-grained geometric details. In this work, we introduce VSurf, a feed-forward framework that reconstructs coherent 3D surfaces from unposed multi-view images. VSurf consolidates noisy multi-view geometry predictions into Structured Scene States, a spatially organized sparse 3D representation that enables global geometric reasoning while preserving local surface details. Specifically, VSurf employs contractive voxelization to accommodate unbounded geometry, followed by a voxel transformer that interleaves global voxel self-attention with cross-attention to frontend context features. We further incorporate 3D geometric priors into cross-attention through a parameter-free positional embedding that lifts frontend context tokens into a shared 3D coordinate space. The resulting scene states are progressively upsampled through a sparse convolutional surface decoder to recover detailed, surface-aligned oriented points.Extensive experiments across diverse datasets demonstrate that VSurf achieves superior geometric accuracy and surface normal consistency over existing feed-forward methods, with consistent improvements across multiple geometry transformer frontends. Project page: https://v-surf.github.io/.",
+      "authors": [
+        "Zipeng Wang",
+        "Zehao Wu",
+        "Dan Xu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T06:00:09+00:00",
+      "link": "https://arxiv.org/pdf/2612.10398v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Feed-forward coherent surface reconstruction from unposed multi-view images",
+      "llm_evidence_cn": "从无位姿多视图图像前馈重建连贯三维表面",
+      "llm_evidence": "从无位姿多视图图像前馈重建连贯三维表面",
+      "canonical_evidence": "从无位姿多视图图像前馈重建连贯三维表面",
+      "llm_tldr_en": "VSurf addresses inconsistent per-view pointmaps and loss of detail in global geometry representations. It consolidates multi-view predictions into spatially structured scene states, using contractive voxelization for unbounded geometry to support feed-forward coherent surface reconstruction from unposed images.",
+      "llm_tldr_cn": "无位姿多视图重建中，各视图点图可能冗余且互不一致，而非结构化全局表示又难以保留局部几何细节。VSurf将多视图几何预测整合为具有空间组织的稀疏场景状态，并通过收缩体素化处理无界几何，以便进行全局推理并保留局部表面细节。该前馈框架直接从未标定视图恢复连贯三维表面，兼顾位姿自由与几何一致性。",
+      "llm_tldr": "无位姿多视图重建中，各视图点图可能冗余且互不一致，而非结构化全局表示又难以保留局部几何细节。VSurf将多视图几何预测整合为具有空间组织的稀疏场景状态，并通过收缩体素化处理无界几何，以便进行全局推理并保留局部表面细节。该前馈框架直接从未标定视图恢复连贯三维表面，兼顾位姿自由与几何一致性。",
+      "llm_title_zh": "VSurf：基于结构化场景状态的前馈视觉表面学习",
+      "llm_motivation_cn": "逐视图点图容易冗余不一致，非结构化全局状态也难保留细节。",
+      "llm_method_cn": "将多视图预测整合为结构化稀疏三维状态，并以收缩体素化适应无界场景。",
+      "llm_result_cn": "框架从无位姿多视图图像前馈重建连贯表面，同时兼顾全局几何与局部细节。",
+      "llm_conclusion_cn": "空间组织的场景状态为位姿自由的通用多视图表面重建提供了有效表示。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10824v1",
+      "source": "arxiv",
+      "title": "PMVSplat: Pyramidal Multi-View Stereo-Based Generalizable 3D Gaussian Splatting",
+      "abstract": "Generalizable 3D Gaussian splatting (3DGS) methods have demonstrated remarkable performance in novel view synthesis, achieving fast rendering speed and high image quality without requiring per-scene optimization. However, their performance degrades significantly when applied to scenes containing large textureless regions, due to ambiguities arising from similar color distributions. To address this limitation, we propose PMVSplat, a pyramidal multi-view stereo (MVS)-based generalizable 3D Gaussian splatting framework that synthesizes novel views in a coarse-to-fine manner. Specifically, multi-scale cost volumes are constructed to formulate multi-resolution 3DGS representations, which are used to render novel views at different scales. To effectively transfer prior knowledge from coarse to fine scales, an online knowledge distillation strategy is introduced to constrain the feature distribution at finer scales to be consistent with that at coarser scales. Furthermore, to enable scale-invariant feature matching, PMVSplat performs cross-scale feature matching during cost volume construction. Experimental results on six mainstream datasets demonstrate the superior generalization capability of the proposed method across diverse scenes. Code is available at https://github.com/XTU-PR-LAB/PMVSplat.",
+      "authors": [
+        "Shu Chen",
+        "Mengze Jia"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T10:53:18+00:00",
+      "link": "https://arxiv.org/pdf/2612.10824v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Generalizable 3D Gaussian splatting uses multi-view stereo to improve novel-view synthesis",
+      "llm_evidence_cn": "利用多视图立体匹配改进通用三维高斯新视角合成",
+      "llm_evidence": "利用多视图立体匹配改进通用三维高斯新视角合成",
+      "canonical_evidence": "利用多视图立体匹配改进通用三维高斯新视角合成",
+      "llm_tldr_en": "PMVSplat addresses degraded generalizable Gaussian rendering in textureless regions. It builds multi-scale cost volumes and coarse-to-fine 3DGS representations, enabling multi-resolution novel-view synthesis without per-scene optimization and strengthening geometry-informed reconstruction.",
+      "llm_tldr_cn": "通用三维高斯泼溅可快速合成新视角，但在大面积无纹理区域容易因颜色相似产生几何歧义。PMVSplat将多视图立体匹配引入通用高斯框架，通过多尺度代价体构建多分辨率表示，并以由粗到细的方式合成视图。该方法无需逐场景优化，旨在改善纹理不足场景的重建与渲染，为结合多视图几何和高斯表示提供方案。",
+      "llm_tldr": "通用三维高斯泼溅可快速合成新视角，但在大面积无纹理区域容易因颜色相似产生几何歧义。PMVSplat将多视图立体匹配引入通用高斯框架，通过多尺度代价体构建多分辨率表示，并以由粗到细的方式合成视图。该方法无需逐场景优化，旨在改善纹理不足场景的重建与渲染，为结合多视图几何和高斯表示提供方案。",
+      "llm_title_zh": "PMVSplat：基于金字塔多视图立体匹配的通用三维高斯泼溅",
+      "llm_motivation_cn": "通用高斯泼溅在大面积无纹理区域容易出现几何歧义，降低新视角合成质量。",
+      "llm_method_cn": "构建多尺度多视图立体代价体，生成多分辨率高斯表示并进行由粗到细渲染。",
+      "llm_result_cn": "该框架面向无纹理区域提升通用新视角合成能力，且无需逐场景优化。",
+      "llm_conclusion_cn": "多视图立体几何能够补足高斯表示的纹理歧义并改善泛化重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting radiance field novel view synthesis rendering",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10864v1",
+      "source": "arxiv",
+      "title": "DMVA-GS: Depth-guided Generalizable 3D Gaussian Splatting with Multi-scale Voxel Attention Fusion",
+      "abstract": "Existing generalizable 3D Gaussian Splatting (3DGS) methods still face several critical challenges: 1) Inaccurate depth estimation often leads to geometric reconstruction errors. 2) The lack of explicit cross-view consistency introduces ambiguities during feature aggregation. 3) The number of Gaussians increases with the number of input views, resulting in overfitting and further limiting generalization performance. To address these limitations, we propose DMVA-GS, a novel multi-scale 3DGS feed-forward inference network. We first enhance the model's robustness in depth prediction by introducing external supervision and by designing a coarse-to-fine prediction network and an improved cost volume. Then, we incorporate geometric consistency constraints via reprojection to strengthen the geometric awareness of our network. In addition, we propose a voxelized representation and a novel voxel attention mechanism that aggregates Gaussians within each voxel, enabling strong control over Gaussian density and mitigating the over-growth problem. Experimental results on the RealEstate10K, ACID, DTU, Real Forward-Facing, NeRF Synthetic, and Tanks and Temples datasets demonstrate that DMVA-GS achieves state-of-the-art performance in cross-dataset generalization. Code is available at https://github.com/XTU-PR-LAB/DMVA-GS.",
+      "authors": [
+        "Shu Chen",
+        "Wanli He",
+        "Jianbiao Zhu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T11:26:21+00:00",
+      "link": "https://arxiv.org/pdf/2612.10864v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Proposes feed-forward generalizable 3DGS with depth guidance and multi-view consistency.",
+      "llm_evidence_cn": "提出深度引导、具备泛化能力的前馈式3DGS",
+      "llm_evidence": "提出深度引导、具备泛化能力的前馈式3DGS",
+      "canonical_evidence": "提出深度引导、具备泛化能力的前馈式3DGS",
+      "llm_tldr_en": "DMVA-GS addresses depth errors, weak cross-view consistency, and Gaussian growth in generalizable 3DGS. Its feed-forward network combines supervised coarse-to-fine depth, an improved cost volume, and multi-scale voxel attention for reconstruction.",
+      "llm_tldr_cn": "可泛化三维高斯泼溅仍面临深度误差、跨视图约束不足以及输入视图增加时高斯数量膨胀等问题。DMVA-GS提出前馈式多尺度网络，通过外部监督和由粗到细的深度预测改善几何，并改进代价体以融合多视图信息，再采用多尺度体素注意力增强特征聚合。该方法旨在提升几何重建与跨视图一致性，同时控制冗余高斯增长，为多视图前馈重建提供更具泛化能力的方案。",
+      "llm_tldr": "可泛化三维高斯泼溅仍面临深度误差、跨视图约束不足以及输入视图增加时高斯数量膨胀等问题。DMVA-GS提出前馈式多尺度网络，通过外部监督和由粗到细的深度预测改善几何，并改进代价体以融合多视图信息，再采用多尺度体素注意力增强特征聚合。该方法旨在提升几何重建与跨视图一致性，同时控制冗余高斯增长，为多视图前馈重建提供更具泛化能力的方案。",
+      "llm_title_zh": "DMVA-GS：多尺度体素注意力融合的深度引导可泛化三维高斯泼溅",
+      "llm_motivation_cn": "可泛化3DGS受深度估计误差、跨视图一致性不足和高斯数量增长影响。",
+      "llm_method_cn": "采用监督式粗到细深度预测、改进代价体及多尺度体素注意力融合多视图信息。",
+      "llm_result_cn": "方法针对几何误差、视图融合歧义和高斯冗余等问题，提升前馈重建的泛化能力。",
+      "llm_conclusion_cn": "深度引导与多尺度融合为可泛化前馈式高斯重建提供了有效技术路线。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.10951v1",
+      "source": "arxiv",
+      "title": "VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting",
+      "abstract": "Feed-forward Gaussian Splatting has significantly enhanced reconstruction efficiency by predicting Gaussian primitives in a single pass.However, deploying these models in unbounded, urban-scale environments exposes a critical depth-resolution dilemma: uniform spatial voxelization either causes severe sampling aliasing in distant views or incurs prohibitive memory overhead and rendering bottlenecks due to an overwhelming number of redundant primitives. To break this bottleneck, we present VoLoDSplat, the first voxel-based feed-forward framework that natively generates a hierarchical Level-of-Detail (LoD) representation without per-scene optimization. Our core insight is an information-theoretic densification strategy: rather than indiscriminately processing the entire volume, the network dynamically gates spatial densification by evaluating localized feature variance, allocating computational resources strictly to regions with intricate geometric structures. Coupled with a localized cross-level aggregation mechanism, VoLoDSplat intrinsically resolves cross-level spatial conflicts in a single pass. Extensive evaluations on indoor and large-scale outdoor datasets demonstrate that VoLoDSplat successfully transitions feed-forward reconstruction from bounded scenes to on-the-fly, industrial-grade urban simulations, achieving state-of-the-art photometric quality and supports high-fidelity real-time rendering. Code and data for this paper are at https://github.com/pulangk97/VoLoDSplat.",
+      "authors": [
+        "Yuru Xiao",
+        "Qiaowei Miao",
+        "Kui Jiang",
+        "Xianming Liu",
+        "Sheng Yang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-07T12:26:16+00:00",
+      "link": "https://arxiv.org/pdf/2612.10951v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Feed-forward hierarchical Gaussian splatting designed for unbounded urban-scale scenes",
+      "llm_evidence_cn": "面向无界城市级场景的前馈分层高斯泼溅",
+      "llm_evidence": "面向无界城市级场景的前馈分层高斯泼溅",
+      "canonical_evidence": "面向无界城市级场景的前馈分层高斯泼溅",
+      "llm_tldr_en": "VoLoDSplat tackles aliasing and excessive memory in feed-forward Gaussian reconstruction of unbounded urban scenes. It generates hierarchical level-of-detail Gaussians through voxel-based, information-guided densification without per-scene optimization, targeting efficient rendering across depth ranges.",
+      "llm_tldr_cn": "前馈高斯泼溅用于无界城市场景时，均匀体素化会造成远景混叠，或因原语过多导致内存和渲染负担过重。VoLoDSplat提出无需逐场景优化的体素分层框架，原生生成细节层级表示，并以信息论引导的稠密化策略分配高斯原语。该设计面向跨深度范围的高效重建与渲染，兼顾远景采样质量和资源开销。",
+      "llm_tldr": "前馈高斯泼溅用于无界城市场景时，均匀体素化会造成远景混叠，或因原语过多导致内存和渲染负担过重。VoLoDSplat提出无需逐场景优化的体素分层框架，原生生成细节层级表示，并以信息论引导的稠密化策略分配高斯原语。该设计面向跨深度范围的高效重建与渲染，兼顾远景采样质量和资源开销。",
+      "llm_title_zh": "VoLoDSplat：基于体素的分层前馈高斯泼溅",
+      "llm_motivation_cn": "无界城市场景中的均匀高斯采样会引发远景混叠及内存、渲染瓶颈。",
+      "llm_method_cn": "采用体素化分层表示和信息引导的稠密化策略，无需逐场景优化生成细节层级。",
+      "llm_result_cn": "框架面向城市级环境，旨在减少冗余原语并缓解远景采样混叠。",
+      "llm_conclusion_cn": "分层前馈高斯表示为大尺度场景的高效渲染提供了可扩展方案。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.11255v1",
+      "source": "arxiv",
+      "title": "RGB SLAM with Deep Flow Priors and Per-Pixel Planar Gaussian Representations",
+      "abstract": "RGB SLAM aims to jointly estimate scene geometry and camera poses from an RGB image sequence. The problem becomes even more challenging with a growing demand for novel view synthesis in VR and AR. Recent methods map scenes and estimate camera poses with 3D Gaussian functions by minimizing rendering errors through 3D Gaussian Splatting (3DGS). However, the performance in image rendering and camera pose estimation is still limited due to issues including the lack of depth information, inadequate Gaussians under limited memory, and poor robustness in indoor or outdoor environments. To resolve these issues, we propose an RGB SLAM method. Our key idea is to employ a pretrained flow prior to estimate depth maps and camera poses during tracking, and learn per-pixel planar Gaussian functions for high-fidelity rendering in mapping. We leverage depth maps estimated with the flow prior to bridge tracking and mapping, which are highly parallelized for better efficiency. We report numerical and visual comparisons on widely used benchmarks to evaluate performance and validate our design choices. Extensive evaluations show great advantages over state-of-the-art methods in accuracy and robustness. Project page: https://machineperceptionlab.github.io/FlowPlanar-SLAM-Project .",
+      "authors": [
+        "Pengchong Hu",
+        "Zhizhong Han"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T15:07:05+00:00",
+      "link": "https://arxiv.org/pdf/2612.11255v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Combines Gaussian representations, novel-view rendering, and RGB SLAM",
+      "llm_evidence_cn": "结合高斯表示、新视角渲染与RGB同步定位建图",
+      "llm_evidence": "结合高斯表示、新视角渲染与RGB同步定位建图",
+      "canonical_evidence": "结合高斯表示、新视角渲染与RGB同步定位建图",
+      "llm_tldr_en": "This RGB SLAM method targets weak geometry, pose estimates, and rendering under limited memory. It uses deep flow priors to estimate depth and camera poses and represents scenes with per-pixel planar Gaussians, linking Gaussian splatting to reconstruction and novel-view synthesis.",
+      "llm_tldr_cn": "RGB SLAM需要同时估计场景几何与相机位姿，而缺少深度、内存受限及环境变化会损害建图和新视角渲染。本文利用预训练光流先验，在跟踪阶段估计深度图与相机位姿，并以逐像素平面高斯表示场景。该方案将几何估计、位姿追踪与高斯泼溅渲染结合，面向室内外鲁棒建图及视图合成需求。",
+      "llm_tldr": "RGB SLAM需要同时估计场景几何与相机位姿，而缺少深度、内存受限及环境变化会损害建图和新视角渲染。本文利用预训练光流先验，在跟踪阶段估计深度图与相机位姿，并以逐像素平面高斯表示场景。该方案将几何估计、位姿追踪与高斯泼溅渲染结合，面向室内外鲁棒建图及视图合成需求。",
+      "llm_title_zh": "基于深度光流先验与逐像素平面高斯表示的RGB SLAM",
+      "llm_motivation_cn": "RGB SLAM缺乏深度且受内存限制，导致位姿估计、几何建图和渲染受影响。",
+      "llm_method_cn": "通过预训练光流先验估计深度与相机位姿，并用逐像素平面高斯表示场景。",
+      "llm_result_cn": "该方法针对室内外环境中的鲁棒性、相机追踪和新视角渲染问题进行改进。",
+      "llm_conclusion_cn": "结合流先验与平面高斯表示可支持RGB SLAM及其新视角合成应用。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Large-scale urban, aerial, street-view, or SLAM scene reconstruction with 3D Gaussian Splatting and NeRF",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.11717v1",
+      "source": "arxiv",
+      "title": "PointSplatV2: Query-Based Feed-Forward 4D Gaussian Reconstruction",
+      "abstract": "On-the-fly dynamic reconstruction is crucial for real-time spatial computing and immersive applications, requiring 4D representations that render stably from free viewpoints. Existing feed-forward methods rapidly reconstruct scenes by predicting Gaussian representations aligned with individual input observations, such as views or timesteps. This observation-wise discrete prediction prevents them from directly consolidating multi-view and temporal observations into a shared continuous, compact 4D representation, resulting in temporal flickering and redundant Gaussian primitives. Conversely, optimization-based methods achieve spatiotemporal consistency and compactness, but their costly per-scene optimization limits low-latency applications. To bridge this gap, we introduce PointSplatV2, a query-based feed-forward framework for reconstructing 4D Gaussians. Given multi-view temporal observations, PointSplatV2 first uses a multi-view image encoder to construct a latent field from the input frames. It then builds key-spatiotemporal queries that sparsely yet completely cover the spatial projection of the 4D scene at a key timestep. Each query then aggregates features from this latent field via cross-attention and directly decodes a 4D Gaussian representation. This simple yet effective formulation gathers temporal observations onto shared queries to avoid dense per-frame discrete prediction, and lets the continuous representation render stably across time. To extend this formulation to longer sequences, we introduce the Boundary-Aware Sequential Training (BAST) strategy, which enforces temporal coherence at sequence interfaces. Experiments show that PointSplatV2 outperforms the evaluated feed-forward 4D baseline in quality and compactness at low latency.",
+      "authors": [
+        "Yujie Guo",
+        "Lingteng Qiu",
+        "Yihui Yang",
+        "Yudong Jin",
+        "Rui Peng",
+        "Zilong Dong",
+        "Xiaowei Zhou"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-07T18:59:56+00:00",
+      "link": "https://arxiv.org/pdf/2612.11717v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Query-based feed-forward method builds a shared, continuous 4D Gaussian representation.",
+      "llm_evidence_cn": "查询式前馈方法构建连续共享的四维高斯表示",
+      "llm_evidence": "查询式前馈方法构建连续共享的四维高斯表示",
+      "canonical_evidence": "查询式前馈方法构建连续共享的四维高斯表示",
+      "llm_tldr_en": "PointSplatV2 addresses flicker and redundant primitives caused by predicting separate Gaussians per observation. Its query-based feed-forward approach consolidates multi-view and temporal inputs into a shared 4D Gaussian representation for stable, efficient dynamic reconstruction.",
+      "llm_tldr_cn": "逐视图或逐时刻预测高斯的前馈方法难以整合多视图与时间信息，容易造成时间闪烁和高斯冗余；逐场景优化虽能保持一致性，却计算昂贵。PointSplatV2采用查询式前馈重建，将观测整合到共享、连续且紧凑的四维高斯表示中，面向自由视角稳定渲染。该设计兼顾动态场景的时空一致性与低延迟重建需求。",
+      "llm_tldr": "逐视图或逐时刻预测高斯的前馈方法难以整合多视图与时间信息，容易造成时间闪烁和高斯冗余；逐场景优化虽能保持一致性，却计算昂贵。PointSplatV2采用查询式前馈重建，将观测整合到共享、连续且紧凑的四维高斯表示中，面向自由视角稳定渲染。该设计兼顾动态场景的时空一致性与低延迟重建需求。",
+      "llm_title_zh": "PointSplatV2：基于查询的前馈式四维高斯重建",
+      "llm_motivation_cn": "逐观测预测高斯容易产生时间闪烁和冗余，而逐场景优化又不适合低延迟应用。",
+      "llm_method_cn": "方法通过查询式前馈机制，将多视图和多时刻信息整合为共享四维高斯表示。",
+      "llm_result_cn": "该设计针对时空一致性与紧凑性问题，支持自由视角下稳定高效的动态重建。",
+      "llm_conclusion_cn": "共享连续的四维表示为实时动态高斯重建提供了前馈式解决路径。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "dynamic 3D Gaussian Splatting 4D scene reconstruction deformable radiance field",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.08164v1",
+      "source": "arxiv",
+      "title": "DAH-GS: Degradation-Aware Hyperspectral Gaussian Splatting from Compressive Spectral Measurements",
+      "abstract": "Hyperspectral novel-view synthesis (HNVS) learns 3D scene representations with wavelength-dependent appearance from multi-view hyperspectral images (HSIs), which are often time-consuming to acquire. Coded aperture snapshot spectral imaging (CASSI) enables rapid HSI acquisition through compressive measurements. However, independent per-view HSI reconstruction is inherently ill-posed and sensitive to imaging model mismatch. For multi-view CASSI, a shared 3D representation can exploit cross-view consistency to jointly constrain scene reconstruction and degradation estimation. Motivated by this, we present Degradation-Aware Hyperspectral Gaussian Splatting (DAH-GS), which directly learns a hyperspectral 3D Gaussian representation from multi-view CASSI measurements. Specifically, DAH-GS incorporates the CASSI forward model to optimize the shared 3D representation without per-view HSI reconstruction. Additionally, DAH-GS jointly estimates global imaging parameters and frame-wise geometric corrections to account for calibration errors and perturbations during acquisition. We build a real CASSI system and evaluate DAH-GS on synthetic and real data. Experiments demonstrate that our method achieves high-quality HNVS even under time-varying geometric perturbations. The estimated imaging parameters can also be plugged into existing CASSI reconstruction methods to improve reconstruction quality. The code and dataset will be released upon publication.",
+      "authors": [
+        "Yuqiao He",
+        "Xiaoyan Liu",
+        "Jianxu Mao",
+        "Wenbin He",
+        "Ating Yin",
+        "Caiping Liu",
+        "Yaonan Wang",
+        "Hui Zhang",
+        "Yurong Chen"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-03T15:50:24+00:00",
+      "link": "https://arxiv.org/pdf/2612.08164v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Hyperspectral Gaussian splatting learns a shared 3D representation for multi-view novel-view synthesis.",
+      "llm_evidence_cn": "以高光谱高斯泼溅实现多视角新视图合成",
+      "llm_evidence": "以高光谱高斯泼溅实现多视角新视图合成",
+      "canonical_evidence": "以高光谱高斯泼溅实现多视角新视图合成",
+      "llm_tldr_en": "DAH-GS addresses ill-posed hyperspectral reconstruction from compressed multi-view measurements by learning a shared 3D Gaussian representation and jointly estimating degradation, supporting cross-view-consistent hyperspectral novel-view synthesis.",
+      "llm_tldr_cn": "压缩光谱测量虽能加快高光谱采集，但逐视角重建容易出现病态问题，也会受到成像模型偏差影响。论文提出退化感知高光谱高斯泼溅，直接从多视角压缩测量学习共享三维表示，并联合估计成像退化。跨视角一致性由此用于约束场景重建，为高光谱新视角合成提供了更统一的表示方式。",
+      "llm_tldr": "压缩光谱测量虽能加快高光谱采集，但逐视角重建容易出现病态问题，也会受到成像模型偏差影响。论文提出退化感知高光谱高斯泼溅，直接从多视角压缩测量学习共享三维表示，并联合估计成像退化。跨视角一致性由此用于约束场景重建，为高光谱新视角合成提供了更统一的表示方式。",
+      "llm_title_zh": "DAH-GS：基于压缩光谱测量的退化感知高光谱高斯泼溅",
+      "llm_motivation_cn": "压缩光谱下的逐视角高光谱重建存在病态性，且容易受成像模型偏差影响。",
+      "llm_method_cn": "方法从多视角压缩测量学习共享高光谱三维高斯表示，并联合估计退化因素。",
+      "llm_result_cn": "跨视角共享表示可共同约束场景重建与退化估计，支持高光谱新视图合成。",
+      "llm_conclusion_cn": "该方法将高斯泼溅扩展到压缩高光谱成像，利用多视角一致性改善重建。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting radiance field novel view synthesis rendering",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2612.10200v1",
+      "source": "arxiv",
+      "title": "Light Shouldn't Distort Geometry in Feed-Forward 3D Reconstruction",
+      "abstract": "Multi-view 3D reconstruction models should ideally recover the underlying scene geometry regardless of lighting. However, varying illumination across views severely distorts the 3D geometry predicted by feed-forward models, even when the scene and camera poses remain fixed. Where does this geometric invariance break down? To find out, we systematically analyze how varying illumination affects geometry accuracy across recent feed-forward 3D reconstruction models. Across these models, we find that specific global attention layers are highly sensitive to illumination changes, shifting attention away from corresponding regions across views. Surprisingly, restoring patch queries, keys, and values in a single global attention layer can repair severely degenerate reconstructions, closing 76-88% of the camera pose accuracy gap on LightCity. Building on these findings, we train lightweight adapters in the illumination-sensitive global attention layers while keeping the backbones frozen. The resulting models substantially narrow the camera pose gap to uniform illumination across all four backbones, improve depth and point map accuracy even where these are never supervised, and generalize well to unseen datasets.",
+      "authors": [
+        "Chanyoung Kim",
+        "Donghyun Kim",
+        "Yilin Xu",
+        "Jooyoung Yoo",
+        "Shengze Wang",
+        "Joon-Seok Kim",
+        "Youngjoong Kwon"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T02:16:33+00:00",
+      "link": "https://arxiv.org/pdf/2612.10200v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Analyzes and improves geometry accuracy in feed-forward multi-view 3D reconstruction under varying illumination.",
+      "llm_evidence_cn": "研究不同光照下前馈多视图三维重建的几何准确性",
+      "llm_evidence": "研究不同光照下前馈多视图三维重建的几何准确性",
+      "canonical_evidence": "研究不同光照下前馈多视图三维重建的几何准确性",
+      "llm_tldr_en": "This study examines how changing illumination degrades geometry in feed-forward multi-view reconstruction despite fixed scenes and cameras. It traces sensitivity to global attention layers and finds that restoring patch queries, keys, and values in one layer can repair severe geometric failures.",
+      "llm_tldr_cn": "前馈式多视图重建应在场景和相机不变时保持几何稳定，但不同视图的光照变化仍会导致预测几何严重偏差。论文系统分析多个模型，发现部分全局注意力层对光照敏感，会削弱跨视图对应关系。研究进一步表明，在一个全局注意力层恢复图像块查询、键和值，可修复严重退化。该分析揭示了几何不变性失效机制，并为提升前馈三维重建鲁棒性提供线索。",
+      "llm_tldr": "前馈式多视图重建应在场景和相机不变时保持几何稳定，但不同视图的光照变化仍会导致预测几何严重偏差。论文系统分析多个模型，发现部分全局注意力层对光照敏感，会削弱跨视图对应关系。研究进一步表明，在一个全局注意力层恢复图像块查询、键和值，可修复严重退化。该分析揭示了几何不变性失效机制，并为提升前馈三维重建鲁棒性提供线索。",
+      "llm_title_zh": "光照不应扭曲前馈式三维重建中的几何结构",
+      "llm_motivation_cn": "多视图光照变化会干扰前馈模型的对应关系，导致几何预测偏离真实结构。",
+      "llm_method_cn": "论文分析注意力层的光照敏感性，并测试恢复单层图像块特征的修复效果。",
+      "llm_result_cn": "全局注意力对光照变化敏感，调整一层的查询、键和值可修复严重几何退化。",
+      "llm_conclusion_cn": "研究定位了前馈重建几何不稳的机制，为提升跨光照鲁棒性提供依据。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "feed-forward pose-free 3D reconstruction generalizable Gaussian splatting DUSt3R",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.09495v1",
+      "source": "arxiv",
+      "title": "From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding",
+      "abstract": "Existing feed-forward methods for joint 3D reconstruction and scene understanding face a fundamental trade-off between representation compactness and reconstruction accuracy: pixel-wise predictions produce substantial cross-view Gaussian redundancy, while a small set of global queries imposes a fixed-capacity bottleneck that limits local detail and geometric fidelity. To address this trade-off, we propose USTAG, a feed-forward framework that maps Unified Scene Tokens to Adaptive Gaussians for joint 3D reconstruction and scene understanding. We first construct local scene tokens and establish many-to-one associations from these tokens to instance queries, enabling each token to jointly encode local appearance, 3D geometry, and instance semantics. We then introduce token consolidation under joint geometric and instance constraints, which identifies and merges spatially proximate cross-view tokens with consistent instance identities into compact unified scene tokens. Finally, we propose complexity-aware adaptive Gaussian decoding, which generates Gaussians with adaptive numbers and scale ranges for each unified scene token according to regional complexity. This design reduces primitive redundancy in simple regions while preserving sufficient representational capacity in complex regions, yielding an adaptively compact 3D Gaussian representation that jointly supports novel-view synthesis, depth estimation, and instance-level scene understanding. Extensive experiments show that, using only approximately 7% as many Gaussians as pixel-wise joint methods (9K vs. 131K), USTAG achieves comparable or superior overall performance on joint 3D reconstruction and scene understanding. Under equal or lower Gaussian budgets, USTAG also significantly outperforms existing query-based joint methods.",
+      "authors": [
+        "Renhe Zhang",
+        "Jiabao Xu",
+        "Jie Sun",
+        "Lizhuang Ma",
+        "Xin Tan"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-06T08:05:19+00:00",
+      "link": "https://arxiv.org/pdf/2612.09495v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Feed-forward framework maps scene tokens to adaptive Gaussians for compact 3D reconstruction.",
+      "llm_evidence_cn": "通过场景令牌预测自适应高斯，完成紧凑前馈式三维重建",
+      "llm_evidence": "通过场景令牌预测自适应高斯，完成紧凑前馈式三维重建",
+      "canonical_evidence": "通过场景令牌预测自适应高斯，完成紧凑前馈式三维重建",
+      "llm_tldr_en": "USTAG addresses redundancy and limited detail in feed-forward Gaussian reconstruction. It associates local scene tokens with instance queries to produce adaptive Gaussians that jointly represent appearance and geometry, balancing compactness with reconstruction fidelity.",
+      "llm_tldr_cn": "前馈式三维重建若逐像素预测高斯，容易产生跨视图冗余；若只用少量全局查询，又会限制局部细节和几何精度。USTAG提出从统一场景令牌生成自适应高斯的框架，先构造局部令牌，再建立令牌与实例查询之间的多对一关联，使局部外观和三维几何共同参与表示。该方法旨在兼顾紧凑表示与重建精度，并联合支持场景理解。",
+      "llm_tldr": "前馈式三维重建若逐像素预测高斯，容易产生跨视图冗余；若只用少量全局查询，又会限制局部细节和几何精度。USTAG提出从统一场景令牌生成自适应高斯的框架，先构造局部令牌，再建立令牌与实例查询之间的多对一关联，使局部外观和三维几何共同参与表示。该方法旨在兼顾紧凑表示与重建精度，并联合支持场景理解。",
+      "llm_title_zh": "从统一场景令牌到自适应高斯：紧凑三维重建与理解",
+      "llm_motivation_cn": "前馈重建中的逐像素高斯存在冗余，而少量全局查询又限制局部几何细节。",
+      "llm_method_cn": "构造局部场景令牌并关联实例查询，由令牌映射生成兼顾局部信息的自适应高斯。",
+      "llm_result_cn": "框架针对跨视图高斯冗余与固定容量瓶颈，平衡表示紧凑性和几何重建精度。",
+      "llm_conclusion_cn": "统一令牌到自适应高斯的设计有望同时支持紧凑重建与场景理解。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "Feed-forward generalizable 3D reconstruction and pose-free Gaussian splatting from sparse or uncalibrated views",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2612.10865v1",
+      "source": "arxiv",
+      "title": "Structure-from-Motion by Looping a Feedforward Transformer",
+      "abstract": "Feedforward 3D reconstruction models predict cameras and geometry in a single pass: unlike classical Structure-from-Motion, they cannot refine their estimates, and their accuracy drops on more difficult problems. We trace this degradation to their fixed depth: in a controlled study, trained transformers propagate pose information only locally through the graph of overlapping views, and the depth they need grows linearly with the view-graph radius. We propose a simple, architecture-agnostic recipe that loops a pretrained feedforward model, adding depth at test time by reusing its weights and letting the model correct its own estimate, with the image encodings re-injected at every iteration as an anchor. Trained at random depths with the memory of a single pass, it stays stable far beyond its training horizon and adapts its iterations to each input. Applied to VGGT-$Ω$, the recipe yields LoopMap, which outperforms all feedforward and optimization-based baselines in camera and geometry accuracy across 23 datasets on average, with margins that grow on hard view graphs and long sequences. Iterating improves accuracy even on the easiest view graphs, and the same model also reconstructs scenes incrementally, hierarchically, or across sessions without being trained for it. We release model weights and code.",
+      "authors": [
+        "Linfei Pan",
+        "Samuel Rota Bulò",
+        "Nikhil Keetha",
+        "Duncan Zauss",
+        "Yuchen Zhang",
+        "Manuel Lopez-Antequera",
+        "Peter Hedman",
+        "Peter Kontschieder",
+        "Johannes Schönberger"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T11:26:33+00:00",
+      "link": "https://arxiv.org/pdf/2612.10865v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Improves feed-forward multi-view 3D reconstruction by iteratively looping a pretrained transformer.",
+      "llm_evidence_cn": "循环调用预训练前馈模型，迭代改进多视图几何与相机估计",
+      "llm_evidence": "循环调用预训练前馈模型，迭代改进多视图几何与相机估计",
+      "canonical_evidence": "循环调用预训练前馈模型，迭代改进多视图几何与相机估计",
+      "llm_tldr_en": "This work addresses accuracy loss in feed-forward reconstruction on difficult view graphs. It loops a pretrained transformer at test time, reinjecting image features so the model can refine camera and geometry estimates over greater graph distances.",
+      "llm_tldr_cn": "前馈式三维重建模型能一次预测相机和几何，但在视图关系复杂时精度下降，且固定网络深度限制了远距离位姿信息传播。本文分析这一局限，并提出在测试时循环调用预训练变换器，通过重新注入图像编码让模型逐步修正估计。该方案复用模型权重，增加有效推理深度，改善多视图图结构中的信息传播，为前馈重建与传统结构光束法的结合提供新思路。",
+      "llm_tldr": "前馈式三维重建模型能一次预测相机和几何，但在视图关系复杂时精度下降，且固定网络深度限制了远距离位姿信息传播。本文分析这一局限，并提出在测试时循环调用预训练变换器，通过重新注入图像编码让模型逐步修正估计。该方案复用模型权重，增加有效推理深度，改善多视图图结构中的信息传播，为前馈重建与传统结构光束法的结合提供新思路。",
+      "llm_title_zh": "通过循环前馈变换器进行运动恢复结构",
+      "llm_motivation_cn": "单次前馈重建在复杂视图图结构中难传播远距离位姿信息，导致估计精度下降。",
+      "llm_method_cn": "测试时重复调用预训练变换器，并重新注入图像特征以迭代修正相机和几何估计。",
+      "llm_result_cn": "循环推理在复用模型权重的同时增加有效网络深度，适应更大视图图范围。",
+      "llm_conclusion_cn": "迭代使用前馈模型可缓解固定深度限制，提升多视图结构重建能力。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "feed-forward pose-free 3D reconstruction generalizable Gaussian splatting DUSt3R",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.09748v1",
+      "source": "arxiv",
+      "title": "ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders",
+      "abstract": "Video diffusion models are a leading tool for fixing 3D scene renderings, thus turning a damaged render into a clean, temporally coherent video along a camera path. We show that the very temporal prior that ensures these fixers' coherence also renders them unreliable as 3D generators. At an abrupt viewpoint change (a view shift), (i) the video VAE compresses pre- and post-transition frames into a single shared latent and (ii) the 3D RoPE associates the previous latent frame with the closest reference, biasing the model toward image replication. To address these issues, we introduce ViPFixer. Equipped with view-adaptive VAE coding and View-Shift-RoPE (VSRoPE), ViPFixer encodes every camera group on its own and learns a view-dependent temporal positional encoding for camera-aware self-attention. Furthermore, our design choices allow ViPFixer to inject reference photos directly into its self-attention as Anchored Photographic Memory (APM). By keeping the photographic evidence anchored in the cache, APM also stabilizes causal generation over long horizons. Unlike fixer methods that rely on smoothness bias, ViPFixer avoids image replication of the previous view in rendered regions and boosts PSNR by 0.90dB along with markedly sharper perceived quality for transition frames on our view-shift benchmark. At a lower inference cost, ViPFixer yields state-of-the-art results on standard Nerfbusters and DL3DV datasets. ViPFixer paves the way for reliable video-based 3DGS repair across discontinuous trajectories and long camera rollouts.",
+      "authors": [
+        "Minh-Quan Viet Bui",
+        "Pablo Garrido",
+        "Juan Luis Gonzalez",
+        "Munchurl Kim"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-06T14:10:36+00:00",
+      "link": "https://arxiv.org/pdf/2612.09748v1",
+      "tags": [
+        "keyword:3DGS-NeRF",
+        "query:3DGS-NeRF"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Repairs 3D Gaussian Splatting renders along camera paths while addressing viewpoint-shift failures.",
+      "llm_evidence_cn": "修复高斯泼溅相机路径渲染并处理视角切换问题",
+      "llm_evidence": "修复高斯泼溅相机路径渲染并处理视角切换问题",
+      "canonical_evidence": "修复高斯泼溅相机路径渲染并处理视角切换问题",
+      "llm_tldr_en": "ViPFixer targets video-diffusion repair of 3D Gaussian Splatting renders, where abrupt viewpoint changes can cause latent blending and reference-image copying. It uses view-adaptive VAE coding and View-Shift-RoPE to better handle camera groups and produce coherent repaired render videos.",
+      "llm_tldr_cn": "视频扩散模型能够修复三维场景渲染，但在相机路径出现剧烈视角变化时，潜变量混合和对参考图像的偏置会损害三维一致性。ViPFixer提出视角感知的视频扩散修复方案，通过视角自适应变分自编码器编码及视角切换旋转位置编码，分别处理不同相机组并改善跨视角建模。该工作针对高斯泼溅渲染修复中的视角切换问题，提升沿相机路径生成连贯结果的可靠性。",
+      "llm_tldr": "视频扩散模型能够修复三维场景渲染，但在相机路径出现剧烈视角变化时，潜变量混合和对参考图像的偏置会损害三维一致性。ViPFixer提出视角感知的视频扩散修复方案，通过视角自适应变分自编码器编码及视角切换旋转位置编码，分别处理不同相机组并改善跨视角建模。该工作针对高斯泼溅渲染修复中的视角切换问题，提升沿相机路径生成连贯结果的可靠性。",
+      "llm_title_zh": "ViPFixer：利用锚定摄影记忆修复三维高斯泼溅渲染的视角感知视频扩散",
+      "llm_motivation_cn": "视频扩散修复高斯渲染时，突然的视角变化会造成潜变量混合和参考图像复制偏差。",
+      "llm_method_cn": "方法采用视角自适应编码与视角切换旋转位置编码，分组处理相机视图。",
+      "llm_result_cn": "设计针对相机转场导致的修复失真，旨在生成更连贯可靠的渲染视频。",
+      "llm_conclusion_cn": "该工作直接改进三维高斯泼溅渲染修复中的跨视角一致性。",
+      "llm_tags": [
+        "query:3dgs-nerf"
+      ],
+      "matched_query_tag": "query:3dgs-nerf",
+      "matched_query_text": "3D Gaussian Splatting for real-time novel view synthesis, anti-aliasing, model compression, and relighting",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    }
+  ]
+}

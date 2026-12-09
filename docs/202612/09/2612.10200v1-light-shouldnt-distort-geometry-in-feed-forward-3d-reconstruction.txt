@@ -1,0 +1,475 @@
+Title: Light Shouldn't Distort Geometry in Feed-Forward 3D Reconstruction
+
+URL Source: https://arxiv.org/pdf/2612.10200v1
+
+Published Time: Tue, 08 Dec 2026 04:40:01 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+# Light Shouldn’t Distort Geometry in Feed-Forward 3D Reconstruction 
+
+## Chanyoung Kim 1 Donghyun Kim 1,2 Yilin Xu 1 Jooyoung Yoo 1
+
+## Shengze Wang 3 Joon-Seok Kim 1 Youngjoong Kwon 11Emory University 2Yonsei University 3NVIDIA 
+
+## Abstract 
+
+Multi-view 3D reconstruction models should ideally recover the underlying scene geometry regardless of lighting. How-ever, varying illumination across views severely distorts the 3D geometry predicted by feed-forward models, even when the scene and camera poses remain fixed. Where does this geometric invariance break down? To find out, we system-atically analyze how varying illumination affects geome-try accuracy across recent feed-forward 3D reconstruction models. Across these models, we find that specific global at-tention layers are highly sensitive to illumination changes, shifting attention away from corresponding regions across views. Surprisingly, restoring patch queries, keys, and val-ues in a single global attention layer can repair severely degenerate reconstructions, closing 76–88% of the cam-era pose accuracy gap on LightCity. Building on these findings, we train lightweight adapters in the illumination-sensitive global attention layers while keeping the back-bones frozen. The resulting models substantially narrow the camera pose gap to uniform illumination across all four backbones, improve depth and point map accuracy even where these are never supervised, and generalize well to unseen datasets. 
+
+## 1. Introduction 
+
+Monet painted the façade of Rouen Cathedral repeatedly at different times and under changing light. Across the series, the cathedral appears pale and bluish in some paintings and warm and glowing in others, yet we effortlessly recognize the same underlying structure. Since illumination alters ap-pearance without changing physical geometry, 3D recon-struction should ideally remain consistent across lighting conditions. However, recent feed-forward 3D reconstruc-tion models [15, 35, 37, 40] fail to maintain this geometric consistency under varying illumination. These feed-forward models [15, 35, 37, 40] estimate geometry (i.e., camera poses, depth, and point maps) in                
+
+> Project Page: https://kochanha.github.io/light-geometry/ 112 24 050 100 78%
+> VGGT
+> 13 25 37
+> 88%
+> DA3
+> 012 23 050 100 83%
+> VGGT-Ω
+> 117 33
+> 76%
+> π3
+> 050 100 176% VGGT 90% DA3 99% VGGT-Ω 163% π3
+> Gap Recovered (%) Layer Index
+
+(a) (b) AUC@30 
+
+(c) Input Images VGGT-Ω COLMAP Adapted (Ours)       
+
+> Patch Q/K/V Camera + Register Q/K/V Recovery Hotspot Native UNIFORM Native MIXED Adapted MIXED (Ours)
+> COLMAP VGGT-Ω Adapted
+
+Figure 1. Keeping 3D reconstruction consistent across chang-ing light. (a) Diagnosis: Given identical views under consis-tent ( UNIFORM ) and varying ( MIXED ) lighting on LightCity [36], copying a single global attention layer’s patch Q/K/V from UNI - 
+
+> FORM
+
+to MIXED inside the recovery hotspot (shaded) recovers 76– 88% of the pose drop. (b) Repair: Lightweight patch Q/K/V adapters in each frozen model’s recovery hotspot boost MIXED 
+
+pose accuracy, approaching or exceeding native UNIFORM accu-racy (labels give the gap recovered). (c) Qualitative: For a palace at dusk and midday, native VGGT-Ω [37] builds two copies with flawed poses, whereas the adapted model recovers one coherent reconstruction with COLMAP-aligned cameras. 
+
+a single forward pass, building on pairwise [13, 39] and memory-based [3, 33, 38] predictors to promise rapid re-construction from casually captured photographs. In prac-tice, such unconstrained photo collections often span dif-ferent times or capture sessions, introducing variations in 1arXiv:2612.10200v1 [cs.CV] 7 Dec 2026 VGGT DA3 VGGT-Ω           
+
+> π3
+> 025 50 75 100
+> AUC@30 ( ×100)
+> 65.9 92.8 90.5 78.7 35.5 54.2 66.6 52.9
+> (b) AUC@30 ↑
+> VGGT DA3 VGGT-Ω
+> π3
+> 0123
+> ATE (GT Units)
+> 0.92 0.18 0.25 0.58 2.14 1.74 1.20 1.63
+> (c) ATE ↓
+> 0/8 2/8 4/8 6/8 8/8
+> Views Relit
+> 025 50 75 100
+> AUC@30 ( ×100)
+> (d) Dose Response
+> VGGT DA3 VGGT-Ω
+> π3
+> UNIFORM: same cameras, one illumination MIXED: same cameras, per-view illumination
+> Identical Cameras in Both Rows
+> (a)
+> UNIFORM MIXED
+
+Figure 2. Illumination variation degrades pose at fixed cameras. (a) UNIFORM and MIXED groups differ only in lighting. (b, c) AUC@30 and ATE of four backbones [15, 35, 37, 40] on LightCity [36] diagnostic groups. (d) AUC@30 falls as more views are relit. 
+
+sunlight, shadows, and exposure [7, 9, 14, 22, 44]. When faced with these lighting changes, existing models break down. For instance, the two photographs in Fig. 1(c) show the same palace under different illumination. Yet VGGT-
+
+Ω [37] duplicates it in its point map and predicts camera poses inconsistent with COLMAP [23, 24]. Prior work documents reconstruction failures under varying illumination [2, 7, 16] and explores lighting-augmented training [7, 9]. To rigorously isolate these effects, we evaluate four recent feed-forward 3D back-bones [15, 35, 37, 40] using inputs with identical scene ge-ometry, camera trajectories, and view order under uniform or mixed illumination (Fig. 2(a)). Measuring how faithfully the models recover geometry reveals a consistent vulnera-bility. Across all tested backbones, lighting variation con-sistently degrades geometry accuracy (Fig. 2(b)). Yet, the internal mechanisms driving this degradation remain unexplored. In this work, we carefully look in-side these models to answer a fundamental question: which illumination-induced changes in internal representations actually corrupt the geometry they predict? 
+
+If lighting variation corrupts geometry at specific stages of processing rather than uniformly across the network, then restoring clean representations at those critical stages should recover prediction accuracy. Following this in-tuition, we perform layer-wise swaps from the paired uniform-illumination run into the mixed-illumination run, one layer at a time. A single swap within a narrow band of layers reverses most of the geometric degradation, whereas swaps elsewhere yield little gain or even degrade perfor-mance further. We term this narrow layer band a recovery hotspot , whose location varies across models. Within these hotspots, why does geometric reasoning fail? Although camera tokens directly predict poses, restor-ing their clean queries, keys, and values (Q/K/V) does al-most nothing to fix pose errors. Instead, the failure stems from disrupted cross-view patch matching within global at-tention, which exchanges information across views. Un-der mixed illumination, this attention shifts weight away from true geometric correspondences, blinding the model to consistent 3D structure. Consequently, restoring only the image-patch Q/K/V in a single hotspot global attention layer repairs this cross-view exchange and closes 76–88% of the pose accuracy gap on LightCity [36]. Building on these findings, we introduce lightweight 
+
+patch-attention adapters that modify patch Q/K/V only within each frozen backbone’s recovery hotspot, process-ing mixed-illumination inputs directly at inference with-out extra priors. On LightCity [36] and SK3D [32], these adapters bring pose accuracy close to or above the native uniform-illumination baseline, as illustrated for LightCity in Fig. 1(b). Notably, this hotspot-only adaptation compares favorably with both full fine-tuning and adapting all atten-tion layers, despite updating only a tiny fraction of param-eters. Even beyond the directly supervised objectives, the adapters improve downstream geometric predictions, boost-ing LightCity depth and overall point map accuracy while generalizing well to unseen domains [7, 22, 25, 45]. 
+
+Contributions. Our main contributions are as follows: • We systematically analyze illumination sensitivity across four feed-forward 3D models via paired relighting and in-ternal restoration with the scene and cameras fixed. • We identify model-specific recovery hotspots , where mixed illumination diverts global attention from cross-view correspondences and single-layer patch Q/K/V restoration closes 76–88% of the pose gap. • We show that lightweight adapters confined to recovery hotspots substantially narrow the gap to uniform illu-mination, often outperforming full fine-tuning or all-site adaptation with fewer parameters while improving cam-era poses, depth, and point maps across diverse datasets. 
+
+## 2. Related Work 
+
+Feed-Forward Multi-View Reconstruction. Classical SfM and multi-view stereo optimize each scene [19, 23, 24, 26], as does the differentiable VGGSfM [34]. Feed-forward models instead predict geometry directly from im-ages. DUSt3R [39] regresses pairwise point maps in a shared frame, MASt3R [13] adds dense descriptors for matching, and Fast3R [41] and MV-DUSt3R+ [29] extend prediction to multiple views jointly. Among our backbones, 2VGGT [35] alternates frame-wise and global self-attention, DA3 [15] adopts a depth-ray representation, VGGT-Ω [37] retains global attention while using register attention in se-lected layers, and π3 [40] is permutation equivariant over input views. Despite their architectural and representa-tional differences, all four exchange cross-view information through attention [31], providing a common basis for ana-lyzing illumination sensitivity and targeted adaptation. 
+
+Illumination and Appearance Variation. Prior work stud-ies illumination through robustness evaluation and appear-ance modeling. On the evaluation side, RealX3D [16] tests pose robustness under physically captured low-light and shutter-induced cross-view exposure shifts, while Brat-uli´ c et al. [2] use Blender-rendered ShapeNet pairs to show higher VGGT epipolar failure rates under single-view rather than two-view lighting or color changes. On the model-ing side, NeRF-W [17] captures per-image appearance for unconstrained novel-view synthesis, and GenWildSplat [9] and WildSplatter [6] bring this into feed-forward recon-struction. Although Wild3R [7] fine-tunes VGGT-based AnySplat [12] under random HDRI per-view lighting with frozen depth and camera heads, it only evaluates render-ing quality and overlooks geometric accuracy. Instead, we use controlled relighting and internal feature restoration to locate recoverable illumination-induced geometric errors, guiding lightweight adapter placement in each backbone and validating them under captured lighting changes. 
+
+Internal Evidence and Adaptation. Internal representa-tions can support correspondence estimation and view se-lection. ZeroCo [1] extracts correspondences from cross-attention in cross-view completion models, while Ro-bustVGGT [10] uses internal attention or feature similarity for training-free outlier-view rejection. Activation patch-ing [42] and interchange interventions [8] test how replac-ing internal representations affects model outputs. Mean-while, bottleneck adapters [11] and AdaptFormer [4] en-able parameter-efficient tuning of pretrained models, and Fin3R [21] adapts reconstruction models using monocu-lar geometry distillation. We bridge internal diagnosis and adaptation by applying causal interventions to measure geo-metric recovery under illumination shifts, using this restora-tion evidence to guide adapter placement. 
+
+## 3. How Mixed Illumination Breaks Geometry 
+
+In this section, we study how mixed illumination de-grades predicted geometry (camera poses, depth, and point maps) [35] and where restoring internal representations re-covers accuracy. On LightCity [36], mixed illumination degrades all three outputs across all four backbones, most severely in camera pose (see supplementary). We there-fore focus on camera pose, which directly measures rela-tive view registration and is most sensitive to illumination UNIFORM        
+
+> MIXED
+> Same Cameras
+> ⋯⋯MLP
+> Camera /
+> Depth
+> Heads
+> ⋯⋯MLP
+> Camera /
+> Depth
+> Heads
+> Poses, Depth
+> Global Attention Layer
+> Global Attention Layer
+> (a) Layer Swap (b) Components
+> Swap
+> Frame Attention Layer
+> Global Attention Layer
+> 𝑄 𝐾 𝑉
+> 𝑄 𝐾 𝑉
+> Poses, Depth
+
+Figure 3. Swaps from the UNIFORM run show where pose can be recovered. Paired runs use the same cameras. We copy (a) one layer’s residual update or (b) a single component (e.g., MLP or Q/K/V) of that layer from the UNIFORM run into the MIXED run. 
+
+shifts. Our pose analysis below extends directly to depth and point maps, as shown in the supplementary. After mea-suring pose degradation (Sec. 3.1), we ask three questions. Which layers recover pose (Sec. 3.2)? Does recovery come from the MLP, camera or register tokens, or patch attention (Sec. 3.3)? What changes global attention (Sec. 3.4)? 
+
+3.1. Does Mixed Illumination Hurt Performance? 
+
+We measure how mixed illumination changes the predicted camera poses while the scene and cameras stay fixed. 
+
+Backbones. We diagnose VGGT-1B, Depth Anything 3 (DA3-GIANT-1.1), VGGT-Ω 1B/512, and original π3.All four backbones contain two types of attention layers. Global attention layers exchange information across views, and frame attention layers operate within each view. 
+
+Isolating Illumination Changes. To isolate the effect of il-lumination, we use LightCity [36], which renders the same urban camera paths under realistic outdoor sky maps as in Fig. 2(a). This allows us to vary lighting while keeping scene geometry, cameras, view order, and preprocessing identical. Each group is rendered under two conditions: • UNIFORM : All views share a single environment map. • MIXED : Each view uses a different environment map, varying light direction, shadows, and brightness. We diagnose the native model on paired UNIFORM and  
+
+> MIXED
+
+inputs across 40 diagnostic groups, with eight views each sharing identical underlying scene geometry. 
+
+Metrics. We report two pose metrics and one recovery mea-sure, with full definitions in the supplementary material. • AUC@ N [35] is the area under the accuracy curve of relative-pose errors up to N ◦ over all view pairs. It needs no alignment or scale, and higher is better. A pair with an undefined translation counts as a failure. We use N = 30 
+
+as our main metric and N ∈ { 5, 10 } for stricter tests. • ATE [27] is the root mean square error of the camera cen-ters after a similarity alignment with scale, rotation, and translation [30]. It measures the global camera layout in GT units, and lower is better. • Recovery is the percentage of the AUC@30 gap closed by an intervention, Recovery = 100 ( aswap −
+
+31 8 16 24                        
+
+> Layer Index
+> 050 100
+> VGGT
+> 013 21 29 37
+> Layer Index
+> Not Measured
+> DA3
+> 0816 23
+> Layer Index
+> 050 100
+> VGGT-Ω
+> 111 21 31
+> Layer Index
+> π3
+> 1816 24
+> Layer Index
+> Layer Swap MLP Swap Patch Q/K/V Camera Q/K/V Register Q/K/V
+> VGGT
+> 013 21 29 37
+> Layer Index
+> DA3
+> 0816 23
+> Layer Index
+> Layer Swap MLP Swap Patch Q/K/V Camera Q/K/V Register Q/K/V
+> VGGT-Ω
+> 111 21 31
+> Layer Index
+> π3
+> −100 0100 Gap Recovered (%)
+
+(a) 
+
+> AUC@30 Gap Recovered (%)
+
+(b)        
+
+> Layer Swap Patch Q/K/V Swap Recovery Hotspot Adapted Layer Full Recovery Not Measured / No Such Token Global Attn Frame Attn
+
+Figure 4. Single patch Q/K/V restoration closes most of the pose gap at model-specific recovery hotspots . (a) Pose gap recovered by layer and patch Q/K/V swaps on LightCity [36], from 0% (native MIXED ) to 100% (native UNIFORM ). Shading marks the recovery hotspot ,and triangles mark the global attention layers that carry adapters. (b) Patch Q/K/V restoration recovers most of the gap, MLP swaps help slightly, and camera and register tokens have little effect. Frame attention layers recover much less than global ones. 
+
+amixed )/(auniform − amixed ), where a is averaged per group within each area and then equally across areas. Na-tive MIXED and UNIFORM correspond to 0% and 100%, respectively. Values remain unclipped, meaning they can fall below 0% or exceed 100%. 
+
+Observation. Mixed illumination substantially degrades camera pose accuracy across all four backbones. As shown in Fig. 2(b), mean AUC@30 drops to 54–74% of its UNI -
+
+FORM level, with degradation in every area. The ATE re-sults in Fig. 2(c) further reveal errors in the global camera layout, increasing at least twofold for every backbone and nearly tenfold for DA3. Fig. 2(d) shows that pose accuracy generally declines as more views are relit, from zero to all eight. To trace the root cause, we next examine where geo-metric reasoning fails inside each network. 
+
+3.2. Which Layers Enable Performance Recovery? 
+
+Sec. 3.1 shows that camera pose estimation degrades when illumination changes across views. Does this failure stem from a network-wide breakdown, or is it concentrated within specific bottleneck layers? We hypothesize that if particular layers drive this degradation, restoring their clean computation from the paired UNIFORM run into the MIXED 
+
+run should suffice to recover camera pose. 
+
+Layer Swap. To test this intuition, we adapt activation patching [18, 42] and transfer a single layer’s residual up-date from the native UNIFORM run into the paired MIXED 
+
+run (Fig. 3(a)). For layer l with input xl and output yl, we define ∆uniform  
+
+> l
+
+= yuniform  
+
+> l
+
+− xuniform  
+
+> l
+
+and set yswap  
+
+> l
+
+=
+
+xmixed  
+
+> l
+
++ ∆ uniform  
+
+> l
+
+. This replaces the layer’s attention and MLP contributions for all tokens while retaining the MIXED 
+
+input and skip path. We apply this single-layer intervention to both layer types to pinpoint where pose recovery occurs. 1 7 13 19 010 20           
+
+> VGGT
+> 13 19 25 31 37 020 40
+> DA3
+> 0816 23 Layer Index 010 20
+> VGGT-Ω
+> 113 25 Layer Index 010 20 π3
+> Correspondence Attention Loss (%)
+> Recovery Hotspot
+
+Figure 5. Mixed illumination distracts global attention from true correspondences. Compared to UNIFORM , MIXED reduces the share of attention reaching sparse SfM correspondence neigh-borhoods across layers on LightCity [36]. Higher values indicate more severe attention loss relative to UNIFORM .
+
+Observation. Pose recovery (Fig. 4(a) blue dashed line) is tightly localized to a narrow, model-specific band of lay-ers across all four backbones, which we term the recovery hotspot . Restoring layers outside this band yields negligible gains, whereas restoring a single layer at its peak bridges most of the pose accuracy gap between MIXED and UNI -
+
+FORM . Within these hotspots, global attention layers con-sistently drive much stronger recovery than frame attention layers, prompting us to pinpoint which specific components inside each layer contribute this restoration. 
+
+3.3. Which Modules or Tokens Matter? 
+
+The layer swap in Sec. 3.2 replaces the entire layer’s resid-ual update, making it unclear which components (e.g., at-tention vs. MLP) drive recovery. We isolate three compo-nents in both frame and global attention layers (Fig. 3(b)): • MLP swap: replaces the MLP residual update alone. • Patch Q/K/V swap: replaces only patch-token Q/K/V, leaving other tokens’ Q/K/V unchanged. 4(a) Training  
+
+> UNIFORM
+> MIXED
+> Camera /
+> Depth
+> Heads
+> Poses,
+> Depth
+> Teacher
+> Recovery Hotspot
+> Student
+> (b) A Global Attention Layer Within the Recovery Hotspot
+
+ℒfeat 
+
+ℒgeo                        
+
+> Layer
+> Input
+> Tokens
+> 𝑄 Proj. DGELU U
+> 𝐾 Proj. DGELU U
+> 𝑉 Proj. DGELU U
+> Attention
+> (Per Head)
+> 𝑄
+> 𝐾
+> 𝑉
+> 𝑄′
+> 𝐾′
+> 𝑉′
+> Global Attn Frame Attn
+> Adapter Frozen
+> Trainable Inference Figure 6. Patch-attention adapters. (a) The UNIFORM run of the frozen backbone is the teacher and the MIXED run is the student. Only global attention layers in the recovery hotspot (yellow) carry trainable adapters (red), which match the teacher’s patch Q/K/V and predict the GT poses and depth. (b) In an adapted layer, the adapter (flame) adds a residual to the patch Q, K, and V.
+
+• Camera/register Q/K/V swap: separately replaces only camera- or register-token Q/K/V. 
+
+Observation. Fig. 4(b) reveals that patch Q/K/V are the primary drivers of pose recovery across all four backbones. Remarkably, restoring patch Q/K/V in a single global atten-tion layer, a small part of the network, recovers 76–88% of the pose accuracy gap at its peak. In contrast, MLP swaps, which transform each token independently, provide only partial gains, and camera or register Q/K/V swaps yield near-zero recovery. Frame attention layers, which exchange information only within each view, also show less recov-ery than global attention layers, highlighting the importance of cross-view information exchange. The yellow curves in Fig. 4(a) further show that patch Q/K/V recovery closely follows the layer-swap trends, peaking within each recovery hotspot . We next examine how mixed illumination changes global patch attention. 
+
+3.4. How Does Global Patch Attention Fail? 
+
+The strong pose recovery from patch Q/K/V swaps raises a natural question. Does mixed illumination hurt correspon-dence matching across views? To answer this, we com-pare native global attention under UNIFORM and MIXED 
+
+on LightCity. Specifically, for each query patch with a structure-from-motion (SfM) correspondence, we measure the share of target-view attention concentrated within the 
+
+3 × 3 patch neighborhood around the SfM match. 
+
+Observation. Mixed illumination misdirects cross-view at-tention away from true correspondences rather than sup-pressing overall cross-view interaction. While the total at-tention allocated to other views remains nearly unchanged, the share reaching SfM-matched regions drops sharply un-der MIXED relative to UNIFORM (Fig. 5). In VGGT, VGGT-
+
+Ω, and π3, this loss peaks around their recovery hotspots ,whereas DA3 suffers broad degradation across all measured layers. Moreover, more severe correspondence-attention loss correlates with greater pose degradation (see supple-mentary). This attention misdirection explains why restor-ing patch-token Q/K/V effectively recovers pose, directly motivating our hotspot-guided adaptation (Sec. 4). 
+
+## 4. Patch-Attention Adapters 
+
+Sec. 3 shows that mixed-illumination pose degradation is localized to the patch Q/K/V of global attention layers within each backbone’s recovery hotspot , where restoring them recovers most of the pose gap. We leverage this ob-servation with lightweight patch-attention adapters that add low-rank residuals to these projections while keeping the backbone frozen (Fig. 6), recovering pose, depth, and point maps (Sec. 5.2). Below, we describe (I) which global atten-tion layers to adapt, (II) how to modify their patch Q/K/V, and (III) how to train the adapters. 
+
+(I) Where to Adapt. We aim to correct patch atten-tion within each backbone’s recovery hotspot , identified by the restoration experiments in Sec. 3. Inside the hotspot, patch Q/K/V restoration in global attention layers recovers much more of the pose gap than in frame attention layers (Sec. 3.3), which attend only within each view. We there-fore attach adapters to the global attention layers of the re-covery hotspot , as marked in Fig. 4(a). 
+
+(II) How to Adapt. Within each global attention layer of the recovery hotspot , we use a lightweight adapter that cor-rects patch Q/K/V while keeping the backbone frozen. As in Fig. 6(b), it compresses each patch vector into a bot-tleneck and projects it back as a residual correction. Let 
+
+z ∈ RC denote a patch token’s Q, K, or V, with heads concatenated after any backbone normalization [5] and ro-tary embedding [28]. The adapter computes the corrected patch Q/K/V token z′ = z + U GELU( Dz + a) + u, where 
+
+D ∈ Rr×C and U ∈ RC×r are projection matrices of rank 
+
+r, and a and u are biases. Camera and register tokens, where present, bypass the adapters but can attend to the corrected patch keys and values. Initializing U and u to zero ensures the adapted model initially reproduces the native model. 
+
+(III) How to Train. Building on our observation that restor-ing UNIFORM patch Q/K/V recovers pose accuracy (Sec. 3), we train the adapters to bring MIXED patch Q/K/V closer 5Table 1. Adapters recover camera pose accuracy under mixed illumination. We evaluate pose estimation on the training domains LightCity [36] and SK3D [32]. Higher AUC and lower ATE (GT units ×100 ) are better. Bold marks the better of native and adapted under 
+
+> MIXED
+
+, and shading marks adapted MIXED at or beyond native UNIFORM .
+
+ATE ↓ AUC@5 ↑ AUC@10 ↑ AUC@30 ↑       
+
+> UNIFORM MIXED UNIFORM MIXED UNIFORM MIXED UNIFORM MIXED
+
+Model Native Native Adapted Native Native Adapted Native Native Adapted Native Native Adapted LightCity  VGGT [35] 108.3 214.5 62.5 17.2 4.8 41.1 32.1 10.3 60.6 54.1 21.4 78.9 
+
+DA3 [15] 27.2 154.7 57.0 60.0 16.0 59.9 73.9 24.8 71.6 87.2 39.1 82.6 
+
+VGGT-Ω [37] 31.2 96.7 45.4 52.4 26.2 52.7 69.4 42.4 70.0 85.2 63.2 85.0 
+
+π3 [40] 77.7 143.0 54.9 28.2 13.1 48.0 45.0 24.1 64.9 65.5 40.9 81.0 
+
+> SK3D
+
+VGGT [35] 0.35 2.31 0.25 70.0 40.9 89.0 84.5 59.4 94.4 94.8 79.0 98.1 
+
+DA3 [15] 0.27 4.67 0.46 84.2 30.9 89.4 91.9 43.4 94.3 97.3 60.8 97.5 
+
+VGGT-Ω [37] 0.26 3.78 0.26 77.1 36.2 87.9 88.4 53.9 93.9 96.1 73.7 97.9 
+
+π3 [40] 0.42 5.61 0.30 65.6 18.4 83.8 81.7 32.2 91.7 93.9 55.0 97.2 
+
+Table 2. Adapters also recover depth and 3D point maps. We evaluate (a) scale-aligned depth (AbsRel) and (b) point map re-construction (Overall, averaging accuracy and completeness, in LightCity GT units ×100 and SK3D mm). Our adapters consis-tently improve MIXED predictions ( bold ), frequently reaching or surpassing the native UNIFORM ( shaded ).                                                                 
+
+> (a) Depth AbsRel ↓(b) Point Map Overall ↓
+> UNIFORM MIXED UNIFORM MIXED
+> Model Native Native Adapted Native Native Adapted LightCity  VGGT [35] 0.102 0.119 0.055 8.32 10.93 4.53
+> DA3 [15] 0.034 0.057 0.038 3.80 9.35 3.58
+> VGGT-Ω[37] 0.052 0.056 0.045 4.36 6.68 3.90
+> π3[40] 0.072 0.073 0.046 5.90 8.52 4.24
+> SK3D  VGGT [35] 0.0085 0.0113 0.0051 1.70 2.90 1.50
+> DA3 [15] 0.0092 0.0183 0.0050 1.85 5.98 1.51
+> VGGT-Ω[37] 0.0082 0.0141 0.0063 1.85 4.51 1.67
+> π3[40] 0.0096 0.0170 0.0054 1.85 4.44 1.63
+
+to their UNIFORM counterparts. For paired inputs with identical scenes and cameras, the frozen backbone with-out adapters processes UNIFORM images as the teacher, while the adapted backbone processes MIXED images as the student. We compute a smooth-L1 loss Lfeat between post-adapter patch Q/K/V and their detached teacher coun-terparts at each adapted global attention layer (Fig. 6(a)). Since feature matching alone does not ensure accurate ge-ometry, Lgeo supervises the frozen heads’ predictions with geodesic rotation and translation-direction angular errors for relative poses, plus a scale-aligned log-depth loss when depth GT is available. Mixed-illumination groups, with some or all views relit, receive both losses. Uniform-illumination groups receive Lgeo and a small preservation loss to limit changes from native features and predictions. 
+
+## 5. Experiments 
+
+In this section, we first outline our experimental setup (Sec. 5.1) and evaluate geometric recovery (pose, depth, and point maps) under mixed illumination (Sec. 5.2). We then analyze adapter placement (Sec. 5.3), internal attention shifts (Sec. 5.4), and cross-dataset generalization (Sec. 5.5). Additional details are provided in the supplementary. VGGT DA3 VGGT-Ω π3     
+
+> 025 50 75 100
+> AUC@30 (×100)
+> = Ours
+> Native UNIFORM Native MIXED Early Late All Sites Full Fine-Tuning Recovery Hotspot (Ours)
+
+Figure 7. Comparison of adaptation strategies under mixed illumination on LightCity [36]. While dashed lines denote the native UNIFORM , adapting only the recovery hotspot consistently outperforms other adapter placements ( Early , Late , All Sites ) and rivals Full Fine-Tuning in AUC@30 ( ×100 ). 
+
+5.1. Experimental Settings 
+
+Datasets. Each input group contains eight views of the same scene. For LightCity [36], we train on three ar-eas (2,048 groups) and evaluate on the remaining two (64 groups). For SK3D [32], we train on 85 objects (255 groups) and evaluate on the remaining 22 objects (66 groups). We additionally evaluate on 90 groups from 45 WildCity [7] scenes to assess cross-dataset generalization, without using WildCity for adapter training. 
+
+Implementation Details. We train the rank-128 Q/K/V adapters within the recovery hotspot for 2,500 steps using AdamW with learning rate 10 −4, a 125-step warm-up, and cosine decay. Each batch contains eight groups, equally split between LightCity and SK3D, with 75% under mixed illumination and 25% under uniform illumination. 
+
+5.2. Main Results 
+
+Camera Pose Estimation. Tab. 1 reports camera pose per-formance on LightCity and SK3D using standard metrics (AUC@5/10/30 and ATE). On both training domains, our adapters consistently improve all backbones across every metric under mixed illumination, often restoring accuracy to the native UNIFORM level even though MIXED inputs are 6Query Native UNIFORM Native MIXED Adapted UNIFORM Adapted MIXED              
+
+> Query Native UNIFORM Native MIXED Adapted UNIFORM Adapted MIXED
+> 1917 −20 020
+> VGGT
+> 13 21 29 37 020 40
+> DA3
+> 011 21 010 20
+> VGGT-Ω
+> 117 33 −10 010
+> π3
+> 0.0 0.5 1.0
+> Attention / Max
+
+→
+
+> DA3
+
+→
+
+> VGGT-Ω
+> Layer Index Correspondence Attention Loss (%)
+
+(a) (b) Native MIXED Adapted MIXED Native UNIFORM (=0) Recovered Recovery Hotspot Figure 8. Adapters bring attention back to correspondences. (a) On the LightCity [36] test split, attention loss near SfM correspon-dences relative to native UNIFORM (lower is better) decreases through the recovery hotspot after adaptation. (b) Visualization of attention maps. White boxes mark the query patch and its correspondence, where attention fades under native MIXED and returns after adaptation. 1 7 13 19 90 105 120 135 VGGT         
+
+> 13 21 29 37 100 110 120
+> DA3
+> 0816 23 90 105 120
+> VGGT-Ω
+> 113 25 90 105 120
+> π3
+> Root Sampson Distance (px) Layer Index
+> Native UNIFORM Native MIXED Adapted MIXED Recovered Recovery Hotspot
+
+Figure 9. Adapters make attention-selected matches more epipolar-consistent. Mean root Sampson distance of each query patch’s top-attended target patch to its epipolar line under the GT fundamental matrix, per global attention layer on LightCity [36]. Lower is better. Green fill marks where adapted MIXED is lower than native MIXED , and yellow marks the recovery hotspot .
+
+used. These results validate our central claim that pose ac-curacy degraded by mixed illumination can be effectively recovered by lightweight adapters placed at the diagnosti-cally identified layers. 
+
+Depth Estimation. Tab. 2(a) reports AbsRel, the mean relative depth error after per-group scale alignment. On SK3D, with depth supervision, our adapters nearly elimi-nate the MIXED penalty across all four backbones, improv-ing accuracy on every object. Crucially, even on LightCity where depth is never supervised during adapter train-ing , MIXED depth improves across all four backbones and reaches the native UNIFORM level for VGGT, VGGT-Ω, and 
+
+π3. Qualitative results are in the supplementary. 
+
+Point Map Estimation. Tab. 2(b) reports point map recon-struction performance quantitatively. Even without point map supervision , our adapters consistently improve recon-struction across all backbones and datasets. Remarkably, adapted MIXED surpasses the native UNIFORM baseline in every setting, demonstrating that our targeted adaptation yields broader geometric gains beyond merely compensat-ing for illumination shifts. 
+
+5.3. Ablation: Where and How Much to Adapt 
+
+Does it matter where and how much of the backbone we adapt? Fig. 7 compares adapting the recovery hotspot with earlier and later windows that hold as many adapters, with adaptation at all sites, and with full fine-tuning. Among the adapter placements, adapting the recovery hotspot achieves the best accuracy for all four backbones. Later placement hurts VGGT, DA3, and VGGT-Ω, while earlier placement hurts π3 most. Even adapting all sites yields lower ac-curacy than adapting the recovery hotspot despite several times more parameters and higher computational cost. Full fine-tuning trains every backbone parameter yet stays at or below the hotspot adapters for VGGT, DA3, and π3, and exceeds them only for VGGT-Ω. For DA3, the early win-dow coincides with the recovery hotspot . This highlights the value of placing the adapters in the recovery hotspot .
+
+5.4. How Do Adapters Change Patch Attention? 
+
+Sec. 3.4 showed that mixed illumination pulls native atten-tion away from known cross-view correspondences around the recovery hotspots . We revisit this analysis on the adapted models and ask whether the adapters steer global attention back to sparse SfM correspondences. 
+
+Attention to Correspondences. Fig. 8(a) measures this on the LightCity test split. Under MIXED , the adapters recover most of the lost correspondence attention over the recov-ery hotspot for all four backbones, and some exceed na-tive UNIFORM . Fig. 8(b) illustrates this recovery in selected 7Table 3. Frozen adapters generalize to five datasets outside adapter training. Here UNIFORM is the input without the illumination change. Bold marks the better of native and adapted under MIXED , and shading marks adapted MIXED at or beyond native UNIFORM .                                                                                                                                                    
+
+> VGGT [35] DA3 [15] VGGT-Ω[37] π3[40]
+> UNIFORM MIXED UNIFORM MIXED UNIFORM MIXED UNIFORM MIXED
+> Dataset Native Native Adapted Native Native Adapted Native Native Adapted Native Native Adapted Camera Pose AUC@30 ↑ WildCity [7] 71.3 62.6 86.5 95.1 87.6 93.8 86.0 80.6 94.3 96.2 91.0 93.1
+> Aachen Day-Night [22] 86.2 85.2 86.4 89.3 83.0 84.4 87.2 67.0 73.8 86.6 84.9 86.0
+> CO3Dv2 [20] 95.3 45.8 56.7 95.1 51.6 67.9 95.4 29.4 48.1 96.2 47.8 55.1
+> ETH3D [25] 78.7 33.3 45.7 79.0 31.3 53.9 92.7 44.5 59.9 82.0 32.0 44.7
+> RealEstate10K [45] 74.2 51.3 55.8 88.3 59.6 76.3 88.1 60.7 67.5 87.3 55.3 62.2
+> Point Map Overall ↓ WildCity [7] (m) 0.57 0.64 0.31 0.16 0.24 0.16 0.36 0.41 0.20 0.15 0.21 0.17
+> Aachen Day-Night [22] ( ×100 )1.34 1.28 1.13 1.21 1.30 1.28 0.89 0.98 0.97 1.00 0.97 0.99 CO3Dv2 [20] ( ×100 )1.63 4.62 3.58 1.62 3.97 2.94 1.84 5.10 3.44 1.01 3.53 2.78
+> ETH3D [25] (m) 0.333 1.075 0.808 0.199 1.119 0.717 0.053 0.681 0.571 0.087 0.635 0.509
+> RealEstate10K [45] ( ×100 )1.92 2.36 2.28 1.17 1.83 1.50 1.35 2.11 1.94 1.17 1.69 1.63 (a) Aachen Day-Night
+> Native Adapted
+> VGGT-Ω π3
+> (b) CO3Dv2
+> Native Adapted
+> (c) ETH3D
+> Native Adapted
+> (d) RealEstate10K
+> Native Adapted
+
+Figure 10. Qualitative cross-dataset point map estimation. We evaluate VGGT-Ω [37] and π3 [40] on (a) Aachen Day-Night [22], (b) CO3Dv2 [20], (c) ETH3D [25], and (d) RealEstate10K [45]. Our adapters achieve strong cross-dataset generalization to benchmarks outside training, improving point map estimation under mixed illumination in nearly all cases. 
+
+heads from DA3 and VGGT-Ω. Native MIXED weakens SfM correspondences relative to native UNIFORM , whereas our adaptation makes them clearly visible again. 
+
+Epipolar Accuracy of Attended Matches. A high atten-tion weight on a correspondence does not imply that the most-attended patch is geometrically valid. Following Brat-uli´ c et al. [2], we treat this top-1 target-view patch as its se-lected match. Instead of their hit-or-miss score, we measure its root Sampson distance under the GT fundamental matrix, a first-order estimate of epipolar error in pixels (see supple-mentary for details). Fig. 9 shows this error on LightCity. Across all four backbones, native MIXED error is lowest in the second half of the recovery hotspot , where the adapted model under MIXED selects matches closer to the epipo-lar lines than native MIXED and even native UNIFORM . The adapters thus not only undo illumination damage but also, in these layers, make attention more epipolar-consistent than the native model under UNIFORM .
+
+5.5. Cross-Dataset Generalization 
+
+Finally, we evaluate cross-dataset generalization on WildCity [7], Aachen Day-Night [22], CO3Dv2 [20], ETH3D [25], and RealEstate10K [45], which are held out from adapter training. WildCity mixes views from two differently lit renders of each scene and Aachen Day-Night provides real day and night captures, while we re-light MIXED inputs for the remaining datasets using IC-Light [43] (see supplementary for details). Under mixed illumination, our adapters improve pose AUC@30 for every backbone on each held-out dataset and reduce point map er-ror in nearly all cases (Tab. 3). Fig. 10 shows representative reconstructions. Performance under uniform illumination is largely preserved (see supplementary). 
+
+## 6. Conclusion 
+
+In this paper, we show that mixed illumination disrupts geometric consistency in recent feed-forward 3D recon-struction models and identify where the resulting pose er-rors can be recovered. With the scene and cameras fixed, paired relighting and internal restoration reveal model-specific recovery hotspots across four backbones, where restoring patch Q/K/V in global attention layers recovers most of the lost pose accuracy. Complementary attention analysis shows reduced attention to cross-view correspon-dences under mixed illumination. Guided by these find-8ings, lightweight adapters in global attention layers improve pose, depth, and point maps and transfer to datasets outside adapter training, while matched-budget controls support the importance of adapter placement. Together, these results show that diagnosing where pose can be recovered provides an effective guide to improving illumination robustness. 
+
+## Acknowledgments 
+
+This work was supported by the University Research Com-mittee (URC) at Emory University through an Emory URC Research Award. 
+
+## References 
+
+[1] Honggyu An, Jin Hyeon Kim, Seonghoon Park, Jaewoo Jung, Jisang Han, Sunghwan Hong, and Seungryong Kim. Cross-view completion models are zero-shot correspondence estimators. In CVPR , pages 1103–1115, 2025. 3 [2] Jelena Bratuli´ c, Sudhanshu Mittal, Thomas Brox, and Chris-tian Rupprecht. On geometric understanding and learned pri-ors in feed-forward 3D reconstruction models. In ECCV ,pages 24–41, 2026. 2, 3, 8 [3] Yohann Cabon, Lucas Stoffl, Leonid Antsfeld, Gabriela Csurka, Boris Chidlovskii, Jerome Revaud, and Vincent Leroy. MUSt3R: Multi-view network for stereo 3D recon-struction. In CVPR , pages 1050–1060, 2025. 1 [4] Shoufa Chen, Chongjian Ge, Zhan Tong, Jiangliu Wang, Yibing Song, Jue Wang, and Ping Luo. AdaptFormer: Adapting vision transformers for scalable visual recognition. In NeurIPS , pages 16664–16678, 2022. 3 [5] Mostafa Dehghani, Josip Djolonga, Basil Mustafa, Piotr Padlewski, Jonathan Heek, Justin Gilmer, Andreas Peter Steiner, Mathilde Caron, Robert Geirhos, Ibrahim Alabdul-mohsin, Rodolphe Jenatton, Lucas Beyer, Michael Tschan-nen, Anurag Arnab, Xiao Wang, Carlos Riquelme Ruiz, Matthias Minderer, Joan Puigcerver, Utku Evci, Manoj Ku-mar, Sjoerd Van Steenkiste, Gamaleldin Fathy Elsayed, Ar-avindh Mahendran, Fisher Yu, Avital Oliver, Fantine Huot, Jasmijn Bastings, Mark Collier, Alexey A. Gritsenko, Vigh-nesh Birodkar, Cristina Nader Vasconcelos, Yi Tay, Thomas Mensink, Alexander Kolesnikov, Filip Pavetic, Dustin Tran, Thomas Kipf, Mario Lucic, Xiaohua Zhai, Daniel Keysers, Jeremiah J. Harmsen, and Neil Houlsby. Scaling vision transformers to 22 billion parameters. In ICML , pages 7480– 7512. PMLR, 2023. 5 [6] Yuki Fujimura, Takahiro Kushida, Kazuya Kitano, Takuya Funatomi, and Yasuhiro Mukaigawa. WildSplatter: Feed-forward 3D Gaussian splatting with appearance control from unconstrained images. arXiv preprint arXiv:2604.21182 ,2026. 3 [7] Yuto Furutani, Takashi Otonari, Kaede Shiohara, and Toshi-hiko Yamasaki. Wild3R: Feed-forward 3D Gaussian splat-ting from unconstrained sparse photo collection. arXiv preprint arXiv:2606.11894 , 2026. 2, 3, 6, 8 [8] Atticus Geiger, Hanson Lu, Thomas Icard, and Christopher Potts. Causal abstractions of neural networks. In NeurIPS ,pages 9574–9586, 2021. 3 [9] Vinayak Gupta, Chih-Hao Lin, Shenlong Wang, Anand Bhattad, and Jia-Bin Huang. Generalizable sparse-view 3D reconstruction from unconstrained images. In CVPR , pages 33217–33226, 2026. 2, 3 [10] Jisang Han, Sunghwan Hong, Jaewoo Jung, Wooseok Jang, Honggyu An, Qianqian Wang, Seungryong Kim, and Chen Feng. Emergent outlier view rejection in visual geometry grounded transformers. In CVPR , pages 427–437, 2026. 3 [11] Neil Houlsby, Andrei Giurgiu, Stanislaw Jastrzebski, Bruna Morrone, Quentin De Laroussilhe, Andrea Gesmundo, Mona Attariyan, and Sylvain Gelly. Parameter-efficient transfer learning for NLP. In ICML , pages 2790–2799. PMLR, 2019. 3[12] Lihan Jiang, Yucheng Mao, Linning Xu, Tao Lu, Kerui Ren, Yichen Jin, Xudong Xu, Mulin Yu, Jiangmiao Pang, Feng Zhao, Dahua Lin, and Bo Dai. AnySplat: Feed-forward 3D Gaussian splatting from unconstrained views. ACM Trans-actions on Graphics , 44(6):1–16, 2025. 3 [13] Vincent Leroy, Yohann Cabon, and Jerome Revaud. Ground-ing image matching in 3D with MASt3R. In ECCV , pages 71–91. Springer, 2024. 1, 2 [14] Yuan Li, Yuanbo Xiangli, Hadar Averbuch-Elor, Noah Snavely, and Ruojin Cai. Long-tail Internet photo recon-struction. In CVPR , pages 417–426, 2026. 2 [15] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen, Zhenyu Li, Yang Zhao, Sida Peng, Hengkai Guo, Xiaowei Zhou, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth Anything 3: Recovering the visual space from any views. In ICLR , 2026. 1, 2, 3, 6, 8 [16] Shuhong Liu, Chenyu Bao, Ziteng Cui, Yun Liu, Xuan-geng Chu, Lin Gu, Marcos V. Conde, Ryo Umagami, Tomo-hiro Hashimoto, Zijian Hu, Tianhan Xu, Yuan Gan, Yusuke Kurose, and Tatsuya Harada. RealX3D: A physically-degraded 3D benchmark for multi-view visual restoration and reconstruction. IJCV , 134(8):382, 2026. 2, 3 [17] Ricardo Martin-Brualla, Noha Radwan, Mehdi S. M. Saj-jadi, Jonathan T. Barron, Alexey Dosovitskiy, and Daniel Duckworth. NeRF in the wild: Neural radiance fields for un-constrained photo collections. In CVPR , pages 7210–7219, 2021. 3 [18] Kevin Meng, David Bau, Alex Andonian, and Yonatan Be-linkov. Locating and editing factual associations in GPT. In 
+
+NeurIPS , pages 17359–17372, 2022. 4 [19] Linfei Pan, Dániel Baráth, Marc Pollefeys, and Johannes L. Schönberger. Global structure-from-motion revisited. In 
+
+ECCV , pages 58–77, 2024. 2 [20] Jeremy Reizenstein, Roman Shapovalov, Philipp Henzler, Luca Sbordone, Patrick Labatut, and David Novotny. Com-mon objects in 3D: Large-scale learning and evaluation of real-life 3D category reconstruction. In ICCV , pages 10881– 10891, 2021. 8 [21] Weining Ren, Hongjun Wang, Xiao Tan, and Kai Han. Fin3R: Fine-tuning feed-forward 3D reconstruction models via monocular knowledge distillation. In NeurIPS , pages 169344–169377, 2025. 3 [22] Torsten Sattler, Will Maddern, Carl Toft, Akihiko Torii, Lars Hammarstrand, Erik Stenborg, Daniel Safari, Masatoshi 
+
+9Okutomi, Marc Pollefeys, Josef Sivic, Fredrik Kahl, and Tomas Pajdla. Benchmarking 6DOF outdoor visual local-ization in changing conditions. In CVPR , pages 8601–8610, 2018. 2, 8 [23] Johannes L. Schönberger and Jan-Michael Frahm. Structure-from-motion revisited. In CVPR , pages 4104–4113, 2016. 2 [24] Johannes L. Schönberger, Enliang Zheng, Jan-Michael Frahm, and Marc Pollefeys. Pixelwise view selection for unstructured multi-view stereo. In ECCV , pages 501–518, 2016. 2 [25] Thomas Schöps, Johannes L. Schönberger, Silvano Galliani, Torsten Sattler, Konrad Schindler, Marc Pollefeys, and An-dreas Geiger. A multi-view stereo benchmark with high-resolution images and multi-camera videos. In CVPR , pages 2538–2547, 2017. 2, 8 [26] Noah Snavely, Steven M. Seitz, and Richard Szeliski. Photo tourism: Exploring photo collections in 3D. ACM Transac-tions on Graphics , 25(3):835–846, 2006. 2 [27] Jürgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram Burgard, and Daniel Cremers. A benchmark for the eval-uation of RGB-D SLAM systems. In Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , pages 573–580, 2012. 3 [28] Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu. RoFormer: Enhanced transformer with rotary position embedding. Neurocomputing , 568:127063, 2024. 5 [29] Zhenggang Tang, Yuchen Fan, Dilin Wang, Hongyu Xu, Rakesh Ranjan, Alexander Schwing, and Zhicheng Yan. MV-DUSt3R+: Single-stage scene reconstruction from sparse views in 2 seconds. In CVPR , pages 5283–5293, 2025. 2[30] S. Umeyama. Least-squares estimation of transformation pa-rameters between two point patterns. IEEE Trans. PAMI , 13 (4):376–380, 1991. 3 [31] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszko-reit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. In NeurIPS , pages 5998–6008, 2017. 3 [32] Oleg Voynov, Gleb Bobrovskikh, Pavel Karpyshev, Saveliy Galochkin, Andrei-Timotei Ardelean, Arseniy Bozhenko, Ekaterina Karmanova, Pavel Kopanev, Yaroslav Labutin-Rymsho, Ruslan Rakhimov, Aleksandr Safin, Valerii Ser-piva, Alexey Artemov, Evgeny Burnaev, Dzmitry Tset-serukou, and Denis Zorin. Multi-sensor large-scale dataset for multi-view 3D reconstruction. In CVPR , pages 21392– 21403, 2023. 2, 6 [33] Hengyi Wang and Lourdes Agapito. 3D reconstruction with spatial memory. In 3DV , pages 78–89, 2025. 1 [34] Jianyuan Wang, Nikita Karaev, Christian Rupprecht, and David Novotny. VGGSfM: Visual geometry grounded deep structure from motion. In CVPR , pages 21686–21697, 2024. 2[35] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. VGGT: Visual geometry grounded transformer. In CVPR , pages 5294–5306, 2025. 1, 2, 3, 6, 8 [36] Jingjing Wang, Qirui Hu, Chong Bao, Yuke Zhu, Hujun Bao, Zhaopeng Cui, and Guofeng Zhang. LightCity: An urban dataset for outdoor inverse rendering and reconstruction un-der multi-illumination conditions. In ICCV , pages 26477– 26487, 2025. 1, 2, 3, 4, 6, 7 [37] Jianyuan Wang, Minghao Chen, Shangzhan Zhang, Nikita Karaev, Johannes Schönberger, Patrick Labatut, Piotr Bo-janowski, David Novotny, Andrea Vedaldi, and Christian Rupprecht. VGGT-Ω. In CVPR , pages 21486–21499, 2026. 1, 2, 3, 6, 8 [38] Qianqian Wang, Yifei Zhang, Aleksander Holynski, Alexei A. Efros, and Angjoo Kanazawa. Continuous 3D per-ception model with persistent state. In CVPR , pages 10510– 10522, 2025. 1 [39] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. DUSt3R: Geometric 3D vision made easy. In CVPR , pages 20697–20709, 2024. 1, 2 [40] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang, Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-hua Shen, and Tong He. π3: Permutation-equivariant visual geometry learning. In ICLR , 2026. 1, 2, 3, 6, 8 [41] Jianing Yang, Alexander Sax, Kevin J. Liang, Mikael Henaff, Hao Tang, Ang Cao, Joyce Chai, Franziska Meier, and Matt Feiszli. Fast3R: Towards 3D reconstruction of 1000+ images in one forward pass. In CVPR , pages 21924–21935, 2025. 2 [42] Fred Zhang and Neel Nanda. Towards best practices of ac-tivation patching in language models: Metrics and methods. In ICLR , 2024. 3, 4 [43] Lvmin Zhang, Anyi Rao, and Maneesh Agrawala. Scaling in-the-wild training for diffusion-based illumination harmo-nization and editing by imposing consistent light transport. In ICLR , 2025. 8 [44] Xiyu Zhang, Jingyu Zhuang, Hongjia Zhai, Zizheng Yan, Jinwei Chen, Guofeng Zhang, and Qingnan Fan. WildSplat: Feedforward Gaussian splatting from unposed in-the-wild images. In ECCV , pages 20–37, 2026. 2 [45] Tinghui Zhou, Richard Tucker, John Flynn, Graham Fyffe, and Noah Snavely. Stereo magnification: Learning view synthesis using multiplane images. ACM Transactions on Graphics (Proc. SIGGRAPH) , 37(4):1–12, 2018. 2, 8 
+
+10

@@ -1,0 +1,608 @@
+Title: DMVA-GS: Depth-guided Generalizable 3D Gaussian Splatting with Multi-scale Voxel Attention Fusion
+
+URL Source: https://arxiv.org/pdf/2612.10864v1
+
+Published Time: Tue, 08 Dec 2026 05:49:42 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+> 1
+
+# DMVA-GS: Depth-guided Generalizable 3D Gaussian Splatting with Multi-scale Voxel Attention Fusion 
+
+Shu Chen, Wanli He, and Jianbiao Zhu 
+
+Abstract —Existing generalizable 3D Gaussian Splatting (3DGS) methods still face several critical challenges: 1) Inac-curate depth estimation often leads to geometric reconstruction errors. 2) The lack of explicit cross-view consistency introduces ambiguities during feature aggregation. 3) The number of Gaus-sians increases with the number of input views, resulting in overfitting and further limiting generalization performance. To address these limitations, we propose DMVA-GS, a novel multi-scale 3DGS feed-forward inference network. We first enhance the model’s robustness in depth prediction by introducing external supervision and by designing a coarse-to-fine prediction network and a improved cost volume. Then, we incorporate geometric consistency constraints via reprojection to strengthen the geo-metric awareness of our network. In addition, we propose a voxelized representation and a novel voxel attention mechanism that aggregates Gaussians within each voxel, enabling strong control over Gaussian density and mitigating the over-growth problem. Experimental results on the RealEstate10K, ACID, DTU, Real Forward-Facing, NeRF Synthetic, and Tanks and Temples datasets demonstrate that DMVA-GS achieves state-of-the-art performance in cross-dataset generalization. Code is available at https://github.com/XTU-PR-LAB/DMVA-GS. 
+
+Index Terms —3DGS, Novel view synthesis, Multi-view stereo. 
+
+I. I NTRODUCTION 
+
+Generalizable novel view synthesis (GNVS) aims to gen-erate novel images of objects or scenes from given view-points without requiring per-scene training. Existing GNVS approaches typically train a single unified model on multi-scene datasets, enabling it to learn cross-scene geometric and appearance priors for fast novel view generation on unseen scenes. Implicit representation methods[1], [2], [3], [4], which build upon the concept of Neural Radiance Fields (NeRF)[5], [6], introduce generalizable feature encoding, feature fusion, and attention mechanisms. These techniques allow the model to infer implicit volumetric representations of new scenes from a limited number of input views. However, these methods require a large number of spatial samples for volumetric rendering, resulting in significant overhead and slow inference. With the emergence of explicit modeling techniques such as 3D Gaussian Splatting (3DGS)[7], [8], researchers have also begun exploring generalizable view synthesis approaches[9], [10], [11] based on explicit scene structures. These methods di-rectly predict projectable Gaussian parameters during training, achieving differentiable rendering and improved cross-scene generalization. 
+
+S. Chen, W. He, and J. Zhu are with the School of Computer Sci-ence, Xiangtan University, Xiangtan, China (e-mail: csu cs@163.com; 202321633025@smail.xtu.edu.cn; 202521633263@smail.xtu.edu.cn.) 
+
+The development of our method is rooted in the observed deficiencies of 3DGS in sparse-view scenarios. First, the original 3DGS framework is trained with the objective of novel view synthesis. Under sparse input conditions, the reconstructed 3D geometry often deviates significantly from ground truth, resulting in artifacts in novel view synthesis due to the incorrect predictive structure. Second, when input views exhibit significant variations in lighting and exposure, inconsistencies between views lead to overall degradation in rendering quality. Finally, we observe that most generalizable 3DGS methods[9], [10] rely on per-pixel Gaussians, where the number of Gaussians is proportional to the number of input views, resulting in a large redundancy of Gaussians and overfitting caused by the lack of spatial constraints. To overcome the aforementioned limitations, we propose DMVA-GS, a multi-scale, depth-guided feed-forward 3DGS network that fully integrates geometric and multi-view in-formation, as shown in Figure 1. Firstly, under insufficient multi-view constraints, we employ a pre-trained VGGT[12] as a depth prior to better guide our depth estimation network, and we introduce a coarse-to-fine strategy and target-view-based distance aggregation into the plane-sweeping method to improve the reliability of predicted depth. Secondly, after ob-taining relatively reliable depth, we extract consistent geomet-ric feature from different views through feature reprojection, thereby overcoming view inconsistencies caused by occlusion and lighting variations. We further incorporate multi-scale cross-view attention to better handle scenes at different scales, reducing the model’s reliance on texture-based matching and thereby improving its generalization ability. Finally, to mitigate overfitting caused by an increasing number of input views, we design a voxel attention module that aggregates all Gaussian points falling within the same voxel into a single Gaussian, weighted by attention scores—thereby adaptively controlling the total number of Gaussians, effectively mitigating view inconsistencies introduced by Gaussians from different views. II. R ELATED WORK 
+
+A. Multi-View Stereo 
+
+Multi-view stereo (MVS) is a core problem in computer vision that aims to reconstruct dense 3D structures of ascene from multiple images captured from different view-points. Traditional MVS methods[13], [14] rely on geomet-ric and photometric consistency for feature matching and dense reconstruction, but are highly sensitive to textureless arXiv:2612.10864v1 [cs.CV] 7 Dec 2026 2Input Views Novel Views Rendered Depth Map Gaussian Point Cloud MVSplat  Ours (A) (B) MVSplat (196608 points) Ours (86476 points) dist. (mm) 0 
+
+> ≥20
+> Fig. 1. Visual comparison between our perposed method (DMVA-GS) and MVSplat on the DTU dataset. (A) Rendered novel view, depth map, and Gaussian point cloud produced by both methods. (B) Visualization of the minimum distance from the generated Gaussian point clouds to the ground-truth. Our method yields a more reasonable distribution of Gaussians and more accurate geometric structures.
+
+regions, occlusions, and illumination variations. With the ad-vent of deep learning, MVSNet[15] introduced a differentiable homography-based cost volume construction and employed 3D CNN to regress depth maps. Subsequent works such as R-MVSNet[16], CasMVSNet[17], and PatchMatchNet[18] further improved performance through hierarchical inference and adaptive sampling strategies. In 3D reconstruction pipelines, MVS typically depends on sparse reconstruction methods (e.g., Structure from Mo-tion (SfM)[19]) as prerequisites. Recently, unified frameworks such as DUSt3R[20], MASt3R[21], [22], VGGSfM[23], and VGGT[12] have integrated SfM and MVS into an end-to-end pipeline, jointly predicting camera parameters and depth maps, achieving fast and generalizable 3D reconstruction. 
+
+B. Generalizable Neural Radiance Fields 
+
+NeRF[5] revolutionized novel view synthesis by repre-senting scenes as implicit continuous functions. To enable generalization across scenes, IBRNet[24] and pixelNeRF[2] condition the radiance field on local image features extracted from sparse inputs. Subsequent works such as GNT[1] and GeFu[25] introduce advanced feature aggregation mechanisms based on Transformers or geometry-guided attention to im-prove cross-view consistency. ENeRF[4] and MVSNeRF[3] further incorporate MVS-based cost volumes to explicitly guide geometry learning. Although these methods achieve impressive results, they suffer from the high computational cost of volumetric rendering, preventing real-time inference. 
+
+C. Generalizable 3D Gaussian Splatting 
+
+To overcome the heavy training cost of MLP-based implicit representations in NeRF, numerous explicit representation methods have been proposed. Among them, the most ground-breaking is 3DGS[7], which introduces anisotropic 3D Gaus-sians as fundamental rendering primitives. Generalizable view synthesis methods based on 3DGS typically learn projectable point-, plane-, or Gaussian-based parameters during training, enabling differentiable rendering and cross-scene generaliza-tion. pixelSplat[9] predicts 3D Gaussian primitives from two posed images via epipolar sampling and reparameterization. MVSplat[10] extends this idea to sparse multi-view inputs, constructing a cost volume and fusing multi-view features to generate Gaussian point clouds. LatentSplat[26] further leverages variational autoencoders to enhance detail synthesis in latent space, while MonoSplat[27] incorporates monocular geometric cues to improve robustness. DepthSplat[28] com-bines depth supervision with differentiable Gaussian render-ing, where a pre-trained depth estimation network provides ge-ometric priors for improved accuracy. AnySplat[29] employs a unified Gaussian representation network that adaptively generates Gaussian point clouds. III. P RELIMINARIES 
+
+Our method builds upon the 3DGS framework for novel view synthesis. 3DGS represents a scene using a set of explicit Gaussian primitives: 
+
+G = {⟨ μ, Σ, h, o ⟩i}ni=1 , (1) where μ ∈ R3 denotes 3D coordinates of center point, 
+
+Σ = RSS TRT denotes the covariance matrix composed of rotation and scaling, h ∈ R3×(k+1) 2
+
+denotes spherical harmonic coefficients of degree k, and o ∈ [0 , 1] denotes opacity. Each Gaussian primitive represents an anisotropic ellipsoidal kernel in 3D space. Given any spatial point x ∈ R3
+
+, it can be defined as: 
+
+G(x) = exp 
+
+
+
+− 12 (x − μ)TΣ−1 (x − μ)
+
+
+
+. (2) Under the local support assumption, the projection transfor-mation of a Gaussian kernel ϕ(x) : R3 → R3 can be approximated by a linear mapping: 
+
+Σϕ = JW ΣWTJT, (3) where J denotes the first-order Jacobian matrix of the pro-jection transformation, and W denotes the world-to-camera transformation matrix. For any given pixel p, its color value 
+
+C is computed as the weighted sum of contributions from 3Input 
+
+> Cross-view
+> Attention
+
+Cross-view U-Net Module 
+
+> Depth
+> Estimation
+> Module
+
+PBack Projection 
+
+RDifferentiable Rasterization Reference ground truth 
+
+Voxel Attention Module 
+
+Depth Fuse Net Module 
+
+> Target depth map
+> Source features
+> Target feature
+
+WWarp MLP 
+
+> Enhanced feature
+> Previous level feature
+
+ADot-product Aggregate Add +Downsampled image   
+
+> Fig. 2. Overview of DMVA-GS. Our model takes sparse multi-view images as input and extracts cross-view multi-scale features. A coarse-to-fine depth estimation module predicts multi-scale depths, which guide feature reprojection and fusion. The fused features are back-projected and aggregated via voxel attention, producing per-voxel Gaussians for differentiable rendering.
+
+M projected Gaussian kernels Gp = {gi}Mi=1 , following the volume rendering formulation: 
+
+C =
+
+> M
+
+X
+
+> i=1
+
+Tiαicdi , (4) where Ti = Qi−1 
+
+> j=1
+
+(1 − αj ) denotes the accumulated transmit-tance, αi = oiGiϕ (xϕ) is the opacity of the i-th sample, Gjϕ
+
+and xϕ represent the j-th projected 2D Gaussian and screen-space coordinates, respectively. The directional color cdi of each Gaussian primitive is computed using spherical harmon-ics h. Therefore, given a set of Gaussians G, one can efficiently render novel views from arbitrary camera viewpoints in real time. IV. M ETHOD 
+
+Our method is formulated as an MVS-based task. Given a set of sparse input views and their corresponding camera parameters, the encoder takes them as inputs and predicts a set of Gaussian primitives. Once the reference view and its camera parameters are provided, the decoder—implemented as a differentiable Gaussian renderer—can generate the corre-sponding novel view. 
+
+A. Overview 
+
+As illustrated in Figure 2, our main contributions lie in the design of the encoder. First, multiple input images are fed into a multi-scale cross-view feature extraction module, which captures cross-view consistency information among the input views and produces multi-scale feature maps. These feature maps are then passed to a coarse-to-fine depth estimation network that estimates depth at multiple scales, where coarser depth priors guide the refinement of high-resolution estimates. Next, we reproject each view using the estimated depth maps and fuse the resulting reprojected features with the original ones to obtain enhanced features. The enhanced features are then back-projected into 3D space according to the estimated depths, after which a Voxel Attention Module aggregates per-pixel features into per-voxel representations. Finally, a Gaussian predictor transforms the aggregated voxel features into the corresponding Gaussian primitives for novel view synthesis. 
+
+B. Cross-view U-Net Module 
+
+Our backbone network is a U-Net-based Cross-view Multi-scale Module (CUM). Unlike previous MVS-based approaches[15], [16], which typically employ CNN encoders to extract low-resolution, high-dimensional feature maps fol-lowed by plane-sweeping operations for depth estimation, we observe that such designs severely limit both depth accuracy and downstream task performance. While MVSplat introduces residual connections and additional refinement modules during Gaussian prediction to alleviate this issue, it remains subop-timal for generalizable tasks due to its disjointed coarse-to-fine architecture. In contrast, our U-Net adopts a task-oriented lightweight design. By integrating a Swin Transformer[30], [31] with cross-view attention on low-resolution feature maps and fusing information from higher-resolution levels, our back-bone is capable of capturing both multi-scale and cross-view dependencies effectively. The feature extraction network outputs three levels of m
+
+feature maps as follows: 
+
+nD 
+
+Fh×w×c, F h   
+
+> 2×w
+> 2×c
+
+, F h   
+
+> 4×w
+> 4×c
+
+E
+
+> i
+
+omi=1 
+
+= CUM ( {Ii}mi=1 ) ,
+
+(5) 4Input 
+
+Volume Module 
+
+Volume Module 
+
+Volume Module 
+
+Pretrained 
+
+VGGT Module 
+
+Cross-view 
+
+U-Net Module Volume Module 
+
+Source features 3D CNN Coordinates volume Warped volumes 
+
+WWarp 
+
+AL2-target Aggregate 
+
+Cost volume 
+
+Coarse depth map 
+
+Probability volume Fine depth map EDepth Regression 
+
+R t | target               
+
+> Fig. 3. Overview of Depth Estimation Module. Our Depth Estimation Module alternately treats each input view as a target, with other views providing supporting source features. Homography-based warping constructs multi-scale cost volumes, which are aggregated via target-based L2 distance and refined by a 3D CNN to predict per-pixel depth maps. Aggregation Method 3-view 6-view 9-view Variance 22.09 18.96 17.93 L2-target 25.43 23.95 22.00
+> TABLE I COMPARISON OF PSNR METRICS FOR TWO AGGREGATION METHODS UNDER DIFFERENT INPUT VIEWS ON THE NERF S YNTHETIC .
+
+where each feature map at different resolutions shares the same number of feature channels c, which facilitates the subsequent coarse-to-fine Gaussian prediction. 
+
+C. Depth Estimation Module 
+
+Our depth estimation module generally follows the archi-tecture of CasMVSNet[17], with several key modifications tailored to our generalizable novel view synthesis setting. Unlike traditional MVS-based frameworks—where only the target view requires depth estimation—our approach estimates depth for each input view. Specifically, we alternately treat each input image as a target view for depth estimation, while the remaining views serve as source views, as illustrated in Figure 3. Given the relative pose ⟨R|t⟩ between a target view and a source view, the homogeneous coordinate p = ( u, v, 1) T of a pixel on the target view at depth plane z = d can be warped to the source view via homography transformation[15]: 
+
+p′ ∼ Ks
+
+
+
+R − tn T
+
+> d
+
+
+
+K−1t p, (6) 
+
+Ks and Kt denote the intrinsic matrices of the source and target cameras, respectively, and nT represents the plane normal vector. For different scales, we construct a depth volume based on sampled inverse-depth hypotheses. At the coarsest level, the depth sampling range is initialized to the predefined interval 
+
+[n, f ], while at finer levels, the sampling range is adaptively refined according to the estimated depth from the previous level: 
+
+1
+
+dl
+
+=
+
+ 1
+
+fl
+
++
+
+ 1
+
+nl
+
+− 1
+
+fl
+
+
+
+· jNl
+
+Nl
+
+> j=0
+
+,
+
+where 
+
+ 1
+
+nl
+
+, 1
+
+fl
+
+
+
+=
+
+D 1 
+
+> n
+
+, 1
+
+> f
+
+E
+
+, l = 1 
+
+D 1ˆdl−1
+
++ sl 
+
+> 2
+
+, 1ˆdl−1
+
+− sl
+
+> 2
+
+E
+
+, else ,
+
+(7) 
+
+dl and Nl denote the depth hypotheses and the number of depth intervals at level l, ˆdl−1 is the estimated depth from the previous level, and sl = 8Q Nl
+
+ 1 
+
+> n
+
+− 1
+
+> f
+
+
+
+denotes the inverse-depth sampling step size at the current scale. For each source view, a warped volume V is generated using the homography warping and bilinear interpolation operations. These m − 1 volumes are then aggregated into a single cost volume C via target-based L2 distance: 
+
+C = μ + √m − 1   ¯C − μ ,
+
+where ¯C = 1
+
+m − 1
+
+X
+
+> V
+
+ln 
+
+
+
+1 + ∥V − Vt∥2
+
+, (8) 
+
+μ is the scalar mean of ¯C, and Vt is the warped volume of target view itself. Note that although variance-based aggrega-tion is widely adopted in generalizable MVS, we observe that under increased view counts and sparse-baseline conditions, variance aggregation becomes overly sensitive to view-specific inconsistencies, leading to degraded depth estimation quality. In contrast, our target-based L2 distance aggregation (L2-target) provides a more stable matching signal by anchoring the cost volume to a single reference view and emphasizing the 5
+
+relative structure within the cost volume through per-volume normalization, which is particularly beneficial under sparse-view and generalizable settings, as shown in Table I. The aggregated C is subsequently processed by a 3D CNN to extract geometric cues. The output is then reduced to one di-mension and normalized to represent a probability distribution over candidate depths, from which the final estimated depth is obtained via expectation computation: ˆd = E(D), where 
+
+P{D = dj } = softmax (F 3D-CNN (Cj )) . (9) 
+
+a) Pre-trained VGGT: To obtain reliable pseudo super-vision, we employ a pre-trained VGGT[12] network, which jointly predicts both the camera parameters and depth maps for the input views. We then align the estimated depths with our reconstruction scale using the Umeyama algorithm[32], producing pseudo ground-truth depth maps that are used to supervise our network during training. Additionally, to prevent excessive scale errors from causing unstable depth loss, we also compute the scale confidence of the Umeyama algorithm: 
+
+ω = exp 
+
+
+
+−2 ln ¯ˆdu · ¯dVGGT 
+
+
+
+, (10) where ¯ˆd and ¯dVGGT are the scalar mean of ˆd and pseudo ground-truth depth, respectively, and u denotes the relative scale ratio computed by the Umeyama algorithm. 
+
+D. Depth Fuse Net Module 
+
+To more effectively leverage the geometric consistency priors inherent in 3D reconstruction and to fuse cross-view information, we propose a Depth Fuse Net Module (DFNM), which utilizes the estimated depth maps to reproject each view, following the warping process described in Equation 6. The resulting reprojected feature maps Fwarp are aggregated via dot-product-based fusion, and the aggregated results are weighted and added to the original feature maps. If higher-level upsampled feature maps exist, they are further fused in a similar weighted manner. Finally, the fused representation is processed by a MLP to obtain the cross-view enhanced fea-tures, which integrate both view-consistency and multi-scale geometric information. The fusion process can be formally expressed as: 
+
+DFNM ( Fl) = MLP 
+
+
+
+λ0 ˜Fl + λ1Fl + λ2 upsample ( Fl−1)
+
+
+
+,
+
+where ˜Fl =
+
+> m
+
+X
+
+> i=1
+
+softmax F l,i  
+
+> warp
+
+· Fl
+
+√c
+
+!
+
+F l,i 
+
+> warp
+
+.
+
+(11) 
+
+E. Voxel Attention Module 
+
+Our Voxel Attention Module (VAM) aggregates per-pixel Gaussians into per-voxel Gaussians within 3D space, effec-tively limiting the total number of Gaussians and mitigating the overfitting often observed with increased input views. Unlike traditional voxel downsampling, which relies on rigid voxel partitioning and non-learnable mean pooling, we propose a flexible attention-based approach. Inspired by AnySplat’s[29] utilization of global confidence scores for weighted aggre-gation, we formulate this process using voxel-based local attention mechanisms to enable feature fusion that is more consistent with the spatial semantics of the voxel representa-tion, while remaining fully learnable. At any scale, consider a set of Gaussian point features p
+
+that fall into a voxel. We first project the centroid of p onto all input views and aggregate the resulting multi-view features via mean pooling to obtain the initial voxel center feature v.Then, v is projected as the query qv , and each Gaussian point feature is projected as keys kp and values vp. Finally, cross-attention is applied to compute the weighted voxel feature as: 
+
+˜v = X
+
+> p
+
+softmax qv · kT
+
+> p
+
+√c
+
+!
+
+vp. (12) This operation effectively aggregates all Gaussian features within each voxel based on learned attention weights, allowing the model to adaptively emphasize geometrically and photo-metrically consistent points. 
+
+a) Custom Voxel Attention Operator: Implementing voxel-wise local attention efficiently poses a significant com-putational challenge, as each voxel may contain a variable number of Gaussian points. Without any padding or uniform voxel occupancy assumption, such per-voxel attention oper-ations are difficult to parallelize using standard tensor oper-ations. Inspired by recent domain-specific languages (DSLs) for high-performance GPU computing—such as CUDA, Ope-nAI Triton[33], and Taichi[34]—we develop a custom voxel attention operator tailored for our task. Our operator lever-ages Taichi’s data-oriented parallel programming model to efficiently process all Gaussian points within each voxel in parallel while performing multi-head cross-attention across them. 
+
+b) Per-Voxel Gaussian Predictor: While previous per-pixel predictors indirectly predict spatial coordinates by fore-casting 2D offsets—often explicitly accounting for depth and focal length—our per-voxel Gaussian predictor fuses features from different scales across multiple views. To enable the model to perceive this scale variation, we pre-embed a scale factor ψl = MLP 
+
+
+
+ln 
+
+ ˆdlFl
+
+ 
+
+into p, where ˆdl and Fl denote the estimated depth and camera focal length at level l. We also predict the offset of Gaussians relative to the corresponding voxel centers to constrain Gaussian coordinates. For features obtained from multiple scales, the predictor also outputs multi-scale voxel Gaussians, which provide coarse-to-fine Gaussian initialization for subsequent rendering. 
+
+F. Training Loss 
+
+Our encoder outputs multi-scale per-voxel Gaussians. For the reference view, we render multi-scale synthesized images at three resolutions corresponding to the feature maps. The ground-truth images are downsampled to the same scales, and we apply a view-synthesis loss that combines LPIPS and MSE terms. Similarly, for each input view, we compute the depth supervision loss using absolute difference of reciprocals between the estimated depths and the pseudo ground-truth 6Input PixelSplat MVSplat DepthSplat Ours Ground Truth RealEstate 10K ACID 
+
+Fig. 4. Qualitative visual comparisons and the rendered depth maps on the RealEstate 10K and ACID datasets. Voxel Size PSNR ↑ SSIM ↑ LPIPS ↓ Count ↓{0.008, 0.004, 0.002 } 25.49 0.900 0.138 196544 
+
+{0.02, 0.01, 0.005 } 26.04 0.907 0.133 195191 
+
+{0.04, 0.02, 0.01 } 26.46 0.912 0.130 180492 
+
+{0.08, 0.04, 0.02 } 24.45 0.881 0.170 137356 
+
+{0.16, 0.08, 0.04 } 18.60 0.679 0.372 77994 
+
+TABLE II QUANTITATIVE METRICS AND AVERAGE GAUSSIAN COUNT OF VOXEL SIZES AT DIFFERENT SCALES ON THE REAL ESTATE 10K. 
+
+depths obtained from VGGT, across all scales. The overall loss function is formulated as: 
+
+L = 13
+
+> 3
+
+X
+
+> l=1
+
+λl
+
+> syn
+
+Ll 
+
+> syn
+
++ λl
+
+> depth
+
+ωm
+
+> m
+
+X
+
+> i=1
+
+Ll,i 
+
+> depth
+
+!
+
+,
+
+where Ll 
+
+> syn
+
+= λlpips Ll 
+
+> lpips
+
++ λmse Ll
+
+> mse
+
+,
+
+Ll,i  
+
+> depth
+
+= flnl
+
+fl − nl
+
+1ˆdl,i 
+
+− 1
+
+u · dl,i 
+
+> VGGT
+
+,
+
+(13) 
+
+Ll 
+
+> lpips
+
+and Ll 
+
+> mse
+
+denote the perceptual loss and mean squared error loss between the rendered image and the ground truth at level l, u and ω denote the relative scale ratio and scale confidence illustrated in Equation 10, while nl and fl are the near border and far border at level l.V. E XPERIMENT 
+
+A. Experimental Details B. Settings a) Datasets: Following the settings of pixelSplat and MVSplat, we train our model on the RealEstate 10K                                                                 
+
+> Method Param(M) RealEstate 10K ACID PSNR SSIM LPIPS PSNR SSIM LPIPS pixelSplat 125.4 24.95 0.885 0.227 27.11 0.879 0.187 MVSplat 12.0 23.71 0.883 0.170 27.83 0.889 0.147 LatentSplat 187.0 23.12 0.788 0.186 25.40 0.756 0.211 MonoSplat 35.3 23.63 0.784 0.179 24.62 0.718 0.222 DepthSplat 354.0 26.01 0.889 0.120 26.02 0.851 0.148 AnySplat 886.0 17.77 0.541 0.325 –––VolSplat 55.5 26.60 0.884 0.132 28.34 0.860 0.152 Ours 13.5 26.46 0.912 0.130 28.51 0.904 0.146
+
+TABLE III QUANTITATIVE RESULTS OF GENERALIZATION ON THE REAL ESTATE 10K  
+
+> AND
+
+ACID TESTSET . T HE BEST RESULT IS IN BOLD , AND THE SECOND -BEST ONE IS UNDERLINED .
+
+dataset[35] at a resolution of 256×256. RealEstate 10K con-tains approximately 80,000 real-world indoor scenes, recon-structed by running SfM on real estate videos collected from YouTube. 
+
+b) View Sampling Strategy: The view sampling strategy is critical for generalizable novel view synthesis. Each scene in RealEstate 10K consists of a sequence of temporally adjacent keyframes. We randomly select two frames as temporal bound-aries within a predefined interval and sample one additional frame between them. A reference view is then randomly chosen from the same interval. The interval range is initially set to 25-45 and gradually increased to 25-105 during training. 
+
+c) Parameter Settings: During training, we set the num-ber of input views to m = 3 . In CUM, we set c = 96 and use 6 cross-view Transformer blocks. For depth estimation, we adopt three scales with candidate depth numbers N = {128 , 32 , 16 },and predefined depth range n = 1, f = 100 . In VAM, 7
+
+Dataset DTU Real Forward-facing NeRF Synthetic Tanks and Temples Metric Method 3-view 4-view 5-view 3-view 4-view 5-view 3-view 4-view 5-view 3-view 4-view 5-view PSNR ↑
+
+pixelSplat 14.33 13.71 12.13 21.91 21.76 21.50 22.78 21.38 20.06 18.40 18.28 18.75 MVSplat 15.29 15.08 14.33 20.91 20.48 20.02 20.83 20.36 19.53 17.85 17.05 16.90 MonoSplat 14.98 14.99 14.82 20.20 18.89 18.02 22.86 22.00 21.10 17.27 15.97 15.30 VolSplat 14.39 15.02 13.74 23.00 23.91 24.11 20.75 20.32 20.05 19.72 19.32 19.17 
+
+Ours 19.35 19.40 18.91 23.03 23.48 23.22 25.43 25.31 24.70 18.37 18.43 18.32 SSIM ↑
+
+pixelSplat 0.509 0.490 0.434 0.805 0.800 0.790 0.614 0.552 0.494 0.714 0.711 0.737 MVSplat 0.559 0.544 0.517 0.831 0.826 0.809 0.717 0.690 0.685 0.725 0.704 0.701 MonoSplat 0.418 0.433 0.438 0.778 0.745 0.707 0.675 0.662 0.642 0.665 0.626 0.610 VolSplat 0.429 0.435 0.385 0.823 0.834 0.831 0.622 0.600 0.591 0.699 0.692 0.681 Ours 0.795 0.787 0.753 0.843 0.855 0.846 0.904 0.897 0.859 0.745 0.754 0.748 
+
+LPIPS ↓
+
+pixelSplat 0.538 0.618 0.660 0.231 0.238 0.247 0.321 0.369 0.416 0.233 0.243 0.227 MVSplat 0.417 0.474 0.501 0.158 0.165 0.182 0.184 0.202 0.218 0.203 0.229 0.235 MonoSplat 0.440 0.442 0.446 0.150 0.176 0.206 0.123 0.138 0.153 0.166 0.208 0.230 VolSplat 0.523 0.520 0.552 0.141 0.134 0.135 0.209 0.233 0.241 0.165 0.173 0.188 
+
+Ours 0.316 0.331 0.364 0.143 0.144 0.154 0.095 0.104 0.123 0.194 0.182 0.193 TABLE IV QUANTITATIVE RESULTS OF GENERALIZATION ON THE DTU, R EAL FORWARD -FACING , N ERF S YNTHETIC AND TANKS AND TEMPLES .
+
+we set voxel sizes to {0.04 , 0.02 , 0.01 } for the three scales and use 8 attention heads. For the loss weights, we use 
+
+λsyn = {0.05 , 0.19 , 0.76 }, λdepth = {0.005 , 0.003 , 0.002 } and set λlpips : λmse = 1 : 20 . Specifically, we verify the selection of voxel size across different scales, as presented in Table II. 
+
+d) Other Implementation Details: DMVA-GS is imple-mented using PyTorch Lightning, with a custom Taichi-based voxel attention operator supporting both forward and backward computation. The differentiable renderer in the decoder is based on an existing CUDA implementation of 3D Gaussian Splatting (3DGS). We train our model for 300,000 steps using a single NVIDIA RTX 4090D GPU with a batch size of 1, optimized via Adam. 
+
+C. Results 
+
+We evaluate our method using standard quantitative metrics for novel view synthesis, including PSNR, SSIM[36], and LPIPS[37]. PSNR and SSIM are computed using the imple-mentation provided in the scikit-image-0.19.0 Python library, while LPIPS is evaluated with the pretrained VGG network from lpips-0.1.4. We compare our approach against seven state-of-the-art baselines: MonoSplat[27], DepthSplat[28], MVSplat[10], LatentSplat[26], AnySplat[29], pixelSplat[9], and VolSplat [38]. 
+
+a) Image quality evaluation: We evaluate all methods on the RealEstate 10K and ACID[39] datasets using three input views. The quantitative results are reported in Table III, where our method outperforms the competing approaches across most metrics. Figure 4 presents qualitative comparisons and the rendered depth maps for several methods. As shown, pixelSplat and MVSplat produce inaccurate depth estimates, while both DepthSplat and our method yield more reliable depth predictions. Notably, our model achieves this perfor-mance with a substantially smaller number of parameters (13.5M) compared to DepthSplat (354M). 
+
+b) Cross-dataset generalization evaluation: We further report quantitative generalization results for our method and the baselines trained on RealEstate 10K and evaluated on MonoSplat DTU 
+
+Input Real Forward-facing NeRF Synthetic Tanks and Temples MVSplat Ground Truth  Ours  pixelSplat 
+
+Fig. 5. Cross-dataset qualitative comparison. All methods are trained on RealEstate10K and evaluated without test-time optimization on DTU, Real Forward-Facing,NeRF Synthetic, and Tanks and Temples.DMVA-GS better preserves fine structures and suppresses geometry-related artifacts across diverse scene types. 8                                                            
+
+> Method Acc.(mm) ↓Comp.(mm) ↓Overall ↓
+> pixelSplat 7.2430 5.8253 6.5343 MVSplat 6.3278 11.8100 9.0688 MonoSplat 4.8166 6.2486 5.5326 DepthSplat 6.3740 12.0261 9.2001 Ours w/o Ldepth 4.2333 3.9513 4.0920 Ours 4.0415 4.0315 4.0363
+> TABLE V QUANTITATIVE COMPARISON OF RECONSTRUCTED GAUSSIAN POINT CLOUDS ON THE DTU DATASET .
+> Ldepth DFNM VAM PSNR ↑SSIM ↑LPIPS ↓×××24.11 0.878 0.185
+> ✓××24.30 0.883 0.178
+> ✓✓×25.91 0.904 0.140
+> ✓×✓25.13 0.895 0.158
+> ×✓✓26.41 0.910 0.133
+> ✓✓✓26.46 0.912 0.130
+> TABLE VI ABLATION EXPERIMENTS .
+
+16 scenes from DTU[40], 8 scenes from Real Forward-Facing[41], 8 scenes from NeRF Synthetic[5], and 2 scenes from Tanks and Temples[42], under three different input-view settings (3, 4, and 5 views). As summarized in Table IV, our approach achieves consistently strong performance across most generalization benchmarks. Compared with prior methods, our model exhibits notably greater stability as the number of input views increases. Figure 5 presents additional qualitative comparisons on datasets that differ substantially from the RealEstate10K training distribution. DMVA-GS pre-serves fine structures and object boundaries more faithfully across both real and synthetic scenes. In particular, it better retains the text and edges on the DTU objects, the thin plant structures in Real Forward-Facing, the branching geometry in NeRF Synthetic, and the surface details in Tanks and Temples. These observations are consistent with the cross-dataset quantitative results reported in Table IV. 
+
+c) Reconstruction Geometry Evaluation: To assess the geometric fidelity of the Gaussian point clouds produced by our method, we conduct additional experiments on the DTU dataset. As shown in Table V, we follow the official DTU evaluation protocol and report three average distance met-rics: accuracy (Acc.), completeness (Comp.), and overall. Our method achieves the best performance in terms of accuracy, indicating more precise geometric reconstruction. While it ranks slightly lower in completeness compared to the variant without depth supervision, the latter benefits from the presence of outliers, which can artificially inflate the completeness metric by increasing coverage in local regions. 
+
+D. Ablation Study 
+
+We conduct ablation experiments by removing several key components of our method to investigate their respective contributions: (1) the VGGT pseudo-ground-truth depth super-vision Ldepth , (2) DFNM, and (3) VAM, as reported in Table VI. The results show that removing either DFNM or VAM leads to a significant degradation in view synthesis quality. In contrast, removing Ldepth causes only a minor drop in Ours w/o Ours                                     
+
+> Fig. 6. Qualitative results of ablation study of the pseudo-ground-truth depth supervision. More depth artifacts appear in the absence of depth supervision. Dataset Variant PSNR ↑SSIM ↑LPIPS ↓
+> DTU w/o Ldepth 17.85 0.709 0.417 Full 18.09 0.720 0.393
+> Real Forward-Facing w/o Ldepth 21.83 0.804 0.200 Full 21.87 0.807 0.194
+> NeRF Synthetic w/o Ldepth 23.11 0.744 0.169 Full 23.17 0.819 0.162
+> TABLE VII CROSS -DATASET GENERALIZATION WITH NINE INPUT VIEWS . B OTH VARIANTS ARE TRAINED ON REAL ESTATE 10K. “F ULL ”DENOTES
+> DMVA-GS, WHILE “W/OLdepth ”REMOVES PSEUDO -DEPTH SUPERVISION .
+
+quantitative metrics; however, the depths obtained via volume rendering become unstable, as shown in Figure 6. Our full model produces both accurate depth estimates and superior rendering quality. 
+
+Role of Pseudo-Depth Supervision: As shown in Figure 6, removing Ldepth introduces more pronounced depth artifacts in poorly matched regions and near occlusion boundaries, which in turn degrades the predicted Gaussian geometry. The geometric evaluation in Table V shows the same trend; the complete model improves reconstruction accuracy and the overall geometric error. Table VII further evaluates cross-dataset generalization with nine input views. The complete model improves all three metrics on all three held-out datasets. The gain is particularly clear for LPIPS on DTU (0.417 to 0.393) and SSIM on NeRF Synthetic (0.744 to 0.819). These results indicate that pseudo-depth supervision primarily improves geometric robustness under distribution shift, even when the in-domain image-quality gain is modest. 
+
+Effectiveness and Efficiency of VAM: Conventional voxel downsampling relies on fixed pooling and assigns equal importance to all points within a voxel. In contrast, VAM performs learnable local aggregation, allowing geometrically and photometrically consistent Gaussian features to receive larger weights while explicitly controlling Gaussian density. To make this operation practical for variable-size voxel groups, we implement a parallel voxel-attention operator that avoids iterative per-voxel processing. As reported in Table VIII, VAM reduces the number of Gaussians by 6.6%, 13.2%, and 17.8% for 3, 6, and 9 input views, respectively. The increasing reduc-tion confirms that VAM becomes more effective as the number of input views grows. Meanwhile, the parallel implementation is 974 ×–1947 × faster than iterative voxel-wise attention. These results show that VAM provides scalable density control without introducing a computational bottleneck. 9
+
+Input views Gaussian count ↓ VAM runtime (s) ↓ Speedup Full w/o VAM Parallel Iterative 3 183,621 196,608 0.008 7.792 974 ×
+
+6 341,392 393,216 0.009 14.788 1643 ×
+
+9 484,833 589,824 0.011 21.418 1947 ×
+
+TABLE VIII EFFECTIVENESS AND EFFICIENCY OF VAM. G AUSSIAN COUNTS COMPARE THE COMPLETE MODEL WITH THE VARIANT WITHOUT VAM. R UNTIME COMPARES OUR PARALLEL VAM OPERATOR WITH AN ITERATIVE VOXEL -WISE IMPLEMENTATION OF THE SAME OPERATION .
+
+VI. C ONCLUSION 
+
+We propose DMVA-GS, a multi-scale, depth-guided feed-forward 3DGS network that fully integrates geometric and multi-view information. The core of our approach lies in leveraging pseudo-ground-truth depth supervision and a more effective cost volume aggregation strategy to obtain reliable reconstruction geometry, which is further refined through multi-scale estimation and depth-based reprojection. Building upon this, multi-scale reprojection is employed to enhance view consistency. Finally, with accurate depth estimates, voxel attention is leveraged to prune redundant Gaussians, thereby effectively improving the rendering quality. Owing to this care-fully designed architecture, our model achieves superior cross-dataset generalization performance in novel view synthesis. 
+
+a) Limitations and discussions: Our method still fails to fundamentally address the degradation of rendering quality as the number of input views increases (ideally, more views should provide stronger constraints and lead to better synthesis quality). Moreover, in the context of feed-forward inference networks, there remains a lack of effective mechanisms to incorporate Gaussian density adaptation strategies. The pro-posed multi-scale voxel-based aggregation serves only as an initial attempt to regulate the number of Gaussians. In the future, more principled approaches beyond voxelization may emerge for controlling Gaussian density, which can not only enforce spatial regularization similar to voxels but also incor-porate higher-level, semantic-aware constraints (e.g., handling textureless regions). REFERENCES [1] M. Varma, P. Wang, X. Chen, T. Chen, S. Venugopalan, and Z. Wang, “Is Attention All That NeRF Needs?” in The Eleventh International Conference on Learning Representations , 2023. [2] A. Yu, V. Ye, M. Tancik, and A. Kanazawa, “pixelNeRF: Neural Radiance Fields from One or Few Images,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , 2021, pp. 4578–4587. [3] A. Chen, Z. Xu, F. Zhao, X. Zhang, F. Xiang, J. Yu, and H. Su, “MVSNeRF: Fast Generalizable Radiance Field Reconstruction from Multi-view Stereo,” in Proceedings of the IEEE/CVF international conference on computer vision , 2021, pp. 14 124–14 133. [4] H. Lin, S. Peng, Z. Xu, Y. Yan, Q. Shuai, H. Bao, and X. Zhou, “Efficient Neural Radiance Fields for Interactive Free-viewpoint Video,” in SIGGRAPH Asia 2022 Conference Papers , 2022, pp. 1–9. [5] B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and R. Ng, “NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis,” Commun. ACM , vol. 65, no. 1, pp. 99–106, 2021. [Online]. Available: https://doi.org/10.1145/3503250 [6] X. Shi, L. Wang, X. Liu, J. Wu, and Z. Shao, “Scene-Aware Foveated Neural Radiance Fields,” IEEE Transactions on Visualization and Com-puter Graphics , vol. 31, no. 9, pp. 5039–5054, 2025. [7] B. Kerbl, G. Kopanas, T. Leimkuehler, and G. Drettakis, “3D Gaussian Splatting for Real-Time Radiance Field Rendering,” ACM Transactions on Graphics (TOG) , vol. 42, pp. 1–14, 2023. [8] X. Lei, X. Wang, L. Liu, H. Li, and H. Zhang, “LeOp-GS: Learned Optimizer With Dynamic Gradient Update for Sparse-View 3DGS,” 
+
+IEEE Transactions on Visualization and Computer Graphics , vol. 31, no. 2, pp. 10 854–10 868, 2025. [9] D. Charatan, S. L. Li, A. Tagliasacchi, and V. Sitzmann, “pixelSplat: 3D Gaussian Splats from Image Pairs for Scalable Generalizable 3D Reconstruction,” in Proceedings of the IEEE/CVF conference on com-puter vision and pattern recognition , 2024, pp. 19 457–19 467. [10] Y. Chen, H. Xu, C. Zheng, B. Zhuang, M. Pollefeys, A. Geiger, T.-J. Cham, and J. Cai, “MVSplat: Efficient 3D Gaussian Splatting from Sparse Multi-view Images,” in European Conference on Computer Vision . Springer, 2024, pp. 370–386. [11] T. Liu, G. Wang, S. Hu, L. Shen, X. Ye, Y. Zang, Z. Cao, W. Li, and Z. Liu, “MVSGaussian: Fast Generalizable Gaussian Splatting Reconstruction from Multi-view Stereo,” in European Conference on Computer Vision . Springer, 2024, pp. 37–53. [12] J. Wang, M. Chen, N. Karaev, A. Vedaldi, C. Rupprecht, and D. Novotny, “VGGT: Visual Geometry Grounded Transformer,” in Proceedings of the Computer Vision and Pattern Recognition Conference , 2025, pp. 5294– 5306. [13] Y. Furukawa and J. Ponce, “Accurate, Dense, and Robust Multiview Stereopsis,” IEEE transactions on pattern analysis and machine intelli-gence , vol. 32, no. 8, pp. 1362–1376, 2009. [14] N. Snavely, S. M. Seitz, and R. Szeliski, Photo Tourism: Exploring Photo Collections in 3D , 2006, pp. 835–846. [15] Y. Yao, Z. Luo, S. Li, T. Fang, and L. Quan, “MVSNet: Depth Inference for Unstructured Multi-view Stereo,” in Proceedings of the European conference on computer vision (ECCV) , 2018, pp. 767–783. [16] Y. Yao, Z. Luo, S. Li, T. Shen, T. Fang, and L. Quan, “Recurrent MVSNet for High-Resolution Multi-view Stereo Depth Inference,” in 
+
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , 2019, pp. 5525–5534. [17] X. Gu, Z. Fan, S. Zhu, Z. Dai, F. Tan, and P. Tan, “Cascade Cost Volume for High-Resolution Multi-view Stereo and Stereo Matching,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , 2020, pp. 2495–2504. [18] F. Wang, S. Galliani, C. Vogel, P. Speciale, and M. Pollefeys, “Patch-MatchNet: Learned Multi-view Patchmatch Stereo,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition ,2021, pp. 14 194–14 203. [19] J. L. Sch¨ onberger and J. M. Frahm, “Structure-from-Motion Revisited,” in 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , 2016, pp. 4104–4113. [20] S. Wang, V. Leroy, Y. Cabon, B. Chidlovskii, and J. Revaud, “DUSt3R: Geometric 3D Vision Made Easy,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2024, pp. 20 697–20 709. [21] V. Leroy, Y. Cabon, and J. Revaud, “Grounding Image Matching in 3D with MASt3R,” in European Conference on Computer Vision . Springer, 2024, pp. 71–91. [22] B. P. Duisterhof, L. Zust, P. Weinzaepfel, V. Leroy, Y. Cabon, and J. Re-vaud, “MASt3R-SfM: A Fully-Integrated Solution for Unconstrained Structure-from-Motion,” in 2025 International Conference on 3D Vision (3DV) . IEEE, 2025, pp. 1–10. [23] J. Wang, N. Karaev, C. Rupprecht, and D. Novotny, “VGGSfM: Visual Geometry Grounded Deep Structure from Motion,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition ,2024, pp. 21 686–21 697. [24] Q. Wang, Z. Wang, K. Genova, P. P. Srinivasan, H. Zhou, J. T. Barron, R. Martin-Brualla, N. Snavely, and T. Funkhouser, “IBRNet: Learning Multi-view Image-based Rendering,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , 2021, pp. 4690– 4699. [25] T. Liu, X. Ye, M. Shi, Z. Huang, Z. Pan, Z. Peng, and Z. Cao, “Geometry-aware Reconstruction and Fusion-refined Rendering for Gen-eralizable Neural Radiance Fields,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2024, pp. 7654–7663. [26] C. Wewer, K. Raj, E. Ilg, B. Schiele, and J. E. Lenssen, “LatentSplat: Autoencoding Variational Gaussians for Fast Generalizable 3D Recon-struction,” in European Conference on Computer Vision , 2024, pp. 456– 473. [27] Y. Liu, K. Fan, W. Yu, C. Li, H. Lu, and Y. Yuan, “MonoSplat: Generalizable 3D Gaussian Splatting from Monocular Depth Foundation 10 
+
+Models,” in Proceedings of the Computer Vision and Pattern Recognition Conference , 2025, pp. 21 570–21 579. [28] H. Xu, S. Peng, F. Wang, H. Blum, D. Barath, A. Geiger, and M. Polle-feys, “DepthSplat: Connecting Gaussian Splatting and Depth,” in Pro-ceedings of the Computer Vision and Pattern Recognition Conference ,2025, pp. 16 453–16 463. [29] L. Jiang, Y. Mao, L. Xu, T. Lu, K. Ren, Y. Jin, X. Xu, M. Yu, J. Pang, F. Zhao et al. , “AnySplat: Feed-Forward 3D Gaussian Splatting from Unconstrained Views,” ACM Transactions on Graphics (TOG) , vol. 44, no. 6, pp. 1–16, 2025. [30] Z. Liu, Y. Lin, Y. Cao, H. Hu, Y. Wei, Z. Zhang, S. Lin, and B. Guo, “Swin Transformer: Hierarchical Vision Transformer using Shifted Win-dows,” in Proceedings of the IEEE/CVF international conference on computer vision , 2021, pp. 10 012–10 022. [31] R. Li, M. Li, W. Liu, Y. Zhou, X. Zhou, Y. Yao, Q. Zhang, and H. Chen, “UniMatch: Universal Matching from Atom to Task for Few-Shot Drug Discovery,” in The Thirteenth International Conference on Learning Representations , 2025. [32] S. Umeyama, “Least-Squares Estimation of Transformation Parameters between Two Point Patterns,” IEEE Transactions on pattern analysis and machine intelligence , vol. 13, no. 4, pp. 376–380, 2002. [33] P. Tillet, H.-T. Kung, and D. Cox, “Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations,” in Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages , 2019, pp. 10–19. [34] Y. Hu, T.-M. Li, L. Anderson, J. Ragan-Kelley, and F. Durand, “Taichi: A Language for High-Performance Computation on Spatially Sparse Data Structures,” ACM Transactions on Graphics (TOG) , vol. 38, no. 6, pp. 1–16, 2019. [35] T. Zhou, R. Tucker, J. Flynn, G. Fyffe, and N. Snavely, “Stereo Magnification: learning View Synthesis using Multiplane Images,” ACM Transactions on Graphics (TOG) , vol. 37, no. 4, pp. 1–12, 2018. [36] Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli, “Image quality assessment: from error visibility to structural similarity,” IEEE transactions on image processing , vol. 13, no. 4, pp. 600–612, 2004. [37] R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang, “The unreasonable effectiveness of deep features as a perceptual metric,” in 
+
+Proceedings of the IEEE conference on computer vision and pattern recognition , 2018, pp. 586–595. [38] W. Wang, Y. Chen, Z. Zhang, H. Liu, H. Wang, Z. Feng, W. Qin, F. Chen, J.-W. Bian, Z. Zhu, D. Y. Chen, and B. Zhuang, “VolSplat: Rethinking Feed-Forward 3D Gaussian Splatting with Voxel-Aligned Prediction,” in 
+
+European Conference on Computer Vision , 2026, to appear. [39] A. Liu, R. Tucker, V. Jampani, A. Makadia, N. Snavely, and A. Kanazawa, “Infinite Nature: Perpetual View Generation of Natural Scenes from a Single Image,” in Proceedings of the IEEE/CVF Inter-national Conference on Computer Vision , 2021, pp. 14 458–14 467. [40] H. Aanæs, R. R. Jensen, G. Vogiatzis, E. Tola, and A. B. Dahl, “Large-Scale Data for Multiple-View Stereopsis,” International Journal of Computer Vision , vol. 120, no. 2, pp. 153–168, 2016. [41] B. Mildenhall, P. P. Srinivasan, R. Ortiz-Cayon, N. K. Kalantari, R. Ra-mamoorthi, R. Ng, and A. Kar, “Local light field fusion: Practical view synthesis with prescriptive sampling guidelines,” ACM Transactions on Graphics (ToG) , vol. 38, no. 4, pp. 1–14, 2019. [42] A. Knapitsch, J. Park, Q.-Y. Zhou, and V. Koltun, “Tanks and Temples: Benchmarking Large-Scale Scene Reconstruction,” ACM Transactions on Graphics (ToG) , vol. 36, no. 4, pp. 1–13, 2017. 
+
+Shu Chen received the Ph.D. degree from Central South University, ChangSha, China, in 2008. He is currently a Professor with the School of Computer Science, Xiangtan University, China. His research interests include computer vision, 3D scene recon-struction, and novel view synthesis. 
+
+Wanli He received the M.S. degree in Computer Science and Technology from Xiangtan University, China, in 2026. His research interests include novel view synthesis. 
+
+Jianbiao Zhu received the B.S. degree in Computer Science and Technology from Jingdezhen Univer-sity, China, in 2025. He is currently pursuing the master’s degree in Computer Application Technol-ogy. His research interests include novel view syn-thesis.

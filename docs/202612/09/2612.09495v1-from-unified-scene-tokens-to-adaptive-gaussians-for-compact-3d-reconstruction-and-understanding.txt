@@ -1,0 +1,479 @@
+Title: From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding
+
+URL Source: https://arxiv.org/pdf/2612.09495v1
+
+Published Time: Tue, 08 Dec 2026 03:27:35 GMT
+
+Number of Pages: 13
+
+Markdown Content:
+# From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding 
+
+## Renhe Zhang 1, Jiabao Xu 2, Jie Sun 3, Lizhuang Ma 1, Xin Tan 1∗
+
+> 1
+
+School of Computer Science and Technology, East China Normal University, China 
+
+> 2
+
+Theory Lab, 2012 Labs, Huawei Technologies Co., Ltd., China 
+
+> 3
+
+Theory Lab, 2012 Labs, Huawei Technologies Co., Ltd., Hong Kong SAR, China 52295901020@stu.ecnu.edu.cn, {xujiabao3, j.sun}@huawei.com, {lzma, xtan}@cs.ecnu.edu.cn 
+
+Abstract 
+
+Existing feed-forward methods for joint 3D reconstruction and scene understanding face a fundamental trade-off be-tween representation compactness and reconstruction accu-racy: pixel-wise predictions produce substantial cross-view Gaussian redundancy, while a small set of global queries imposes a fixed-capacity bottleneck that limits local detail and geometric fidelity. To address this trade-off, we propose USTAG, a feed-forward framework that maps Unified Scene 
+
+Tokens to Adaptive Gaussians for joint 3D reconstruction and scene understanding. We first construct local scene to-kens and establish many-to-one associations from these to-kens to instance queries, enabling each token to jointly en-code local appearance, 3D geometry, and instance semantics. We then introduce token consolidation under joint geometric and instance constraints, which identifies and merges spa-tially proximate cross-view tokens with consistent instance identities into compact unified scene tokens. Finally, we pro-pose complexity-aware adaptive Gaussian decoding, which generates Gaussians with adaptive numbers and scale ranges for each unified scene token according to regional complex-ity. This design reduces primitive redundancy in simple re-gions while preserving sufficient representational capacity in complex regions, yielding an adaptively compact 3D Gaus-sian representation that jointly supports novel-view synthesis, depth estimation, and instance-level scene understanding. Ex-tensive experiments show that, using only approximately 7% 
+
+as many Gaussians as pixel-wise joint methods ( 9K vs. 131K ), USTAG achieves comparable or superior overall performance on joint 3D reconstruction and scene understanding. Under equal or lower Gaussian budgets, USTAG also significantly outperforms existing query-based joint methods. 
+
+## Introduction 
+
+3D Gaussian Splatting (3DGS) (Kerbl et al. 2023) has been widely applied in robotics, virtual reality, and augmented re-ality (Shorinwa et al. 2024; Jiang et al. 2024; Craig 2013; Zhu et al. 2026; Tong et al. 2024). Recent feed-forward 3D Gaussian methods (Charatan et al. 2024; Chen et al. 2024; Ye et al. 2024; Jiang et al. 2025; Ren et al. 2026; Itkin et al. 2026) directly predict scene representations from sparse multi-view 
+
+> ∗
+
+Corresponding author. Copyright © 2027, Association for the Advancement of Artificial Intelligence (www.aaai.org). All rights reserved. 
+
+images, avoiding the costly per-scene optimization of con-ventional 3DGS. Some methods further attach semantic or instance attributes to Gaussian primitives (Xu et al. 2025; Tian et al. 2025; Sun et al. 2026; An et al. 2026; Zhang et al. 2026a), enabling a shared representation for novel-view syn-thesis, depth estimation, and scene understanding. Existing approaches can be broadly divided into pixel-wise and com-pact query-based paradigms. Pixel-wise methods (Charatan et al. 2024; Chen et al. 2024; Ye et al. 2024; Xu et al. 2025; Sun et al. 2026) pre-dict Gaussians at individual pixel locations, preserving lo-cal appearance and geometry and generally achieving strong reconstruction quality. However, as shown in Fig. 1 (left), repeated observations of the same 3D region generate redun-dant local representations and Gaussians, propagating token redundancy into primitive redundancy. Their approximately uniform decoding also assigns excessive primitives to sim-ple regions such as flat tabletops. Consequently, the repre-sentation size remains coupled to input resolution and the number of views, while failing to adapt Gaussian capacity to local complexity. In joint reconstruction and understanding, storing semantic or instance attributes on every Gaussian further increases memory and rendering costs. Query-based methods (An et al. 2026; Ren et al. 2026; Itkin et al. 2026) instead use a limited set of learnable queries to aggregate dense multi-view features and generate compact Gaussian representations. However, as illustrated in Fig. 1 (middle), rich local information must ultimately be encoded by a fixed number of global representation units. Since flat surfaces, object boundaries, thin structures, and high-frequency tex-tures have markedly different representation requirements, a fixed query budget creates a capacity bottleneck, leading to degraded local details and geometric accuracy. These paradigms suggest that compact scene modeling requires more than simply adjusting a global Gaussian bud-get. It must preserve local details, eliminate cross-view re-dundancy, and allocate Gaussian capacity according to lo-cal complexity. Motivated by this, we propose USTAG ,a feed-forward framework for joint 3D reconstruction and scene understanding. It first constructs scene tokens that integrate appearance, predicted geometry, and instance re-sponses, then consolidates cross-view observations of the same physical region before decoding and adaptively gen-erates Gaussians from the unified tokens. Specifically, we arXiv:2612.09495v1 [cs.CV] 6 Dec 2026 Per -Pixel  to Gaussian  Methods （e.g. , SIU3R ） Per -Query to Gaussian Methods (e.g., C3G)  Ours : Unified Scene Tokens to Adaptive Gaussians                                                    
+
+> #G: 131K /PSNR: 26.33 /AbsRel: 0.074 /mIoU: 59.17
+> High -quality ✓but redundant ✘Compact ✓but quality -limited ✘Compact ✓and high -quality ✓
+> #G: 2K /PSNR: 21.85 /AbsRel: 0.180 /mIoU: 28.26 #G: 9K /PSNR: 27.32 /AbsRel: 0.065 /mIoU: 67.38
+> Per -pixel
+> Gauss.  Decoder
+> Redundant Gaussians
+> Adaptive
+> Gauss.  Decoder
+> Scene Token
+> Consolidation
+> Learnable Queries
+> only for Reconstruction
+> Cross -Attention
+> Per -query
+> Gauss.  Decoder
+
+Figure 1: Comparison of Gaussian generation paradigms. Pixel-wise methods (left) preserve local details but introduce substantial cross-view redundancy and over-allocate primitives to simple regions. Query-based methods (middle) are compact but constrained by a fixed-capacity bottleneck. USTAG (right) consolidates redundant cross-view observations into unified scene tokens and adaptively allocates Gaussian capacity according to local complexity, yielding a compact yet high-quality representation. introduce Geometry- and Instance-Constrained Scene To-ken Consolidation (GISTC), which merges cross-view tokens only when they are spatially proximate in 3D and consistent in instance identity. This reduces redundant scene representa-tions before Gaussian generation while preventing erroneous cross-object fusion. We further propose Complexity-Aware Adaptive Gaussian Decoding (CAGD), which jointly adapts the Gaussian count and scale range for each unified scene to-ken according to local visual complexity. Flat and low-texture regions receive fewer and larger Gaussians, whereas bound-aries, thin structures, and high-frequency textures receive more and smaller primitives. Token consolidation therefore reduces representation-level redundancy, while adaptive de-coding suppresses primitive-level redundancy. Experiments show that USTAG uses approximately 9K Gaussians on av-erage, only about 7% of those required by pixel-wise joint methods, while achieving comparable or superior overall per-formance. Under equal or lower Gaussian budgets, it also substantially outperforms query-based joint methods. Our main contributions are summarized as follows: 
+
+• We propose USTAG, a compact feed-forward frame-work for joint 3D reconstruction and scene understand-ing. USTAG maps unified scene tokens to adaptive Gaus-sians, providing a shared representation for novel-view synthesis, depth estimation, and instance-level scene un-derstanding. 
+
+• We introduce GISTC, which consolidates spatially prox-imate and instance-consistent cross-view tokens before Gaussian generation, reducing representation redundancy while preventing cross-object fusion. 
+
+• We propose CAGD, which adapts Gaussian counts and scale ranges to local visual complexity, removing unnec-essary primitives from simple regions while preserving sufficient capacity for complex regions. 
+
+• Extensive experiments demonstrate that USTAG achieves the best trade-off between representation compactness and reconstruction quality among the compared meth-ods, while maintaining competitive geometry and scene-understanding performance. 
+
+## Related Work 
+
+Pixel-Wise Feed-Forward 3D Gaussian Representations. 
+
+Per-scene optimization methods (Kerbl et al. 2023; Milden-hall et al. 2021) rely on known camera poses and costly per-scene optimization. Pixel-wise feed-forward Gaussian methods such as pixelSplat (Charatan et al. 2024), MVS-plat (Chen et al. 2024), and NoPoSplat (Ye et al. 2024) di-rectly predict renderable Gaussians from sparse views, but their Gaussian count scales with image resolution and the number of views, increasing storage and rendering costs. ZPressor (Wang et al. 2025) alleviates this growth by com-pressing the information of support views into a few anchor views. Joint methods further attach semantic information: Uni3R (Sun et al. 2026) and UniForward (Tian et al. 2025) associate 2D semantic features with Gaussians, SIU3R (Xu et al. 2025) introduces learnable queries over pixel-wise rep-resentations, and GroupForward (Tian et al. 2026) learns in-stance embeddings that group Gaussians into cross-view con-sistent instances. SpatialSplat (Sheng et al. 2025) combines a dual-field semantic representation with a selective Gaussian mechanism that retains only essential primitives. Neverthe-less, most existing joint methods still replicate Gaussians and their semantic attributes across multiple views, so that prim-itive redundancy in simple regions compounds with cross-view geometric and semantic redundancy, further increasing storage and rendering burdens. 
+
+Non-Pixel-Wise and Compact Feed-Forward 3D Gaus-sian Representations. To decouple the number of Gaus-sians from the number of input pixels, recent studies have begun exploring non-pixel-wise or compact feed-forward Gaussian representations. Query-based methods (An et al. 2026; Itkin et al. 2026; Ren et al. 2026) directly generate scene-level Gaussians from a limited number of queries, re-ducing the reliance on pixel-wise decoding at the source and substantially reducing the number of Gaussians and com-putational overhead. However, compressing multiple local observations into a fixed number of queries introduces an information bottleneck: the fixed capacity cannot adapt to the varying content complexity across regions, which often weakens high-frequency appearance details and leaves a no-ticeable gap in reconstruction fidelity and geometric accuracy compared with pixel-wise methods. SparseSplat (Zhang et al. 2026b) samples Gaussians within each view according to per-pixel image entropy, adapting their density to local content. However, sampling is performed independently in each view, leaving cross-view redundancy unaddressed. Different from these methods, USTAG consolidates redundant cross-view observations into unified scene tokens before Gaussian de-coding and then allocates Gaussian counts and scale ranges per region, so that the total number of Gaussians adapts to scene content and the Gaussians decoded from the same to-ken share instance-level semantics. 
+
+## Methods 
+
+Overview 
+
+Given V unposed RGB images I = {Iv }Vv=1 , USTAG pre-dicts a set of Gaussians G = {gn}NG
+
+> n=1
+
+, where each Gaus-sian gn = (μn, R n, s n, α n, H n, ψ n) consists of its cen-ter, rotation, anisotropic scale, opacity, spherical-harmonic appearance, and query–class response. As illustrated in Fig. 2, USTAG first constructs local scene tokens that in-tegrate multi-view appearance, predicted geometry, and in-stance responses. It then consolidates spatially proximate and instance-consistent cross-view tokens into unified scene tokens, from which Gaussians are adaptively decoded ac-cording to local visual complexity. 
+
+Local Scene Token Construction 
+
+Multi-view scene encoding. A shared scene encoder (Wang et al. 2026) jointly processes all input views and pro-duces a cross-view-aware scene feature Tv for each view v.Depth and camera heads predict the dense depth map ˆDv
+
+and camera parameters ( ˆEv , ˆKv ) from Tv , where ˆEv and 
+
+ˆKv are the world-to-camera extrinsic and intrinsic matri-ces. A feature adapter (Chen et al. 2022) further converts 
+
+Tv into a multi-scale feature pyramid {F lv }3
+
+> l=1
+
+. The instance decoder maintains Q = 100 learnable instance queries, in-dexed by j ∈ { 1, . . . , Q }, and refines them through query self-attention and cross-attention with the multi-scale fea-tures of all input views (Cheng et al. 2022). By aggregating cross-view evidence, the queries encode scene-level instance information and predict query-class logits oj . We take the tokens from the highest-resolution feature map F 3 
+
+> v
+
+as local token features fv,i = F 3 
+
+> v
+
+[i] ∈ RC , where i indexes spatial locations. Each token corresponds to an image region Rv,i 
+
+centered at ¯uv,i , and fv,i serves as its learned visual repre-sentation. 
+
+Instance-level semantic lifting. From the final decoder layer, we extract the head-averaged cross-attention weights 
+
+Av,i,j from instance query j to spatial token i of F 3 
+
+> v
+
+in view 
+
+v, across all views. A larger Av,i,j indicates that query j
+
+attends more strongly to that token. Let K denote the valid queries retained by the instance decoder. We convert the at-tention weights into a distribution describing which instance query each token belongs to by collecting its responses as 
+
+mv,i = [ Av,i,j ]j∈K and normalizing them along the query dimension: 
+
+πv,i,j = mv,i,j 
+
+P 
+
+> r∈K
+
+mv,i,r + ϵ , j ∈ K . (1) Since the cross-attention of each query is a softmax over spatial tokens, Av,i,j can be viewed as the likelihood p(i |
+
+j) of token i given query j. Under a uniform prior over queries, Bayes’ rule turns this normalization along the query dimension into the posterior p(j | i), i.e., the probability that the token belongs to query j. The query with the largest assignment weight defines the hard instance identity qv,i . The hard identity is used to constrain subsequent consolidation, while mv,i is retained as the unnormalized representation of πv,i for cross-view fusion. Let ρj,c = softmax( oj )c be the class probability of query j. Combining πv,i,j with ρj,c 
+
+provides class-aware evidence for semantic rendering. 
+
+Geometric lifting. The predicted geometry associates each token with an explicit world-space anchor. Instead of back-projecting only the cell center, we back-project all pixels in 
+
+Rv,i with valid predicted depths into the common world co-ordinate system using ˆDv , ˆEv , and ˆKv , and take the centroid of the resulting 3D points as the token position xv,i . Region-centroid lifting is less sensitive to an individual depth sample and better reflects the spatial support of a dense token. After cross-view consolidation, the resulting token position serves as the reference anchor from which the Gaussian decoder predicts relative center offsets. 
+
+Appearance-complexity encoding. To estimate the lo-cal capacity required for Gaussian decoding, we convert each source region Rv,i to grayscale and compute its nor-malized 32-bin intensity histogram pv,i,b . The appearance-complexity attribute is defined as 
+
+hv,i = −
+
+> 32
+
+X
+
+> b=1
+
+pv,i,b log 2(pv,i,b + ϵ), (2) which increases with local intensity diversity and remains low for nearly uniform regions. Each local scene token there-fore comprises four attributes: the world-space position xv,i ,appearance complexity hv,i , learned feature fv,i , and seman-tic information consisting of the token-to-query distribution 
+
+πv,i and the shared query-class distributions {ρj }j∈K .
+
+Geometry- and Instance-Constrained Scene Token Consolidation 
+
+Overlapping views often produce redundant local tokens for the same surface. In this subsection, i indexes local tokens collected from all input views. We consolidate tokens only when both their geometry and instance identity agree, thereby avoiding incorrect merging across object boundaries. Specif-ically, we quantize each token position as νi = round( xi/δ ),with δ = 0 .02 , and pair it with the hard query identity to form the key κi = ( νi, q i). Tokens sharing the same key constitute a consolidation group Ck, whose shared hard query identity is denoted by qk. The voxel size controls the compactness– detail trade-off, while the query identity preserves instance boundaries. Although tokens in the same group refer to the same scene region and instance, their observations may not GISTC 
+
+> Multi -View  Encoder
+> Adapter
+
+Dense & 
+
+Camera Head 
+
+𝑄 
+
+…  
+
+> Geometric Lifting
+> …
+> …
+> 𝑖𝑑 1
+> 𝑖𝑑 1𝑖𝑑 1
+> 𝑖𝑑 2
+> 𝑖𝑑 3
+> 𝑖𝑑 3
+
+Unified 
+
+Scene  Tokens 
+
+𝑇 𝑣  
+
+> ‘The red chair
+> on the right‘
+
+Language 
+
+Encoder 
+
+Language -Query 
+
+Matching 
+
+Selected  Query 
+
+𝐹 𝑣 
+
+> 3
+
+CAGD  
+
+> Cross -Attention
+> & Instance Lifting
+> Ref . Seg.  NVS  Semantic  Instance  Depth
+> ℎ𝑘 ⟶(𝐵 𝑘 , 𝑠 𝑘 𝑚𝑎𝑥 )
+
+Context 
+
+Views 
+
+Novel View Figure 2: Overview of USTAG. 
+
+be equally reliable because of occlusion or boundary ambi-guity. Instead of averaging them equally, we use each token’s strongest response among the retained queries as its fusion confidence and normalize these scores within the group: 
+
+ci = max  
+
+> j∈K
+
+Ai,j , wi = exp( ci)
+
+P 
+
+> r∈C k
+
+exp( cr ) , i ∈ C k. (3) Tokens with clearer instance support receive larger weights, reducing the influence of uncertain observations. We use these weights to aggregate the continuous token attributes, retaining mi as the unnormalized semantic response: 
+
+¯ak = X
+
+> i∈C k
+
+wiai, a ∈ { f, x, h, m }. (4) Normalizing ¯mk over the retained queries gives the fused token-to-query distribution ¯πk. The resulting unified scene token contains the fused feature ¯fk, world-space position ¯xk,appearance complexity ¯hk, and semantic information formed by ¯πk and the shared query-class distributions {ρj }j∈K . Be-cause consolidation precedes Gaussian decoding, redundant observations share a single primitive budget. 
+
+Complexity-Aware Adaptive Gaussian Decoding 
+
+Complexity-aware capacity allocation. After consolida-tion, tokens still differ in local visual complexity. A fixed Gaussian budget either wastes primitives on smooth regions or under-represents fine structures. We therefore map ¯hk
+
+to four complexity levels using thresholds of 1.0, 2.0, and 
+
+3.0 bits. From low to high complexity, the four levels al-locate Bk = 2 , 4, 8, 16 Gaussians with maximum scales 
+
+smax  
+
+> k
+
+= 0 .08 , 0.04 , 0.02 , 0.01 , respectively. Thus, simple re-gions use fewer, broader Gaussians, while detailed regions use more, finer Gaussians. 
+
+Adaptive parameter decoding. A shared decoder predicts 
+
+Mmax = 16 Gaussian candidates and their gate logits from 
+
+¯fk. To produce Bk outputs, we divide the candidates into Bk
+
+equally sized blocks and use softmax-normalized gates to combine each block into one Gaussian. This allows a single decoder to generate different numbers of Gaussians without separate prediction heads. Offsets, rotations, and appearance are combined by weighted averaging, while scale and opacity are handled in log and transmittance spaces, respectively. Each Gaussian center is predicted as a bounded offset from the consolidated token position: 
+
+μk,g = ¯ xk + dmax tanh(∆ μk,g ), (5) where dmax = 0 .5 is the fixed upper bound on the center-offset magnitude along each coordinate. Its scale is bounded by smax  
+
+> k
+
+. Rotation uses a continuous 6D representation, opac-ity is obtained by a sigmoid, and the spherical-harmonic coefficients model appearance and view-dependent effects. 
+
+Semantic inheritance. All Gaussians decoded from token 
+
+k inherit its instance and class information: 
+
+ψk,g,j,c = ¯ πk,j ρj,c , g = 1 , . . . , B k. (6) Here qk provides the shared instance identity and ψk,g pro-vides class-aware evidence for semantic rendering. This in-heritance avoids independently predicting a semantic feature for each Gaussian. 
+
+Language-Guided 3D Referring Segmentation 
+
+Following SIU3R (Xu et al. 2025), we perform refer-ring segmentation by matching the CLIP-encoded (Radford et al. 2021) referring expression against the shared instance queries. At inference, the highest-scoring query is propa-gated to the decoded Gaussians through their soft query as-sociations, rendering the target mask in both input and novel views. This language module is trained separately with the pretrained reconstruction and panoptic branches frozen; de-tails are provided in the supplementary material. Method Venue #Gauss PF IF                                                                                                                                                                                    
+
+> 3D Reconstruction Scene Understanding
+> Depth Estimation Novel View Synthesis Semantic / Instance / Panoptic AbsRel ↓RMSE ↓PSNR ↑SSIM ↑LPIPS ↓mIoU ↑mAP ↑PQ ↑†pixelSplat CVPR’24 131K ✗✗0.210 0.463 24.38 0.793 0.263 –––
+> †MVSplat ECCV’24 131K ✗✗0.183 0.415 23.53 0.782 0.233 –––
+> †NoPoSplat ICLR’25 131K ✓✗0.122 0.296 25.25 0.800 0.219 –––
+> †TokenGS CVPR’26 66K ✗✗0.141 0.341 26.18 0.818 0.255 –––
+> †GlobalSplat ECCV’26 32K ✗✗0.171 0.388 26.27 0.820 0.248 –––
+> ‡Mask2Former CVPR’22 ––––––––54.78 20.19 58.99
+> ‡LSeg ICLR’22 ––––––––40.97 ––
+> ⋆LSM NeurIPS’24 131K ✓✓0.065 0.190 23.78 0.787 0.292 40.60 ––
+> ⋆SIU3R NeurIPS’25 131K ✓✗0.074 0.208 26.33 0.831 0.192 59.17 27.79 65.69
+> ⋆Uni3R CVPR’26 131K ✓✗0.148 0.362 25.02 0.782 0.225 42.01 ––
+> ⋆C3G CVPR’26 2K ✓✓0.180 0.407 21.85 0.701 0.323 28.26 ––
+> ⋆Ours –∼2K ✓✓0.114 0.295 26.52 0.830 0.274 65.85 30.99 69.52
+> ⋆Ours –∼9K ✓✓0.065 0.186 27.32 0.852 0.236 67.38 33.82 70.69
+
+Table 1: Quantitative comparisons. “†”, “ ‡” and “ ⋆” denote reconstruction-only, understanding-only, and simultaneous scene understanding and 3D reconstruction methods, respectively. PF / IF: pose-free / intrinsic-free. The best and runner-up results are highlighted in red and orange. 
+
+Training Objectives 
+
+The base USTAG model is jointly optimized with rendering, instance-semantic, and geometry supervision. 
+
+Rendering supervision. For all training views, the render-ing loss combines pixel, perceptual, and structural similarity terms: Lrender = 2 Lmse + Llpips + Lssim .
+
+Instance-semantic supervision. After bipartite matching (Kuhn 1955) between predicted queries and ground-truth segments, we supervise query classification and mask pre-diction using Lsem = Lcls +Lbce +Ldice . Through semantic inheritance, this query-level supervision is shared by the de-coded Gaussians. 
+
+Geometry distillation. Because camera parameters and depth are unavailable as input, a frozen geometry teacher supervises the predicted depth ˆD and pose encoding ˆp.We further align ˆD with the depth DGS rendered from the predicted Gaussians. The resulting loss is Lgeo =
+
+Lmse ( ˆD, D T ) + 10 Lhuber (ˆ p, p T ) + 0 .1Lmse (DGS , ˆD).
+
+Overall objectives. The base USTAG objective is 
+
+Lbase = Lrender + 0 .05 Lsem + Lgeo . (7) During language adaptation, only the cross-entropy matching loss Lref is optimized. 
+
+## Experiments 
+
+Experimental Setup 
+
+Implementation Details. We use ScanNet (Dai et al. 2017), following the preprocessing and data split of SIU3R (Xu et al. 2025), and train and evaluate all models at a resolution of 
+
+256 × 256 . We train USTAG in two stages. In the first stage, we train the 32K Token-to-Gaussian (T2G) uniform baseline without GISTC and CAGD; in the second stage, we enable both modules and fine-tune the model from the first-stage weights. Both stages are trained on 8 GPUs with 48 GB of memory each, with a global batch size of 16, using AdamW and cosine learning-rate decay. 
+
+Baselines. We compare our method with three categories of representative approaches: 1) sparse-view 3D recon-struction methods, including pixelSplat (Charatan et al. 2024), MVSplat (Chen et al. 2024), NoPoSplat (Ye et al. 2024), TokenGS (Ren et al. 2026), and GlobalSplat (Itkin et al. 2026); 2) scene understanding methods, including Mask2Former (Cheng et al. 2022) and LSeg (Li et al. 2022); and 3) joint scene understanding and 3D reconstruction meth-ods, including LSM (Fan et al. 2024), SIU3R (Xu et al. 2025), C3G (An et al. 2026), and Uni3R (Sun et al. 2026). We fine-tune all applicable baselines from their official weights fol-lowing their original training procedures, and evaluate them under the same data split, input resolution, and evaluation protocol. 
+
+Evaluation Metrics. Following SIU3R (Xu et al. 2025), we evaluate 3D reconstruction in terms of depth estimation and novel-view synthesis, using AbsRel and RMSE for the former and PSNR, SSIM, and LPIPS for the latter. For scene understanding, we report mIoU, mAP, and PQ for semantic, instance, and panoptic segmentation, respectively. 
+
+Main Results 
+
+Quantitative Results. Table 1 reports the quantitative results on ScanNet. With only 9K Gaussians on average, USTAG obtains the best PSNR, SSIM, and RMSE while tying for the best AbsRel. Compared with SIU3R (Xu et al. 2025), it improves PSNR, SSIM, mIoU, mAP, and PQ by 0.99 dB, 0.021, 8.21, 6.03, and 5.00, respectively, using 92.9% fewer Gaussians. Under the same 2K budget, our variant also out-performs C3G (An et al. 2026) by 4.67 dB in PSNR, 0.129 in SSIM, and 37.59 mIoU points, demonstrating a favorable balance among compactness, reconstruction, and scene un-derstanding. Table 2 further shows that USTAG consistently outperforms SIU3R and C3G across all reported metrics un-der both 4- and 8-view inputs, while remaining stable as the view count increases. Table 3 further shows that USTAG consistently achieves more compact scene representations and higher rendering efficiency than SIU3R across different numbers of input views, while maintaining comparable infer-ence time. Table 4 additionally reports 3D referring segmen-tation performance against LSM, Uni3R, and SIU3R using referring mIoU. 
+
+Views Method AbsRel ↓ PSNR ↑ SSIM ↑ mIoU ↑
+
+4SIU3R 0.074 25.56 0.813 53.94 C3G 0.185 20.82 0.677 28.35 
+
+Ours 0.052 26.88 0.841 67.76 8SIU3R 0.075 25.39 0.807 52.47 C3G 0.186 20.18 0.659 28.40 
+
+Ours 0.046 26.70 0.835 68.46 
+
+Table 2: Comparison under 4-view and 8-view inputs.                                 
+
+> Views Method #Gauss Infer. ↓Storage ↓Render FPS ↑
+> 2SIU3R 131K 113 ms 120.0 MB 248
+> Ours ∼9K 144 ms 9.6 MB 490 4SIU3R 262K 193 ms 297.2 MB 118
+> Ours ∼33K 195 ms 19.5 MB 399 8SIU3R 524K 356 ms 568.5 MB 85
+> Ours ∼50K 343 ms 29.5 MB 402
+
+Table 3: Efficiency comparison under 2-/4-/8-view inputs. Zero-Shot Generalization. Table 5 evaluates zero-shot transfer from ScanNet to ScanNet++ (Yeshwanth et al. 2023). Without fine-tuning, USTAG achieves the best Ab-sRel, PSNR, SSIM, and mIoU while using less than one-        
+
+> Method LSM Uni3R SIU3R Ours
+> Referring mIoU ↑19.03 21.16 49.73 52.45
+
+Table 4: 3D referring segmentation results on ScanNet. 
+
+third as many Gaussians as GlobalSplat (Itkin et al. 2026), demonstrating strong cross-dataset generalization across re-construction and scene understanding.                                                   
+
+> Method #Gauss AbsRel ↓PSNR ↑SSIM ↑mIoU ↑
+> pixelSplat 131K 0.252 27.07 0.860 –MVSplat 131K 0.211 25.80 0.848 –NoPoSplat 131K 0.173 22.22 0.771 –TokenGS 66K 0.190 28.25 0.859 –GlobalSplat 32K 0.211 28.68 0.871 –LSM 131K 0.131 20.65 0.763 23.30 SIU3R 131K 0.128 20.14 0.672 29.10 C3G 2K 0.221 21.97 0.748 20.85
+> Ours ∼9K 0.099 29.82 0.890 31.54
+
+Table 5: Zero-shot test on ScanNet++. Visual Comparison. Figure 3 compares novel-view synthe-sis, depth estimation, semantic segmentation, and instance segmentation. USTAG produces cleaner surfaces and depth with sharper boundaries, while yielding more complete se-mantic regions and better separation of adjacent instances. It therefore preserves local detail while maintaining coherent geometry and understanding across views. 
+
+Ablation Studies 
+
+Effect of T2G, GISTC, and CAGD. We take the same backbone (Wang et al. 2026) with per-pixel DPT decoding as the baseline. Similar to pixel-wise methods, we decode Gaussians from image tokens (T2G), where each token ex-plicitly covers an image region. However, instead of per-pixel DPT, T2G adopts the MLP decoder of query-based methods, decoupling the number of Gaussians per token from the num-ber of pixels. Unlike query-based methods, the explicit region allows each token to be anchored at the centroid of its pre-dicted 3D points, with the MLP predicting bounded offsets (Eq. 5), thereby inheriting and refining the predicted geome-try. As shown in Table 6, T2G decoding without GISTC and CAGD improves PSNR by 1.38 dB while using 75% fewer Gaussians. However, redundancy still remains across views and in flat regions. Further uniformly reducing the number of Gaussians to 9K and 2K lowers PSNR by 1.34 and 2.26 dB, respectively. Under the same budgets, adding GISTC and CAGD improves PSNR by 0.93 and 1.05 dB over uniform allocation, respectively, and the AbsRel at 9K is even better than that of T2G at 32K. 
+
+Effect of Complexity Thresholds. Table 7 analyzes the sensitivity to different complexity thresholds. Increasing the Inputs GT Ours SIU3R C3G PixelSplat MVSplat GlobalSplat 
+
+> DE NVS  IS SS
+
+Inputs GT Ours SIU3R C3G LSeg Mask2Former LSM 
+
+Not Support Not Support Not Support 
+
+# chair window table wall unlabeled Figure 3: Qualitative comparisons of 3D reconstruction and scene understanding results. NVS: novel-view synthesis; DE: depth estimation; SS: semantic segmentation; IS: instance segmentation.                                    
+
+> Decoder GISTC CAGD #Gauss AbsRel ↓PSNR ↑
+> DPT ––131K 0.096 26.35 T2G ✗✗32K 0.075 27.73 T2G ✗✗9K 0.089 26.39 T2G ✓✓∼9K 0.065 27.32 T2G ✗✗2K 0.133 25.47 T2G ✓✓∼2K 0.114 26.52
+
+Table 6: Ablation studies on T2G, GISTC, and CAGD. 
+
+thresholds reduces the average Gaussian count from approx-imately 20K to 9K, while AbsRel, mIoU, and PQ remain largely stable and PSNR decreases modestly from 27.70 to 27.32. We therefore adopt the 9K configuration as the default.                     
+
+> Thresholds #Gauss AbsRel ↓PSNR ↑mIoU ↑PQ ↑
+> {0.25, 0.5, 1.0} ∼20K 0.066 27.70 67.06 70.00 {0.5, 1.0, 2.0} ∼16K 0.065 27.50 67.13 69.33 {1.0, 2.0, 3.0} ∼9K 0.065 27.32 67.38 70.69
+
+Table 7: Ablation on appearance-complexity thresholds.                   
+
+> Method AbsRel ↓PSNR ↑SSIM ↑mIoU ↑mAP ↑PQ ↑
+> w/o instance 0.068 27.06 0.839 65.88 32.25 69.06 w/ instance 0.065 27.32 0.852 67.38 33.82 70.69
+
+Table 8: Ablation on instance constraints in GISTC. Effect of Instance Constraints in GISTC. Table 8 ablates whether GISTC uses instance identity as an additional con-solidation constraint. Compared with geometry-only merg-ing, enforcing instance consistency better preserves semantic and instance-level understanding. 
+
+## Conclusion 
+
+We presented USTAG, a compact feed-forward framework for joint 3D reconstruction and scene understanding. USTAG consolidates geometrically nearby and instance-consistent cross-view observations into unified scene tokens and then adaptively allocates Gaussian counts and scale ranges ac-cording to local visual complexity, reducing redundancy at both the representation and primitive levels. On ScanNet, USTAG uses only about 9K Gaussians, approximately 7% of those required by pixel-wise joint methods, while achieving competitive novel-view synthesis, more accurate geometry estimation, and stronger scene understanding, and it sub-stantially outperforms compact query-based methods under equal or lower Gaussian budgets. Acknowledgments 
+
+This work was supported by the Shanghai Committee of Science and Technology (Grant No. 25511104302) and the National Natural Science Foundation of China (Grant Nos. U23A20343, W2521174, 62672185). 
+
+## References 
+
+An, H.; Jung, J.; Kim, M.; Kim, C.; Jeon, M.; Han, J.; Fukuda, K.; Narihira, T.; Ko, H.; Kim, J.; Hong, S.; Mitsufuji, Y.; and Kim, S. 2026. Learning Compact 3D Representations from Feed-Forward Novel View Synthesis. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 363–373. Charatan, D.; Li, S. L.; Tagliasacchi, A.; and Sitzmann, V. 2024. pixelSplat: 3D Gaussian Splats from Image Pairs for Scalable Generalizable 3D Reconstruction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pat-tern Recognition , 19457–19467. Chen, Y.; Xu, H.; Zheng, C.; Zhuang, B.; Pollefeys, M.; Geiger, A.; Cham, T.-J.; and Cai, J. 2024. MVSplat: Ef-ficient 3D Gaussian Splatting from Sparse Multi-View Im-ages. In European Conference on Computer Vision , 370–386. Springer. Chen, Z.; Duan, Y.; Wang, W.; He, J.; Lu, T.; Dai, J.; and Qiao, Y. 2022. Vision Transformer Adapter for Dense Pre-dictions. arXiv preprint arXiv:2205.08534 .Cheng, B.; Misra, I.; Schwing, A. G.; Kirillov, A.; and Gird-har, R. 2022. Masked-Attention Mask Transformer for Uni-versal Image Segmentation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,1290–1299. Craig, A. B. 2013. Understanding Augmented Reality: Con-cepts and Applications . Newnes. Dai, A.; Chang, A. X.; Savva, M.; Halber, M.; Funkhouser, T.; and Nießner, M. 2017. ScanNet: Richly-Annotated 3D Reconstructions of Indoor Scenes. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recogni-tion , 5828–5839. Fan, Z.; Zhang, J.; Cong, W.; Wang, P.; Li, R.; Wen, K.; Zhou, S.; Kadambi, A.; Wang, Z.; Xu, D.; et al. 2024. Large Spatial Model: End-to-End Unposed Images to Semantic 3D. Advances in Neural Information Processing Systems ,37: 40212–40229. Itkin, R.; Issachar, N.; Keypur, Y.; Chen, X.; Chen, A.; and Benaim, S. 2026. GlobalSplat: Efficient Feed-Forward 3D Gaussian Splatting via Global Scene Tokens. arXiv preprint arXiv:2604.15284 .Jiang, L.; Mao, Y.; Xu, L.; Lu, T.; Ren, K.; Jin, Y.; Xu, X.; Yu, M.; Pang, J.; Zhao, F.; et al. 2025. AnySplat: Feed-Forward 3D Gaussian Splatting from Unconstrained Views. 
+
+ACM Transactions on Graphics (TOG) , 44(6): 1–16. Jiang, Y.; Yu, C.; Xie, T.; Li, X.; Feng, Y.; Wang, H.; Li, M.; Lau, H.; Gao, F.; Yang, Y.; et al. 2024. VR-GS: A Physi-cal Dynamics-Aware Interactive Gaussian Splatting System in Virtual Reality. In ACM SIGGRAPH 2024 Conference Papers , 1–1. Kerbl, B.; Kopanas, G.; Leimkühler, T.; and Drettakis, G. 2023. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM Transactions on Graphics , 42(4). Kuhn, H. W. 1955. The Hungarian Method for the Assign-ment Problem. Naval Research Logistics Quarterly , 2(1-2): 83–97. Li, B.; Weinberger, K. Q.; Belongie, S.; Koltun, V.; and Ranftl, R. 2022. Language-Driven Semantic Segmentation. In International Conference on Learning Representations .Mildenhall, B.; Srinivasan, P. P.; Tancik, M.; Barron, J. T.; Ramamoorthi, R.; and Ng, R. 2021. NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis. Com-munications of the ACM , 65(1): 99–106. Radford, A.; Kim, J. W.; Hallacy, C.; Ramesh, A.; Goh, G.; Agarwal, S.; Sastry, G.; Askell, A.; Mishkin, P.; Clark, J.; et al. 2021. Learning Transferable Visual Models from Natural Language Supervision. In International Conference on Machine Learning , 8748–8763. PMLR. Ren, J.; Tyszkiewicz, M. J.; Huang, J.; and Gojcic, Z. 2026. TokenGS: Decoupling 3D Gaussian Prediction from Pixels with Learnable Tokens. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,15365–15375. Sheng, Y.; Deng, J.; Zhang, X.; Zhang, Y.; Hua, B.; Zhang, Y.; and Ji, J. 2025. SpatialSplat: Efficient Semantic 3D from Sparse Unposed Images. In Proceedings of the IEEE/CVF In-ternational Conference on Computer Vision , 26404–26414. Shorinwa, O.; Tucker, J.; Smith, A.; Swann, A.; Chen, T.; Firoozi, R.; Kennedy III, M.; and Schwager, M. 2024. Splat-MOVER: Multi-Stage, Open-Vocabulary Robotic Ma-nipulation via Editable Gaussian Splatting. arXiv preprint arXiv:2405.04378 .Sun, X.; Jiang, H.; Liu, L.; Nam, S.; Kang, G.; Wang, X.; Sui, W.; Su, Z.; Liu, W.; Wang, X.; et al. 2026. Uni3R: Unified 3D Reconstruction and Semantic Understanding via Generalizable Gaussian Splatting from Unposed Multi-View Images. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 33280–33290. Tian, Q.; Tan, X.; Gong, J.; Xie, Y.; and Ma, L. 2025. Uni-Forward: Unified 3D Scene and Semantic Field Reconstruc-tion via Feed-Forward Gaussian Splatting from Only Sparse-View Images. arXiv preprint arXiv:2506.09378 .Tian, Q.; Wu, Z.; Wang, X.; Ma, L.; and Tan, X. 2026. GroupForward: Building Referable 3D Scenes via Instance-Grouped Feed-Forward Gaussian Splatting. arXiv preprint arXiv:2608.17535 .Tong, K.; Zou, G.; Tan, X.; Gong, J.; Qi, Z.; Zhang, Z.; Xie, Y.; and Ma, L. 2024. Confusing Object Detection: A Survey. 
+
+Computers, Materials & Continua , 80(3): 3421–3461. Wang, J.; Chen, M.; Zhang, S.; Karaev, N.; Schönberger, J.; Labatut, P.; Bojanowski, P.; Novotny, D.; Vedaldi, A.; and Rupprecht, C. 2026. VGGT-Ω. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 21486–21499. Wang, W.; Chen, D. Y.; Zhang, Z.; Shi, D.; Liu, A.; and Zhuang, B. 2025. ZPressor: Bottleneck-Aware Compression for Scalable Feed-Forward 3DGS. In Advances in Neural Information Processing Systems .Xu, Q.; Wei, D.; Zhao, L.; Li, W.; Huang, Z.; Ji, S.; and Liu, P. 2025. SIU3R: Simultaneous Scene Understanding and 3D Reconstruction Beyond Feature Alignment. In Advances in Neural Information Processing Systems , volume 38, 110800– 110830. Curran Associates, Inc. Ye, B.; Liu, S.; Xu, H.; Li, X.; Pollefeys, M.; Yang, M.-H.; and Peng, S. 2024. No Pose, No Problem: Surprisingly Simple 3D Gaussian Splats from Sparse Unposed Images. 
+
+arXiv preprint arXiv:2410.24207 .Yeshwanth, C.; Liu, Y.-C.; Nießner, M.; and Dai, A. 2023. ScanNet++: A High-Fidelity Dataset of 3D Indoor Scenes. In Proceedings of the IEEE/CVF International Conference on Computer Vision , 12–22. Zhang, R.; Tan, Y.; Gong, J.; Zhang, Z.; Ma, L.; Xie, Y.; and Tan, X. 2026a. S2GS: Streaming Semantic Gaussian Splat-ting for Online Scene Understanding and Reconstruction. arXiv:2603.14232. Zhang, Z.; Meng, X.; Wu, K.; and Ding, W. 2026b. SparseS-plat: Towards Applicable Feed-Forward 3D Gaussian Splat-ting with Pixel-Unaligned Prediction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 5049–5058. Zhu, S.; Guo, C.; Lu, Y.; Shen, Z.; Wu, Y.; Hong, Y.; Cai, Y.; Zheng, M.; Zhang, Y.; Xu, L.; and Yu, J. 2026. AGeneral Framework for Gaussian Splatting-Based Human-Centric Volumetric Videos. Visual Intelligence , 4: 8. From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding Supplementary Material 
+
+## Implementation Details 
+
+Network and representation settings. All experiments use 256 ×256 images. The shared scene encoder is initialized from the pretrained VGGT-Ω (Wang et al. 2026) checkpoint, and its patch embedding is kept fixed during training. The feature adapter and instance decoder use a hidden dimension of 512 and maintain 100 learnable instance queries. At the in-put resolution used in our experiments, the highest-resolution feature level F 3 
+
+> v
+
+contains a 32 × 32 token grid. The Gaus-sian decoder predicts at most 16 candidates per unified scene token and uses fourth-order spherical harmonics (SH) for appearance. Table S1 summarizes the hyperparameters spe-cific to GISTC and CAGD. The 0.02 -unit voxel size defines the geometric support within which cross-view tokens may be consolidated. The three appearance-complexity thresh-olds partition unified tokens into four levels, which receive progressively larger Gaussian budgets and smaller maximum scales. Gaussian centers are predicted relative to the consoli-dated token anchor, with the coordinate-wise offset bounded by dmax = 0 .5.Table S1: Implementation hyperparameters for USTAG.                        
+
+> Hyperparameter Value Instance queries 100 Decoder hidden dimension 512 GISTC voxel size δ0.02 Histogram bins 32 Complexity thresholds {1.0,2.0,3.0}bits Gaussian budgets {2,4,8,16 }
+> Maximum Gaussian scales {0.08 ,0.04 ,0.02 ,0.01 }
+> Maximum candidates Mmax 16 Center-offset bound dmax 0.5 SH degree 4
+
+Training setup. We train USTAG in two stages. The first stage trains the Token-to-Gaussian (T2G) uniform baseline without GISTC and CAGD, and the second stage enables both modules and fine-tunes the model from the first-stage weights. Both stages use AdamW with β = (0 .9, 0.95) , a base learning rate of 1 × 10 −4, and weight decay of 0.05. The aggregator in the shared scene encoder and the separate camera and dense heads remain trainable but use 0.01 × the base learning rate. The feature adapter, instance decoder, and Gaussian decoder use the full learning rate, while only the scene encoder’s patch embedding is frozen. The learning rate is linearly warmed up for approximately 1.5K steps and then cosine-decayed to 5 × 10 −6 for the base learning rate. Training uses 256 × 256 images on eight GPUs with 48 GB of memory each, with a per-GPU batch size of 2 and an effective batch size of 16. 
+
+## Additional Method Details 
+
+Token-to-Query Association 
+
+Let Av,i,j be the head-averaged cross-attention response from instance query j to token i of F 3 
+
+> v
+
+in view v, extracted from the final instance decoder layer. The attention is orig-inally normalized over spatial tokens for each query. To ob-tain the complementary quantity needed by USTAG—which query each token belongs to—we retain the valid query set 
+
+K produced by the instance decoder and normalize the re-sponses along the query dimension: 
+
+πv,i,j = Av,i,j 1[j ∈ K ]
+
+∑ 
+
+> r∈K
+
+Av,i,r + ϵ . (S1) Consequently, πv,i directly represents the distribution of the token over the kept instance queries. Its maximum defines the hard query identity qv,i used by GISTC, whereas the com-plete distribution is retained as soft semantic evidence and, after cross-view fusion, inherited by the decoded Gaussians. 
+
+Association-source ablation. To isolate the effect of the token-to-query association source, we replace the proposed token-to-query association with the query–class (QC) distri-bution sampled at the center pixel of each token region, while keeping all other settings unchanged. As shown in Table S2, our token-to-query association consistently improves both reconstruction and scene understanding, including gains of 0.30 dB in PSNR, 1.01 points in mIoU, and 0.85 points in mAP. 
+
+Confidence-Weighted Token Consolidation 
+
+For every local token collected across the input views, GISTC constructs the key κi = (round( xi/δ ), q i). Tokens share a consolidation group only when both their quantized world position and hard query identity agree. Within a group Ck,the confidence of a token is its strongest response to the kept Table S2: Ablation of the token-to-query association source. All other model and evaluation settings are kept unchanged.                   
+
+> Association PSNR ↑SSIM ↑AbsRel ↓mIoU ↑mAP ↑PQ ↑
+> Center-pixel QC 27.02 0.838 0.067 66.37 32.97 70.28 Token-to-query association 27.32 0.852 0.065 67.38 33.82 70.69
+
+queries. A softmax over these confidences gives the fusion weight 
+
+wi = exp(max j∈K Ai,j )
+
+∑ 
+
+> r∈C k
+
+exp(max j∈K Ar,j ) , i ∈ C k. (S2) The same weights aggregate position, visual feature, appear-ance complexity, and the unnormalized query responses. This preserves the correspondence among the four token attributes and gives greater influence to observations with clearer in-stance support. 
+
+Adaptive Gaussian Candidate Aggregation 
+
+For each unified scene token, the shared decoder first pre-dicts Mmax = 16 Gaussian candidates and their gate logits. Given the allocated budget Bk ∈ { 2, 4, 8, 16 }, the candidate sequence is divided into Bk equal-sized blocks. The candi-dates in each block are combined using softmax-normalized gates, producing one final Gaussian per block. Offsets, ro-tations, and SH residuals are fused by weighted averaging; scales are fused in log space, and opacity is fused in transmit-tance space. This blockwise aggregation allows one decoder to support all four capacity levels without introducing sepa-rate prediction heads. The DC component of each Gaussian’s SH appearance is initialized from the RGB sample at its parent token location, while a learned residual refines this initial value. This appear-ance initialization is used only for Gaussian decoding and is not treated as an additional scene-token attribute. Finally, all Gaussians decoded from the same unified token inherit its soft token-to-query distribution and the class distribution carried by each query. 
+
+Language-Guided 3D Referring Segmentation 
+
+Language-query matching. We use the OpenCLIP ConvNeXt-Large-D-320 text encoder (Radford et al. 2021) initialized with the laion2b_s29b_b131k_ft_soup 
+
+weights. Its EOT-token representation is projected from 768 to the 512-dimensional instance-query space. The language module contains six cross-attention layers with eight heads, where the text feature serves as the query and the final instance-query features serve as keys and values. Dot-product similarity with the instance queries produces the matching logits. Hungarian matching identifies the query correspond-ing to the ground-truth instance, and cross-entropy super-vises this query selection. During inference, the highest-scoring query is transferred to the scene Gaussians through their soft query associations, enabling consistent rendering of the referred instance across views. 
+
+Training and evaluation. During language adaptation, the CLIP encoder and all pretrained USTAG components are frozen, and only the language projection and attention mod-ule (approximately 9.9M parameters) are optimized. We train for 50 epochs on eight GPUs with an effective batch size of 16, using AdamW with a learning rate of 1 × 10 −4, weight decay of 0.05, five epochs of linear warmup, and cosine de-cay. We train on the ScanRefer (Chen, Chang, and Nießner 2020) training split, containing 5,726 referred objects from 561 ScanNet scenes, and evaluate on 564 referring pairs from 141 validation scenes. Each scene is reconstructed from two context views, with two intermediate novel views used for evaluation. We report all-render referring mIoU over both context and novel views. 
+
+## Limitations 
+
+CAGD uses grayscale histogram entropy as a lightweight proxy for local appearance complexity. While effective, histogram-based statistics do not explicitly capture spatial structure or geometry. Future work may explore learnable complexity estimators that jointly integrate appearance, ge-ometric, and semantic cues. USTAG is currently developed primarily for static indoor scenes. Although it demonstrates promising cross-dataset generalization on ScanNet++, its robustness across broader visual domains, outdoor environments, and dynamic scenes remains to be systematically evaluated. In addition, the cur-rent language-guided extension focuses on referring segmen-tation over reconstructed scene instances, while more general open-vocabulary 3D understanding remains an important di-rection for future work. Future research may scale training to more diverse data and extend the unified scene represen-tation toward dynamic reconstruction and open-vocabulary reasoning. 
+
+## Additional Visualization Results 
+
+Figure S1 provides additional qualitative comparisons of novel-view synthesis and depth estimation on ScanNet. For each scene, the odd rows show synthesized RGB images and the even rows show the corresponding depth maps. Com-pared with SIU3R, C3G, pixelSplat, MVSplat, and Glob-alSplat, USTAG produces sharper novel views and cleaner depth predictions that better preserve object boundaries and scene geometry. Figure S2 presents qualitative results for language-guided referring segmentation. USTAG correctly identifies the target instance from the two context views and consistently renders its mask in an unseen novel view. Figure S1: Additional qualitative results on ScanNet. Novel-view synthesis (RGB) and depth estimation comparisons against SIU3R, C3G, pixelSplat, MVSplat, and GlobalSplat. For each scene, the top row shows novel-view synthesis and the bottom row shows depth estimation. Expression Context 1 Context 2 GT Ours 
+
+> there is a square brown armchair. it is the one directly left of a gray trash can.
+> there is a square beige armchair. it is left of a square table.
+> this is a white mini fridge. it is under a green piece of paper.
+> the door is beige with a dark bottom. the door is in the middle of a white wall.
+
+Figure S2: Qualitative results for language-guided referring segmentation on ScanRefer. Each example shows the referring expression, two context views, and the ground-truth and predicted target masks in a held-out novel view. Red and green indicate the ground-truth and predicted target regions, respectively.

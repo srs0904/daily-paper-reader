@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-09</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 12 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 19 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>14</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 06:59:10 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 05:13:04 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>12月8日3D视觉日报：收录12篇，精读与速读各6篇。</p>
-<p>最值得关注的是多视角重建与视角合成、面向动态预测的3D高斯表示，两篇精读均获9.0分。</p>
-<p>建议先从这两篇入手，再按兴趣速览大规模3DGS训练与前馈SDF方向。</p>
+<p>今天共筛选19篇论文，精读14篇、速读5篇，聚焦3D Gaussian Splatting（3DGS）新进展。</p>
+<p>最值得关注的是3DGS表面重建中的三角化引导自适应匹配，以及用稀疏卫星观测支撑城市级生成式建模。</p>
+<p>普通读者可先读这两篇满分推荐，再按兴趣了解高光谱重建、紧凑场景理解与视频修复方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">14 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Unified Multi-view Reconstruction and View Synthesis for Scalable Visual Geometry Learning">Unified Multi-view Reconstruction and View Synthesis for Scalable Visual Geometry Learning</span></li><li><span class="dpr-home-dashboard-paper-title" title="GraLagGS: Physics-Aware Graph Lagrangian Dynamics for Predictive 3D Gaussian Splatting">GraLagGS: Physics-Aware Graph Lagrangian Dynamics for Predictive 3D Gaussian Splatting</span></li><li><span class="dpr-home-dashboard-paper-title" title="GSteeR: Steering Feed-Forward Gaussian Splatting with Ray-Space Gradient Feedback">GSteeR: Steering Feed-Forward Gaussian Splatting with Ray-Space Gradient Feedback</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction">Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction</span></li><li><span class="dpr-home-dashboard-paper-title" title="SparCity: Grounding 3D Generative Priors with Sparse Satellite Observations for Training-Free City-Scale Gaussian Splatting">SparCity: Grounding 3D Generative Priors with Sparse Satellite Observations for Training-Free City-Scale Gaussian Splatting</span></li><li><span class="dpr-home-dashboard-paper-title" title="TTT-Drive: Test-Time Scene Memory for Feed-Forward Dynamic Urban Reconstruction">TTT-Drive: Test-Time Scene Memory for Feed-Forward Dynamic Urban Reconstruction</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>6</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>14</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Frugal-GS: Democratizing Large-Scale 3DGS Training via Locality-Diversity Aware Image Reordering and Attribute-wise Sparse Adam">Frugal-GS: Democratizing Large-Scale 3DGS Training via Locality-Diversity Aware Image Reordering and Attribute-wise Sparse Adam</span></li><li><span class="dpr-home-dashboard-paper-title" title="SDFer: A Feed Forward Signed Distance Function Model">SDFer: A Feed Forward Signed Distance Function Model</span></li><li><span class="dpr-home-dashboard-paper-title" title="StructArt: Dense-to-Structural Representation and Learning for Physical Articulation Inference">StructArt: Dense-to-Structural Representation and Learning for Physical Articulation Inference</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="DAH-GS: Degradation-Aware Hyperspectral Gaussian Splatting from Compressive Spectral Measurements">DAH-GS: Degradation-Aware Hyperspectral Gaussian Splatting from Compressive Spectral Measurements</span></li><li><span class="dpr-home-dashboard-paper-title" title="From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding">From Unified Scene Tokens to Adaptive Gaussians for Compact 3D Reconstruction and Understanding</span></li><li><span class="dpr-home-dashboard-paper-title" title="ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders">ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>6</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">3dgs-nerf <strong>5</strong></span></div>
 </section>
 </div>
 

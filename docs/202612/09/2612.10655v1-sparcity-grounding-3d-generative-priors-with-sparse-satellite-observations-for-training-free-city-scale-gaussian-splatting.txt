@@ -1,0 +1,1079 @@
+SparCity: Grounding 3D Generative Priors with Sparse Satellite Observations
+for Training-Free City-Scale Gaussian Splatting
+Yixiao Wang
+Xuejun Huang
+Yi Wan
+Yongjun Zhang
+School of Remote Sensing and Information Engineering, Wuhan University, Wuhan, China
+wangyx379@whu.edu.cn
+Figure 1. Taking only two sparse satellite images from the IARPA MVS3D benchmark, SparCity reconstructs an approximately 5 km2
+navigable 3D Gaussian Splatting scene; the insets illustrate the city-scale context, vertical facades, and ground-level walkthrough details.
+Abstract
+Reconstructing navigable 3D urban scenes from satellite
+imagery is pivotal for digital twins yet hindered by the ex-
+treme perspective extrapolation of near-nadir orbital views,
+which capture horizontal layouts but leave vertical facades
+heavily foreshortened or occluded. While per-scene opti-
+mization collapses without dense multi-view sequences for
+initialization, feed-forward 3D generative models lack met-
+ric physical grounding, causing elevation drift and dis-
+torted building footprints.
+To resolve this tension, we
+propose SparCity, a training-free framework that steers a
+frozen 3D generative prior with sparse satellite observa-
+tions to reconstruct metric-accurate, city-scale 3D Gaus-
+sian Splatting (3DGS) scenes. SparCity first lifts stereo dig-
+ital surface models (DSMs) into an observation-anchored
+surfel scaffold, establishing a stratified prior that anchors
+observed surface geometry while delineating free space
+and unobserved regions. To complete unobserved regions,
+we design a unified satellite-anchored local routing cross-
+attention mechanism that projects 3D spatial queries to
+image coordinates across structural geometry and appear-
+ance latent generation, strictly anchoring observed rooftops
+to physical satellite pixels while routing auxiliary oblique
+views to guide generative facade completion. Finally, an
+observation-guided residual color calibration step aligns
+decoded Gaussians with source satellite views, eliminat-
+ing generative color drift and restoring authentic radio-
+metric appearance. Extensive evaluations on US3D and
+IARPA benchmarks confirm that SparCity outperforms ex-
+isting satellite reconstruction and 3D generation baselines
+in geometric accuracy and walkthrough realism. Notably,
+with as few as two satellite images, SparCity scales seam-
+lessly to expansive, 5 km2 navigable urban blocks on a sin-
+gle consumer-grade GPU without task-specific training.
+Project page: https://closesensor.github.io/
+SparCity/
+1
+arXiv:2612.10655v1  [cs.CV]  7 Dec 2026
+
+
+1. Introduction
+City-scale 3D scenes with ground-level walkthroughs are
+pivotal for urban planning, simulation, navigation, and ge-
+ographic visualization [31, 36].
+Satellite imagery offers
+a natural source for this scale given its wide-area cover-
+age and calibrated imaging models [23, 31, 34, 51, 54].
+However, near-nadir orbital views capture horizontal lay-
+outs but leave vertical building facades heavily foreshort-
+ened or occluded.
+More critically, in practical satellite
+photogrammetry, acquiring dense multi-view sequences is
+rarely feasible; an urban region is typically represented by
+only two or three registered views, constrained by rigid
+stereo coordination or complex multi-date illumination vari-
+ations [9, 20, 48, 49]. Consequently, reconstructing com-
+plete, geographically faithful 3D scenes supporting walk-
+throughs from such extremely sparse observations remains
+a formidable challenge.
+Existing satellite-based Neural Radiance Fields (NeRF)
+and 3D Gaussian Splatting (3DGS) methods [18, 30] fit
+scene representations to available views using geometric
+or photometric regularization [1, 28, 29, 37, 53]. While
+advanced paradigms incorporate generative refinement to
+synthesize unobserved details, they still fundamentally rely
+on multi-view satellite images for scene initialization and
+iterative updates [19, 23].
+Under sparse inputs, how-
+ever, the initialization becomes incomplete, depriving sub-
+sequent optimization of reliable geometric and photometric
+signals and leading to unstable surfaces, severe structural
+holes, or view-inconsistent artifacts. In parallel, as image-
+conditioned 3D asset generation has rapidly advanced [43],
+recent studies increasingly extend object-level priors to
+large-scene synthesis [26, 46]. Although these models infer
+plausible structures beyond directly observed pixels, rely-
+ing solely on superficial image appearance without explicit
+geographic conditioning fails to guarantee absolute geomet-
+ric fidelity. Consequently, synthesized buildings and terrain
+often drift from physical satellite measurements, yielding
+suboptimal geometric accuracy in sparsely observed areas.
+Therefore, the central challenge is to tightly couple
+sparse physical evidence with generative 3D priors, anchor-
+ing observed surfaces to provide spatial guidance while
+leveraging structural priors to plausibly complete unob-
+served regions.
+To this end, we introduce SparCity, a
+training-free framework that steers a frozen 3D foundation
+model with sparse physical satellite observations for city-
+scale 3D Gaussian Splatting (3DGS). SparCity first con-
+verts an image-derived stereo Digital Surface Model (DSM)
+into an observation-anchored geometric scaffold to pro-
+vide geometric initialization and boundary constraints, from
+which four-directional oblique views are rendered to sup-
+ply unseen facade context.
+Building upon this scaffold,
+we embed a unified satellite-anchored local routing cross-
+attention mechanism directly into the cross-attention lay-
+ers of the frozen TRELLIS model.
+Operating through-
+out Sparse Structure (SS) geometry and Structured Latent
+(SLat) appearance generation, it dynamically projects 3D
+spatial queries to physical image coordinates, strictly an-
+choring observed rooftops to real satellite pixels while rout-
+ing auxiliary oblique views to guide generative facade com-
+pletion. Finally, a satellite-guided residual color calibration
+step aligns decoded Gaussians with source satellite obser-
+vations, eliminating generative color drift and restoring au-
+thentic radiometric appearance.
+We evaluate SparCity on the US3D and IARPA urban
+benchmarks using sparse satellite inputs, with as few as two
+views per region. Extensive experiments demonstrate that
+SparCity outperforms existing satellite reconstruction and
+3D generation baselines in metric elevation accuracy, nadir
+fidelity, and novel-view walkthrough realism. Furthermore,
+anchored in calibrated world coordinates, our framework di-
+rectly merges spatial Gaussian tiles to construct expansive
+city-scale scenes on a single consumer-grade GPU without
+task-specific retraining.
+Our main contributions are summarized as follows:
+• We introduce a task-training-free framework for city-
+scale 3D Gaussian generation, steering a frozen 3D foun-
+dation model with sparse physical satellite observations
+from as few as two views.
+• We propose lifting DSMs into an observation-anchored
+surfel scaffold, establishing a stratified spatial prior that
+provides geometric initialization and physical boundary
+constraints for subsequent 3D generation.
+• We design a satellite-anchored local routing cross-
+attention mechanism directly embedded into the frozen
+generative prior, coordinating 3D spatial queries with
+physical image coordinates to guide both geometry and
+appearance generation.
+2. Related Work
+2.1. Per-scene satellite optimization
+Neural scene representations first brought differentiable
+novel-view synthesis to satellite photogrammetry.
+Sat-
+NeRF and EO-NeRF adapt NeRF [30] to satellite imag-
+ing with RPC cameras, shadow reasoning, and transient
+modeling [28, 29], while SAT-NGP and SatensoRF im-
+prove per-scene fitting efficiency for large satellite foot-
+prints [2, 53].
+Subsequent studies incorporate depth or
+multi-view geometric and semantic constraints to mitigate
+observation sparsity [37, 48]. Explicit Gaussian represen-
+tations have since advanced satellite rendering and surface
+recovery: EOGS adapts 3DGS [18] to satellite image for-
+mation; SatSplat and GU-GS integrate explicit surface ge-
+ometry and normal regularization; and SA-GS models sea-
+sonal appearance variations [1, 8, 18, 35, 44]. To tackle
+unobserved vertical structures, recent pioneers like Skyfall-
+2
+
+
+GS and SatSplatDiff incorporate 2D image diffusion priors
+to refine rendered views, iteratively updating the 3D scene
+to enhance facade appearance rendering [19, 23]. Nonethe-
+less, these optimization-based frameworks fundamentally
+rely on sufficiently rich multi-view sequences for reliable
+geometric initialization. In practical scenarios with sparse
+satellite views, severe nadir bias fails to establish depend-
+able initial geometry, depriving the subsequent generative
+refinement of reliable geometric and photometric guidance
+and inevitably resulting in structural voids, distorted fa-
+cades, or optimization divergence.
+2.2. Sparse-view Gaussian reconstruction
+Generalizable satellite reconstruction amortizes scene pre-
+diction across training regions, avoiding prolonged op-
+timization at each target site.
+rpcPRF first constructs
+an RPC-aware multiplane radiance field from single or
+sparse satellite views [52]. For Gaussian representations,
+SkySplat embeds RPC geometry into feed-forward multi-
+temporal satellite-to-GS reconstruction, and SatSurfGS pre-
+dicts 2D Gaussian surfaces via confidence-aware multi-
+view fusion [6, 15]. SkySplat-OV extends this line to open-
+vocabulary scene understanding by learning language-
+aware Gaussians from sparse satellite views [16].
+Be-
+cause these generalizable models are trained exclusively on
+overhead satellite acquisitions, the resulting 3D Gaussians
+achieve commendable rendering fidelity and depth accu-
+racy from nadiral viewpoints. However, lacking explicit su-
+pervision from oblique angles and vertical structures, they
+exhibit poor multi-view geometric consistency and severe
+structural degradation when synthesizing views deviating
+from nadir.
+In contrast, SparCity grounds a frozen 3D
+generative prior with real physical satellite observations to
+plausibly complete these unobserved facade regions, rout-
+ing physical evidence to geographically corresponding la-
+tent queries to safeguard cross-view geometric coherence.
+2.3. Generative-driven city reconstruction
+General-purpose 3D foundation models, such as TREL-
+LIS and TRELLIS.2, provide powerful generative priors
+through structured latent spaces for scalable 3D genera-
+tion [42, 43]. Building upon these priors, EvoScene and
+Extend3D compose or spatially extend locally generated
+content to synthesize larger scenes without task-specific re-
+training [46, 55], while EarthCrafter explores geographic-
+scale generation with dual-sparse latent diffusion [26]. To
+specialize generative models for urban reconstruction, sev-
+eral frameworks train task-specific networks to predict
+city geometry or appearance from satellite conditions [12–
+14, 25, 27, 32, 38, 39, 41, 45]. For instance, From Or-
+bit to Ground [47] combines a 2.5D geometric represen-
+tation with a separate 2D image texture restoration net-
+work. However, such task-specific paradigms require sub-
+stantial domain training data and computational resources,
+whereas unconstrained 3D generative priors fail to guaran-
+tee true geographic metric fidelity when deployed on real
+satellite measurements. In contrast to heavy task-specific
+training or naive image conditioning, SparCity establishes
+an observation-guided, training-free paradigm.
+By con-
+structing an observation-anchored surfel scaffold and em-
+bedding local routing cross-attention directly into a frozen
+3D foundation model, SparCity actively constrains gener-
+ative completion with physical measurements, achieving
+metric-accurate geometry and view-consistent 3DGS walk-
+throughs.
+3. Method
+We consider a geographic region observed by N
+= 2
+sparse satellite RGB images Ij with rational polynomial
+coefficient (RPC) camera models Rj (j = 1, 2). An al-
+gorithmic Digital Surface Model (DSM) H is computed
+from these stereo observations. Our goal is to reconstruct
+a world-referenced 3D Gaussian Splatting (3DGS) scene
+that supports both metric elevation mapping and realistic
+novel-view synthesis. As summarized in Fig. 2, SparCity
+realizes this through an observation-guided, training-free
+pipeline: we first construct an observation-anchored surfel
+scaffold with spatial zoning (Sec. 3.1); then steer a frozen
+3D foundation model via satellite-anchored local routing
+cross-attention across geometry and appearance generation
+(Sec. 3.2); and finally apply a satellite-guided residual color
+calibration for seamless scene export (Sec. 3.3).
+3.1. Observation-anchored geometric scaffold
+While
+scene-level
+3D
+generative
+models
+like
+EvoScene [55], Extend3D [46], and recent multi-view
+extension paradigms [24] demonstrate impressive synthesis
+capabilities, directly applying their unconstrained spatial
+priors to sparse satellite observations causes severe ge-
+ometric degradation, as nadir views lack vertical facade
+evidence.
+To regularize this ill-posed problem, our key
+insight is to ground the generative prior with an explicit
+physical scaffold. We first obtain a stereo-matched DSM H
+on a regular 2D grid using the open-source S2P pipeline [7]
+equipped with FoundationStereo [40], along with a binary
+mask M marking valid cells.
+Alternatively, H can be
+obtained from other dense matching algorithms or LiDAR
+point clouds. More details are provided in Supplementary
+Material A.1. We then lift this 2.5D DSM into a 3D surfel
+(surface element) scaffold, establishing a stratified spatial
+prior over observed surfaces (Ωsurf), the free-space domain
+(Ωfree), and unobserved regions (Ωunk).
+At each cell k on the DSM grid, the ground coordinates
+(xk, yk) and height Hk define a 3D surfel centered at pk =
+(xk, yk, Hk). In locally smooth regions, its normal nk is
+computed from the height gradients, forming the observed
+3
+
+
+Sparse Satellite
+Observations
+Image-Derived DSM
+Observation-Anchored
+Stratified Scaffold
+Surfel Cutaway
+3D Surfel Scaffold
+Training-Free Generative 
+Prior ( TRELLIS    )
+Satellite Anchor
+4-Dir Oblique Views
+Satellite-Anchored Local 
+Routing Cross-Attention (Sec. 3.2)  
+SS
+DiT
+Block
+Decoded Voxels
+Decoded GS
+City-Scale
+Gaussian Scene
+Satellite-Aligned 
+Local 3DGS
+City-Scale 
+Merged Scene
+Tile
+Merging
+SLat
+DiT
+Block
+Render
+4-Dir Views
+3D Query
+qx
+Satellite Anchor
+( Ksat ,  Vsat )
+Oblique Views
+( Kobl , Vobl )
+Stereo Matching
+(a)
+(b)
+(c)
+(d)
+Lift DSM
+to 3D
+Geometric 
+Init
+Ωunk:
+Unobserved Facade 
+(Eq. 4)
+Ωsurf:
+Observed Surface 
+(Eq. 2)
+Color 
+Calibration
+Figure 2. Overview of SparCity. Sparse satellite images and a stereo DSM form an observation-anchored surfel scaffold. Local routing
+cross-attention guides a frozen TRELLIS prior to complete unobserved facades, while residual color calibration aligns the decoded Gaus-
+sians with the source images for city-scale rendering.
+surface domain Ωsurf:
+nk =
+(−∂xHk, −∂yHk, 1)
+∥(−∂xHk, −∂yHk, 1)∥2
+,
+(1)
+Ωsurf = {(pk, nk) | Mk = 1},
+(2)
+where ∂xHk and ∂yHk denote local horizontal gradients
+and Mk = 1 indicates a reliable stereo match. Because
+nk always has a positive vertical component, Ωsurf captures
+top-down observed overhead surfaces.
+To avoid smoothing artifacts across sharp height discon-
+tinuities (e.g., building drop-offs), gradients are restricted to
+continuous patches, and vertical surfels are injected to seal
+elevation drops between adjacent surfaces. Since vertical
+walls suffer severe foreshortening or occlusion from near-
+nadir orbits, they constitute the unobserved facade domain
+Ωunk:
+ne =
+(xl −xk, yl −yk, 0)
+∥(xl −xk, yl −yk, 0)∥2
+,
+(3)
+Ωunk = {(pe, ne) | (k, l) ∈E, z ∈[Hl, Hk]},
+(4)
+where E indexes adjacent cell pairs across height disconti-
+nuities from higher cell k to lower cell l, pe = (¯xe, ¯ye, z)
+denotes vertical boundary points at the cell-pair midpoint
+sampled at the grid resolution, and ne is the outward hori-
+zontal unit normal. Together, S(H) = Ωsurf ∪Ωunk forms
+the complete scaffold, while the empty volume above valid
+DSM surfaces defines the free-space domain Ωfree along un-
+obstructed sightlines. In the subsequent generative stages,
+S(H) provides geometric initialization for Sparse Struc-
+ture generation, while Ωsurf anchors absolute overhead el-
+evations. Within this envelope, Ωunk bounds the vertical re-
+gions where the frozen 3D prior completes missing facades,
+and Ωfree suppresses floating hallucinations. Finally, fol-
+lowing the render-and-edit step used in Skyfall-GS [23], we
+render four-directional orbiting oblique views at a 45◦de-
+pression angle from this geometric scaffold and refine them
+with FLUX.1-dev-based FlowEdit [3, 21] to add plausible,
+natural-looking texture details. The refined views provide
+auxiliary facade cues for the subsequent routing mecha-
+nism. More details are provided in Supplementary Material
+A.1 and A.2.
+3.2. Satellite-anchored local routing cross-attention
+Sparse satellite images provide reliable physical evidence
+only where their near-nadir rays intersect the scene, whereas
+auxiliary oblique views describe the vertical surfaces those
+rays miss. Naively concatenating these conditions or glob-
+ally averaging attention outputs fails to capture this underly-
+ing geographic correspondence, as a latent token might at-
+tend to distant, unrelated pixels. We resolve this by making
+spatial correspondence mathematically explicit inside every
+routed cross-attention layer. Inspired by logit-level atten-
+tion biases in language modeling [33] and spatially mod-
+ulated visual cross-attention [11], we add an observation-
+derived bias to every image cross-attention layer of the
+frozen TRELLIS SS and SLat flows while retaining their
+pretrained projections.
+4
+
+
+Figure 3. Qualitative comparison on JAX 020, JAX 068, OMA 315, and IARPA 002.
+Let qx be the feature of the frozen TRELLIS latent to-
+ken at world position x within the SS or SLat stream. The
+token’s voxel-grid location is mapped to x using the gen-
+eration block’s geographic origin and voxel spacing. The
+image encoder extracts features from both satellite observa-
+tions and auxiliary oblique views, from which the original
+cross-attention projections form keys K and values V. To
+establish physical grounding, we project the 3D position x
+to the 2D coordinate ˜πv(x) on each view v using its respec-
+tive camera model.
+Instead of global attention, only a local, geometrically
+admissible neighborhood contributes to the query. For a
+patch coordinate u in view v, we define a spatial attention
+bias bv,u(x) by
+bv,u(x) = −∥u −˜πv(x)∥2
+2
+2σ2v(x)
++ log mv,u(x),
+(5)
+where σv(x) represents the projected footprint of the query,
+and mv,u(x) masks patches outside the valid support. The
+footprint follows the voxel size and the projection scale of
+each view. The final cross-attention output ˆqx is given by
+ˆqx = Softmax
+qxK⊤
+√
+d
++ b(x)
+
+V.
+(6)
+This mechanism dynamically routes 3D queries to geo-
+graphically corresponding image evidence.
+More details
+are provided in Supplementary Material A.3. Real satel-
+lite pixels strictly anchor observed rooftops, while auxiliary
+oblique views guide the synthesis of missing facades. The
+routed attention responses shape the SS and SLat latents,
+which the frozen voxel and 3DGS decoders turn into co-
+herent geometry and natural, detailed appearance, respec-
+tively. Through this explicit routing, SparCity steers 3D
+generation to produce metric-accurate geometries and view-
+consistent appearances, effectively bridging physical mea-
+surement with the generative prior.
+3.3. Observation-guided residual color calibration
+While the structured-latent decoding yields 3D Gaussians
+with coherent geometry, the reconstructed colors often ex-
+hibit generative drifts deviating from source radiometric
+properties. To reconcile generated appearance with phys-
+ical observations without overwriting generative local de-
+tails, we introduce an observation-guided residual color cal-
+ibration step.
+For each tile t, we model the radiometric correction as
+a spatially varying field Tt = (gt, bt), comprising gain gt
+and bias bt factors defined over the horizontal scene coordi-
+nates. For a Gaussian i with decoded base color ci at world
+position xi, the calibrated color ˜ci is computed as:
+˜ci = gt(xxy
+i , ℓi) ⊙ci + bt(xxy
+i , ℓi),
+(7)
+where xxy
+i
+denotes the horizontal position, ℓi is the decoded
+luminance of ci, and ⊙denotes channel-wise multiplica-
+tion. To solve for Tt, we minimize the photometric residual
+error against the physical satellite observations Ij within
+the valid tile support Pj,t:
+Lsat(Tt) =
+N
+X
+j=1
+Ep∈Pj,t
+ˆIj(p; Tt) −Ij(p)
+
+1,
+(8)
+5
+
+
+Figure 4. DSM comparison on JAX 022, OMA 212, IARPA 001,
+and IARPA 003.
+where ˆIj is the rendered image with calibrated colors {˜ci}.
+Since Tt is optimized over satellite observations, it implic-
+itly captures the spatial radiometric tendencies of the input
+data. This lightweight residual optimization preserves the
+high-frequency generative details while globally aligning
+the scene’s color distribution with the physical source, en-
+suring seamless cross-tile appearance consistency essential
+for expansive urban walkthroughs.
+4. Experiments
+4.1. Experimental setup
+Datasets. We evaluate our framework across 11 diverse
+urban regions spanning two satellite benchmarks. We test
+five Jacksonville scenes (JAX 020, 022, 068, 070, and
+113) and three Omaha scenes (OMA 212, 278, and 315)
+from the US3D benchmark [5], covering varied residential
+and commercial layouts. For broader geographical evalu-
+ation, we include three urban scenes (001–003) from the
+Intelligence Advanced Research Projects Activity (IARPA)
+dataset within the MVS3D benchmark [4], following the
+evaluation protocols of EOGS [1] and SkySplat [15]. The
+IARPA scenes present complex, non-gridded structures that
+challenge geometric generalization. Both benchmarks pro-
+vide airborne LiDAR DSM ground truth for metric-height
+evaluation.
+Evaluation metrics. For 3D geometry, we rasterize the
+expected depth of reconstructed Gaussians onto the refer-
+ence grid, reporting MAE and PAG2.5 [10] against LiDAR
+DSMs. For overhead visual fidelity, we evaluate novel-view
+synthesis over three held-out satellite views using PSNR
+and LPIPS [50]. To evaluate facade synthesis, we collect
+eight camera-matched Google Earth Studio views per scene
+at 45◦azimuth intervals and ∼40◦elevation, computing
+CLIP-FID [22] and CMMD [17] against these exported im-
+ages to verify the structural and textural plausibility of fa-
+cades.
+Experimental implementation. We compare two re-
+construction methods, Skyfall-GS [23] and SkySplat [15],
+with two large-scale 3D scene generation methods, Ex-
+tend3D [46] and EarthCrafter [26].
+These competitors
+represent scene-specific optimization, feed-forward satel-
+lite regression, and generative scene synthesis under sparse
+satellite observations. To benchmark under realistic sparse
+observations, both SparCity and Skyfall-GS strictly take
+two RPC-calibrated satellite views as inputs, whereas
+SkySplat follows the author’s native three-view protocol.
+For SparCity, the algorithmic input DSM is computed
+from these two satellite views using the open-source S2P
+pipeline [7] incorporating the foundation model Founda-
+tionStereo [40] as its dense matching module; because
+EarthCrafter requires RGB-D inputs without a native satel-
+lite depth estimator, we equip it with this identical stereo-
+derived DSM as its depth channel for fair comparison. Ex-
+tend3D’s local poses are back-projected into world geo-
+graphic coordinates using the input RPCs before metric
+evaluation. All experiments run on a single consumer-grade
+NVIDIA GeForce RTX 4090 GPU. Due to memory con-
+straints, SparCity, Extend3D, and EarthCrafter infer over
+280×280 m geographic tiles and merge outputs in world co-
+ordinates, whereas SkySplat operates on its native 256×256
+image tiles [15] and Skyfall-GS optimizes full scenes. More
+details are provided in Supplementary Material B.
+4.2. Main results
+Table 1 summarizes our quantitative performance across all
+11 urban regions, with qualitative comparisons illustrated in
+Figures 3 and 4. SparCity outperforms existing paradigms
+on nearly all evaluation metrics, delivering leading metric
+elevation accuracy, overhead visual fidelity, and ground-
+level facade realism.
+In geometric accuracy evaluated against airborne LiDAR
+DSM ground truth, SparCity demonstrates superior surface
+fidelity over satellite-specific and generative baselines. This
+performance gap stems from fundamental differences in
+geometric regularization under sparse orbital observations.
+Skyfall-GS is hindered by poor structural initialization un-
+der sparse inputs, causing subsequent iterative diffusion re-
+finement to diverge and culminating in catastrophic geomet-
+ric collapse. While SkySplat recovers nadir depths reason-
+ably well, its supervision is strictly confined to overhead
+satellite acquisitions; consequently, it fails to achieve sta-
+ble multi-view consistency, leaving hollow building struc-
+tures and irregular surfaces. The training-free Extend3D re-
+lies excessively on test-time optimization and easily overfits
+to overhead satellite images and relative depth estimations,
+which distorts local building geometry and blurs vertical fa-
+cade details. Meanwhile, EarthCrafter operates as a purely
+data-driven generative prior whose generalization capabil-
+ity is inherently bounded by its training domain, leading
+6
+
+
+Table 1. Mean results across 11 regions. Geometry uses LiDAR Ground Truth DSMs; Satellite rendering is evaluated on held-out satellite
+views, while oblique rendering uses Google Earth Studio (GES) references. PAG2.5 counts predictions within 2.5 m. CLIP-FID and
+CMMD use Google Earth oblique references. Best and second-best results have pale red and orange backgrounds, respectively.
+Method
+Geometry
+Satellite rendering
+Oblique rendering
+MAE (m)↓
+PAG2.5 (%)↑
+PSNR (dB)↑
+LPIPS↓
+CLIP-FID↓
+CMMD↓
+Skyfall-GS (ECCV’26)
+17.125
+8.98
+15.577
+0.487
+34.531
+2.367
+SkySplat (AAAI’26)
+3.213
+56.14
+12.181
+0.462
+52.961
+2.820
+EarthCrafter (AAAI’26)
+2.835
+62.46
+17.188
+0.453
+38.528
+2.099
+Extend3D (CVPR’26)
+4.851
+40.55
+17.080
+0.406
+22.644
+2.100
+SparCity (ours)
+2.537
+67.54
+18.503
+0.313
+22.959
+1.226
+Figure 5. Component ablations under a shared oblique camera.
+Table 2. Component ablation. Best results are shown in bold.
+Variant
+MAE (m)↓
+PAG2.5 (%)↑
+PSNR (dB)↑
+LPIPS↓
+CLIP-FID↓
+CMMD↓
+DSM only
+3.091
+59.87
+\
+\
+\
+\
+w/o Surfel Scaffold
+2.946
+61.05
+18.394
+0.334
+23.625
+1.714
+w/o Local Routing
+2.751
+63.89
+18.497
+0.322
+26.681
+1.955
+w/o Oblique Views
+2.649
+66.43
+18.486
+0.316
+23.527
+1.487
+w/o Color Calibration
+2.537
+67.54
+13.389
+0.455
+30.348
+3.915
+Full SparCity
+2.537
+67.54
+18.503
+0.313
+22.959
+1.226
+to softened structural boundaries and inaccurate facade ex-
+tents.
+In contrast, SparCity tightly couples the generative prior
+with physical constraints by anchoring the initial structure
+to the surfel scaffold and modifying the standard cross-
+attention layers of the frozen TRELLIS backbone with
+local spatial routing.
+This design anchors absolute ge-
+Figure 6. Multi-view condition comparison.
+ometry while enabling watertight completion. Regarding
+novel-view synthesis, SparCity delivers the highest over-
+head PSNR and perceptual quality, while achieving the best
+CMMD for oblique facade synthesis. The overhead fidelity
+benefits directly from our color calibration, which resolves
+domain-induced radiometric drift without suppressing fine
+surface details. For ground-level walkthrough views, com-
+peting baselines either produce severe structural tearing or
+suffer from excessive over-smoothing.
+SparCity circum-
+vents these artifacts through localized attention routing,
+which selectively directs auxiliary oblique observations into
+vertical latent queries while anchoring rooftops to verified
+orbital pixels. As shown in the qualitative comparisons, this
+explicit correspondence yields clean architectural contours
+and structurally sound facades. Fig. 1 shows an approxi-
+mately 5 km2 city scene reconstructed from two views by
+generating local tiles sequentially and merging calibrated
+Gaussians in world coordinates. Per-scene results and addi-
+tional comparisons are provided in Supplementary Material
+D.1 and D.2.
+4.3. Ablation studies
+We conduct comprehensive ablation studies to validate the
+necessity and individual mechanisms of our key designs.
+7
+
+
+Additional ablation results are provided in Supplementary
+Material C.
+Component ablation. Table 2 and Figure 5 evaluate
+the constituent modules of our framework. Replacing our
+observation-anchored surfel scaffold with raw DSM point
+coordinates leads to significant degradation in elevation ac-
+curacy and surface hit rates.
+Without explicitly defined
+free-space boundaries and unobserved vertical envelopes,
+the generative model lacks structural bounding constraints,
+resulting in floating artifacts and eroded building steps.
+Notably, Full SparCity consistently outperforms the stereo
+DSM input itself. This improvement demonstrates that the
+surfel scaffold provides a topologically sound initial enve-
+lope, enabling the frozen TRELLIS foundation model to
+leverage its strong generative prior for multi-view consis-
+tent structural completion. Furthermore, discarding the spa-
+tial routing mechanism and directly applying view-wise av-
+eraging to multi-view conditions reverts the framework to
+the view-wise average variant in Table 3, which indepen-
+dently aggregates feature representations across views. This
+naive averaging smooths away high-frequency geometric
+gradients and erodes sharp architectural edges, causing no-
+ticeable geometric and perceptual degradation across novel
+views. Omitting auxiliary oblique views preserves basic
+Table 3. Multi-view conditioning ablation.
+Fusion
+MAE (m)↓PAG2.5 (%)↑PSNR (dB)↑LPIPS↓CLIP-FID↓CMMD↓
+Token Concat.
+2.683
+66.19
+18.500
+0.317
+24.784
+1.429
+View-wise Avg.
+2.751
+63.89
+18.497
+0.322
+26.681
+1.955
+Routed (ours)
+2.537
+67.54
+18.503
+0.313
+22.959
+1.226
+building silhouettes but deprives vertical queries of crucial
+oblique assistance, yielding repetitive facade textures and
+unstable geometric consistency. Finally, bypassing residual
+color calibration leaves geometric metrics intact while caus-
+ing an immediate collapse in overhead rendering fidelity,
+proving that this lightweight adjustment effectively recti-
+fies generative color drift while remaining strictly decou-
+pled from structural synthesis.
+Multi-view conditioning ablation. Table 3 and Fig-
+ure 6 further examine multi-view feature integration strate-
+gies within the generative stream. As analyzed above, stan-
+dard token concatenation feeds all view tokens indiscrim-
+inately into TRELLIS’s native global cross-attention lay-
+ers, inducing cross-view feature bleeding that manifests as
+blurred boundaries and inconsistent facade textures. View-
+wise averaging independently samples latent representa-
+tions and smooths away high-frequency geometric gradi-
+ents, eroding sharp architectural edges.
+In contrast, our
+satellite-anchored local routing mechanism establishes ex-
+plicit geometric projection bounds for both satellite and
+oblique tokens, achieving the optimal balance between met-
+ric geometric precision and photorealistic visual consis-
+tency.
+5. Conclusion
+We have introduced SparCity for reconstructing city-scale
+3D Gaussian scenes from sparse satellite stereo pairs. By
+pairing a surfel scaffold with projection-routed attention in-
+side a frozen 3D foundation model, the approach grounds
+observed overhead surfaces in physical coordinates while
+synthesizing plausible vertical facades.
+Evaluations on
+US3D and IARPA benchmarks confirm clear gains in metric
+elevation and oblique visual quality over both optimization
+and unconstrained generative baselines. Since the pipeline
+still relies on an algorithmic DSM, deriving geometric rep-
+resentations with absolute elevation directly from raw im-
+agery and generative models remains a key direction to
+eliminate multi-stage dependencies.
+8
+
+
+References
+[1] Luca Savant Aira, Gabriele Facciolo, and Thibaud Ehret.
+Gaussian splatting for efficient satellite image photogram-
+metry. In 2025 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 5959–5969. IEEE,
+2025. 2, 6
+[2] Camille Billouard, Dawa Derksen, Emmanuelle Sarrazin,
+and Bruno Vallet.
+Sat-ngp: Unleashing neural graphics
+primitives for fast relightable transient-free 3d reconstruction
+from satellite imagery. In IGARSS 2024-2024 IEEE Inter-
+national Geoscience and Remote Sensing Symposium, pages
+8749–8753. IEEE, 2024. 2
+[3] Black Forest Labs. FLUX.1 [dev]. Model card, Hugging
+Face, 2024. 4
+[4] Marc Bosch, Zachary Kurtz, Shea Hagstrom, and Myron
+Brown. A multiple view stereo benchmark for satellite im-
+agery. In 2016 IEEE Applied Imagery Pattern Recognition
+Workshop (AIPR), pages 1–9, 2016. 6
+[5] Marc Bosch, Kevin Foster, Gordon Christie, Sean Wang,
+Gregory D. Hager, and Myron Brown. Semantic stereo for
+incidental satellite images. In 2019 IEEE Winter Conference
+on Applications of Computer Vision (WACV), pages 1524–
+1532, 2019. 6
+[6] Min Chen, Wei Guo, Bin Wang, Wen Li, Tong Fang, Jinbo
+Zhang, Junqi Zhao, Hong Kuang, Han Hu, Xuming Ge,
+Qing Zhu, and Bo Xu. SatSurfGS: Generalizable 2D gaus-
+sian splatting for sparse-view satellite surface reconstruction.
+arXiv preprint arXiv:2605.07181, 2026. 3
+[7] C. de Franchis, E. Meinhardt-Llopis, J. Michel, J.-M. Morel,
+and G. Facciolo. An automatic and modular stereo pipeline
+for pushbroom images. In ISPRS Annals of the Photogram-
+metry, Remote Sensing and Spatial Information Sciences,
+pages 49–56, 2014. 3, 6
+[8] Bin Ding, Junyuan Liu, Xiaoran Yin, Zi Yang, Yunfeng Luo,
+and Daijun Zhang. GU-GS: Gaussian splatting-based geom-
+etry refinement and uncertainty-aware learning method for
+DSM generation from satellite imagery. IEEE Transactions
+on Geoscience and Remote Sensing, 64:1–15, 2026. 2
+[9] Gabriele Facciolo, Carlo De Franchis, and Enric Meinhardt-
+Llopis. Automatic 3d reconstruction from multi-date satel-
+lite images. In 2017 IEEE Conference on Computer Vision
+and Pattern Recognition Workshops (CVPRW), pages 1542–
+1551. IEEE, 2017. 2
+[10] Jian Gao, Jin Liu, and Shunping Ji. A general deep learn-
+ing based framework for 3D reconstruction from multi-view
+stereo satellite images. ISPRS Journal of Photogrammetry
+and Remote Sensing, 195:446–461, 2023. 6
+[11] Peng Gao, Minghang Zheng, Xiaogang Wang, Jifeng Dai,
+and Hongsheng Li. Fast convergence of DETR with spatially
+modulated co-attention.
+In Proceedings of the IEEE/CVF
+International Conference on Computer Vision (ICCV), pages
+3621–3630, 2021. 4
+[12] Zhonghua Hu, Xinyi Liu, Yi Wan, Zhi Zheng, Xuejun
+Huang, Zhi Gao, and Yongjun Zhang.
+3d reconstruction
+from a single satellite image via iterative rgb-d completion.
+IEEE Journal of Selected Topics in Applied Earth Observa-
+tions and Remote Sensing, 2026. 3
+[13] Tongyan Hua, Lutao Jiang, Ying-Cong Chen, and Wufan
+Zhao. Sat2City: 3D city generation from a single satellite
+image with cascaded latent diffusion. In ICCV, 2025.
+[14] Tongyan Hua,
+Dongli Wu,
+Jinjing Zhu,
+Yinrui Ren,
+Zhongcheng Hong, Ying-Cong Chen, Hui Xiong, and Wu-
+fan Zhao. Sat2city v2: Native 3d city asset generation from
+a single satellite image. arXiv preprint arXiv:2606.24138,
+2026. 3
+[15] Xuejun Huang, Xinyi Liu, Yi Wan, Zhi Zheng, Bin Zhang,
+Mingtao Xiong, Yingying Pei, and Yongjun Zhang. SkyS-
+plat:
+Generalizable 3D gaussian splatting from multi-
+temporal sparse satellite images. In AAAI, 2026. 3, 6
+[16] Xuejun Huang, Yi Wan, Lei Yu, Xinyi Liu, Zhi Zheng, Bin
+Zhang, Yingying Pei, Yi Liu, Changjun Zhu, Yi Liu, et al.
+Skysplat-ov: Generalizable language gaussian splatting for
+open-vocabulary scene understanding from sparse satellite
+views. In European Conference on Computer Vision, pages
+151–168. Springer, 2026. 3
+[17] Sadeep Jayasumana, Srikumar Ramalingam, Andreas Veit,
+Daniel Glasner, Ayan Chakrabarti, and Sanjiv Kumar. Re-
+thinking FID: Towards a better evaluation metric for image
+generation.
+In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+9307–9315, 2024. 6
+[18] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+George Drettakis, et al. 3d gaussian splatting for real-time
+radiance field rendering. ACM Trans. Graph., 42(4):139–1,
+2023. 2
+[19] Jiyong Kim, Shuang Song, and Rongjun Qin.
+Sat-
+SplatDiff: Geometry-preserving generative refinement for
+high-fidelity satellite gaussian splatting.
+arXiv preprint
+arXiv:2606.27223, 2026. 2, 3
+[20] Thomas Krauß, Pablo d’Angelo, and Lorenz Wendt. Cross-
+track satellite stereo for 3d modelling of urban areas. Euro-
+pean Journal of Remote Sensing, 52(sup2):89–98, 2019. 2
+[21] Vladimir
+Kulikov,
+Matan
+Kleiner,
+Inbar
+Huberman-
+Spiegelglas, and Tomer Michaeli.
+FlowEdit: Inversion-
+free text-based editing using pre-trained flow models.
+In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 19721–19730, 2025. 4
+[22] Tuomas Kynk¨a¨anniemi, Tero Karras, Miika Aittala, Timo
+Aila, and Jaakko Lehtinen. The role of ImageNet classes
+in Fr´echet Inception Distance, 2022. 6
+[23] Jie-Ying Lee, Yi-Ruei Liu, Shr-Ruei Tsai, Wei-Cheng
+Chang,
+Chung-Ho Wu,
+Jiewen Chan,
+Zhenjun Zhao,
+Chieh Hubert Lin, and Yu-Lun Liu. Skyfall-GS: Synthesiz-
+ing immersive 3D urban scenes from satellite imagery. In
+ECCV, 2026. 2, 3, 4, 6
+[24] SangEun Lee, Wonseok Chae, Hoyoung Yoo, Geunyong
+Kim, NackWoo Kim, and Hyeonjin Kim. Scaling 3D gen-
+erative priors to large-scale scene meshes from multi-view
+images. arXiv preprint arXiv:2609.06385, 2026. 3
+[25] Zuoyue Li, Zhenqiang Li, Zhaopeng Cui, Marc Pollefeys,
+and Martin R. Oswald. Sat2Scene: 3D urban scene gener-
+ation from satellite images with diffusion. In CVPR, 2024.
+3
+9
+
+
+[26] Shang Liu, Chenjie Cao, Chaohui Yu, Wen Qian, Jing Wang,
+and Fan Wang. EarthCrafter: Scalable 3D earth generation
+via dual-sparse latent diffusion. In AAAI, 2026. 2, 3, 6
+[27] Keyang Lu, Sifan Zhou, Hongbin Xu, Gang Xu, Zhifei Yang,
+Yikai Wang, Zhen Xiao, Jieyi Long, and Ming Li. Yo’city:
+Personalized and boundless 3d realistic city scene generation
+via self-critic expansion. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+pages 3219–3230, 2026. 3
+[28] Roger Mar´ı, Gabriele Facciolo, and Thibaud Ehret.
+Sat-
+nerf: Learning multi-view satellite photogrammetry with
+transient objects and shadow modeling using rpc cameras.
+In 2022 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition Workshops (CVPRW), pages 1310–1320.
+IEEE, 2022. 2
+[29] Roger Mar´ı, Gabriele Facciolo, and Thibaud Ehret. Multi-
+date earth observation NeRF: The detail is in the shadows.
+In CVPR, pages 2035–2044, 2023. 2
+[30] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2021.
+2
+[31] Ming Qian, Tianjian Ouyang, Mingchao Sun, Zijian Wang,
+Jincheng Xiong, Jiarong Han, Yongchang Zhang, Jiawei
+Zhang, Xu Wang, Yu Liu, et al. Abot-earth 0.5: Genera-
+tive 3d earth model. arXiv preprint arXiv:2606.09967, 2026.
+2
+[32] Ming Qian, Zimin Xia, Changkun Liu, Shuailei Ma, Wen
+Wang, Zeran Ke, Bin Tan, Hang Zhang, and Gui-Song
+Xia.
+Sat3dgen:
+Comprehensive street-level 3d scene
+generation from single satellite image.
+arXiv preprint
+arXiv:2605.14984, 2026. 3
+[33] Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee,
+Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, and
+Peter J. Liu. Exploring the limits of transfer learning with a
+unified text-to-text transformer. Journal of Machine Learn-
+ing Research, 21(140):1–67, 2020. 4
+[34] Ewelina Rupnik, Marc Pierrot-Deseilligny, and Arthur De-
+lorme. 3d reconstruction from multi-view vhr-satellite im-
+ages in micmac. ISPRS Journal of Photogrammetry and Re-
+mote Sensing, 139:201–211, 2018. 2
+[35] Shuang Song, Jiyong Kim, and Rongjun Qin. Satsplat: Ge-
+ometrically accurate gaussian splatting for satellite imagery.
+Photogrammetric Engineering & Remote Sensing, 2026. 2
+[36] Rudi Stouffs. Virtual 3d city models, 2022. 2
+[37] Wenbo Sun, Zhi Gao, Yanzhang Li, and Jun Zhu. Neural
+radiance fields for sparse satellite images leveraging seman-
+tic and geometry consistency. IEEE Transactions on Geo-
+science and Remote Sensing, 63:1–16, 2025. 2
+[38] Xinliang Wang, Yijie Kang, Zhenyu Wu, and Yifeng Shi.
+Sat2realcity: Geometry-aware and appearance-controllable
+3d urban generation from satellite imagery. arXiv preprint
+arXiv:2511.11470, 2025. 3
+[39] Maximiliano Wardle and A Ryo Koblitz. Kodama: Multi-
+modal digital twin reconstruction for urban rf propagation
+modelling. arXiv preprint arXiv:2609.07298, 2026. 3
+[40] Bowen Wen, Matthew Trepte, Joseph Aribido, Jan Kautz,
+Orazio Gallo, and Stan Birchfield. FoundationStereo: Zero-
+shot stereo matching. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+5249–5260, 2025. 3, 6
+[41] Dongli Wu, Zhuoxiao Li, Tongyan Hua, Yinrui Ren, Xi-
+aobao Wei, Rongjun Qin, and Wufan Zhao. Feed-forward
+gaussian splatting from sparse aerial views. arXiv preprint
+arXiv:2605.19949, 2026. 3
+[42] Jianfeng Xiang, Zelong Lv, Sicheng Xu, Yu Deng, Ruicheng
+Wang, Bowen Zhang, Dong Chen, Xin Tong, and Jiaolong
+Yang. Structured 3D latents for scalable and versatile 3D
+generation. In CVPR, 2025. 3
+[43] Jianfeng Xiang, Xiaoxue Chen, Sicheng Xu, Ruicheng
+Wang, Zelong Lv, Yu Deng, Hongyuan Zhu, Yue Dong, Hao
+Zhao, Nicholas Jing Yuan, and Jiaolong Yang. Native and
+compact structured latents for 3D generation. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 14419–14429, 2026. 2,
+3
+[44] Yihang Xu and Qiulei Dong. SA-GS: Season-aware affine
+3D gaussian splatting for satellite image rendering. ISPRS
+Journal of Photogrammetry and Remote Sensing, 236:474–
+486, 2026. 2
+[45] Xingbo Yao, Xuanmin Wang, and Hui Xiong. CitySculpt:
+3D city generation from satellite imagery with UV diffusion.
+In ACM International Conference on Multimedia, 2025. 3
+[46] Seungwoo Yoon, Jinmo Kim, and Jaesik Park. Extend3D:
+Town-scale 3D generation. In CVPR, 2026. 2, 3, 6
+[47] Fei Yu, Yu Liu, Luyang Tang, Mingchao Sun, Zengye Ge,
+Rui Bu, Yuchao Jin, Haisen Zhao, He Sun, Yangyan Li, Mu
+Xu, Wenzheng Chen, and Baoquan Chen.
+From orbit to
+ground: Generative city photogrammetry from extreme off-
+nadir satellite images. In CVPR, 2026. 3
+[48] L. Zhang and E. Rupnik. SparseSat-NeRF: Dense depth su-
+pervised neural radiance fields for sparse satellite images.
+ISPRS Annals of the Photogrammetry, Remote Sensing and
+Spatial Information Sciences, X-1/W1-2023:895–902, 2023.
+2
+[49] Lulin Zhang, Ewelina Rupnik, Tri Dung Nguyen, St´ephane
+Jacquemoud, and Yann Klinger. Brdf-nerf: Neural radiance
+fields with optical satellite images and brdf modelling. Inter-
+national Journal of Applied Earth Observation and Geoin-
+formation, 143:104747, 2025. 2
+[50] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In Proceedings of the
+IEEE Conference on Computer Vision and Pattern Recogni-
+tion, pages 586–595, 2018. 6
+[51] Rongrong Zhang, Anzhu Yu, Mengmeng Sun, Danyang
+Hong, Chunping Qiu, Zhen Yan, Xin Liu, Junyi Fan, and
+Song Ji. Survey of automated 3d reconstruction from optical
+satellite imagery. Pattern Recognition, page 114296, 2026.
+2
+[52] Tongtong Zhang, Yuanxiang Li, and Xian Wei.
+rpcPRF:
+Generalizable MPI neural radiance field for satellite camera
+with single and sparse views. IEEE Transactions on Geo-
+science and Remote Sensing, 62:1–15, 2024. 3
+10
+
+
+[53] Tongtong Zhang, Yu Zhou, Yuanxiang Li, and Xian Wei.
+SatensoRF: Fast satellite tensorial radiance field for multi-
+date satellite imagery of large size. IEEE Transactions on
+Geoscience and Remote Sensing, 62:1–15, 2024. 2
+[54] Li Zhao, Haiyan Wang, Yi Zhu, and Mei Song. A review
+of 3d reconstruction from high-resolution urban satellite im-
+ages. International Journal of Remote Sensing, 44(2):713–
+748, 2023. 2
+[55] Kaizhi Zheng, Yue Fan, Jing Gu, Zishuo Xu, Xuehai He,
+and Xin Eric Wang. Self-evolving 3D scene generation from
+a single image. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 579–
+590, 2026. 3
+11

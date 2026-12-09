@@ -1,0 +1,1169 @@
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting
+YURU XIAO, Assisted and Intelligent Driving, NIO, China and Harbin Institute of Technology, China
+QIAOWEI MIAO, Assisted and Intelligent Driving, NIO, China and Zhejiang University, China
+KUI JIANG, Harbin Institute of Technology, China
+XIANMING LIU∗, Harbin Institute of Technology, China
+SHENG YANG∗, Assisted and Intelligent Driving, NIO, China
+Uniform Voxelization (small)
+Uniform Voxelization (large)
+Ours (Hierarchical)
+Faithful 
+Aliased
+✅
+❌
+Degraded
+Faithful 
+❌
+✅
+Faithful ✅
+Faithful ✅
+Multi-view
+Encoder
+Multi-View
+Images
+Entropy-driven
+Adaptive
+Densification
+3D
+Encoder
+3D
+Encoder
+Cross-level
+Aggregation
+3D
+Decoder
+3D
+Decoder
+Hierarchical
+Gaussians
+Reference
+VolSplat (w/o LoD)
+PSNR: 23.00 | GS: 393k | FPS: 258
+Ours
+OctreeGS (w/o Feed-forward)
+> 3 min / scene
+PSNR: 25.47 | GS: 169k | FPS: 284
+Real Time
+Real Time
+PSNR: 24.23 | GS: 109k | FPS: 272
+Fig. 1. We present VoLoDSplat, a hierarchical feed-forward 3DGS framework. By adaptively allocating spatial density based on localized feature variance,
+VoLoDSplat effectively resolves the depth-resolution dilemma of uniform voxelization. This memory-efficient Level-of-Detail (LoD) representation drastically
+reduces redundant Gaussians to unlock faster rendering. Remarkably, our single-pass approach achieves high-fidelity photometric quality that even surpasses
+per-scene optimization methods requiring minutes of offline training, effectively enabling on-the-fly, urban-scale simulations.
+Feed-forward Gaussian Splatting has significantly enhanced reconstruction
+efficiency by predicting Gaussian primitives in a single pass.However, de-
+ploying these models in unbounded, urban-scale environments exposes a
+critical depth-resolution dilemma: uniform spatial voxelization either causes
+severe sampling aliasing in distant views or incurs prohibitive memory
+overhead and rendering bottlenecks due to an overwhelming number of
+redundant primitives. To break this bottleneck, we present VoLoDSplat,
+the first voxel-based feed-forward framework that natively generates a
+∗Corresponding authors.
+Authors’ Contact Information: Yuru Xiao, Assisted and Intelligent Driving, NIO, Shang-
+hai, China and Harbin Institute of Technology, Harbin, China, hitxyr@stu.hit.edu.cn;
+Qiaowei Miao, Assisted and Intelligent Driving, NIO, Shanghai, China and Zhejiang
+University, Hangzhou, China, qiaoweimiao@zju.edu.cn; Kui Jiang, Harbin Institute of
+Technology, Harbin, China, jiangkui@hit.edu.cn; Xianming Liu, Harbin Institute of
+Technology, Harbin, China, csxm@hit.edu.cn; Sheng Yang, Assisted and Intelligent
+Driving, NIO, Shanghai, China, shengyang93fs@gmail.com.
+This work is licensed under a Creative Commons Attribution 4.0 International License.
+SA Conference Papers ’26, Kuala Lumpur, Malaysia
+© 2026 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-2842-6/2026/12
+https://doi.org/10.1145/3829340.3842198
+hierarchical Level-of-Detail (LoD) representation without per-scene opti-
+mization. Our core insight is an information-theoretic densification strat-
+egy: rather than indiscriminately processing the entire volume, the net-
+work dynamically gates spatial densification by evaluating localized fea-
+ture variance, allocating computational resources strictly to regions with
+intricate geometric structures. Coupled with a localized cross-level aggrega-
+tion mechanism, VoLoDSplat intrinsically resolves cross-level spatial con-
+flicts in a single pass. Extensive evaluations on indoor and large-scale out-
+door datasets demonstrate that VoLoDSplat successfully transitions feed-
+forward reconstruction from bounded scenes to on-the-fly, industrial-grade
+urban simulations, achieving state-of-the-art photometric quality and sup-
+ports high-fidelity real-time rendering. Code and data for this paper are at
+https://github.com/pulangk97/VoLoDSplat.
+CCS Concepts: • Computing methodologies →Rendering; Shape mod-
+eling; Machine learning.
+Additional Key Words and Phrases: Feed-forward reconstruction, Level-of-
+detail, 3D Gaussian Splatting, Volumetric representation
+ACM Reference Format:
+Yuru Xiao, Qiaowei Miao, Kui Jiang, Xianming Liu, and Sheng Yang. 2026.
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting. In
+SIGGRAPH Asia 2026 Conference Papers (SA Conference Papers ’26), December
+01–04, 2026, Kuala Lumpur, Malaysia. ACM, New York, NY, USA, 9 pages.
+https://doi.org/10.1145/3829340.3842198
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+arXiv:2612.10951v1  [cs.CV]  7 Dec 2026
+
+
+2
+•
+Yuru Xiao, Qiaowei Miao, Kui Jiang, Xianming Liu, and Sheng Yang
+1
+Introduction
+The emergence of 3D Gaussian Splatting (3DGS) [Kerbl et al. 2023]
+has catalyzed a paradigm shift in real-time, photorealistic novel view
+synthesis [NVIDIA et al. 2025; Yan et al. 2024; Yu et al. 2026; Zhang
+et al. 2026b]. To bypass the prohibitive computational costs of per-
+scene optimization, recent research has rapidly advanced toward
+generalizable, feed-forward 3DGS frameworks [Charatan et al. 2024;
+Chen et al. 2024b; He et al. 2026; Jiang et al. 2025; Wang et al. 2025b;
+Xu et al. 2025]. Among these approaches, pixel-aligned methods
+suffer from severe misalignment and unorganized spatial alloca-
+tion of Gaussian primitives, whereas voxel-aligned architectures
+have emerged as a more practical choice for structured reconstruc-
+tion [Jiang et al. 2025; Wang et al. 2025b]. By anchoring free-space
+features within 3D grids, these methods mitigate geometric inconsis-
+tencies and establish a robust baseline for Gaussian reconstruction.
+Despite these critical advancements, existing voxel-based feed-
+forward models face a sampling aliasing issue and rendering effi-
+ciency bottleneck. Relying on a fixed voxel-size hyper-parameter is
+inherently insufficient for modeling complex scenes with dynamic
+structural densities. Specifically, projecting features into a uniform
+voxel grid results in an inconsistent distribution of anchor density
+relative to depth. Small voxel sizes, while preserving high-resolution
+details, lead to spatial under-sampling and lose the water-tight char-
+acteristics in distant regions; conversely, large voxel sizes degrade
+visual fidelity in proximal areas. This limitation becomes particu-
+larly pronounced in large-scale, urban-level scenes encountering a
+large depth span. Furthermore, the absence of spatial Level-of-Detail
+(LoD) modeling forces an overwhelming number of redundant Gaus-
+sians into the rasterization pipeline regardless of their distance from
+the camera (Figure 1). This naive uniform allocation severely com-
+promises memory efficiency during the reconstruction phase and
+strictly limits real-time rendering speed.
+While the research community has successfully incorporated LoD
+into iterative per-scene optimization methods (e.g., Hierarchical-
+3DGS [Kerbl et al. 2024], Octree-GS [Ren et al. 2024], and City-
+Gaussian [Liu et al. 2024]), natively transplanting such structural
+hierarchies into a feed-forward neural network is highly non-trivial.
+First, the concurrent extraction and processing of dense multi-level
+features across a 3D volume typically incurs an 𝑂(2𝐿𝑁) extra mem-
+ory and computational overhead, rendering single-pass inference
+intractable. Second, unlike per-scene optimization that iteratively ad-
+justs Gaussian properties to resolve spatial conflicts, a feed-forward
+model must explicitly aggregate multi-level features and resolve
+spatial overlaps in a single pass to prevent cross-level Gaussian
+competition. Bridging the gap between efficient single-pass feed-
+forward prediction and the scalability of LoD representations thus
+remains an unresolved and formidable frontier.
+To surmount this barrier, we present VoLoDSplat, the first voxel-
+based feed-forward 3DGS framework, to the best of our knowledge,
+successfully equipped with intrinsic LoD capabilities. VoLoDSplat
+is engineered to generate a hierarchical Gaussian representation in
+a single forward pass, enabling scalable, distance-adaptive recon-
+struction and rendering. To circumvent the computational bottle-
+necks associated with dense multi-level voxelization, we propose a
+novel Entropy-Driven Adaptive Densification module. Rather than
+indiscriminately subdividing the entire spatial grid, this module
+dynamically evaluates the information entropy of aggregated fea-
+tures within each coarse voxel. It adaptively triggers spatial den-
+sification strictly in regions exhibiting high structural complexity
+or geometric variance, effectively transforming dense grid opera-
+tions into a sparse, highly optimized feature hierarchy. Furthermore,
+to effectively aggregate fine-level spatial structures into coarse-
+level Gaussian features, we design a Hierarchical Gaussian Decoder
+equipped with a Cross-Level Aggregation mechanism that facilitates
+explicit feature interaction across different LoD scales within lo-
+calized spatial windows. By supervising the cumulative Gaussian
+outputs against ground-truth images, VoLoDSplat learns a harmo-
+nious structural hierarchy, and thus effectively mitigates cross-level
+Gaussian competition, yielding smoother photometric transitions
+and superior local appearance reconstruction, particularly under
+large depth-span views.
+In summary, our main contributions are as follows:
+• We introduce VoLoDSplat, the first voxel-based feed-forward
+3D Gaussian Splatting framework that natively predicts multi-
+level Gaussians in a single pass, enabling optimization-free
+Level-of-Detail reconstruction and rendering.
+• We propose an Entropy-Driven Adaptive Densification strat-
+egy that efficiently identifies regions requiring refinement
+through localized feature-variance estimation. Together with
+Cross-Level Aggregation, it explicitly fuses complementary
+features across multiple levels to alleviate spatial occlusions.
+• Extensive evaluations demonstrate that VoLoDSplat consis-
+tently surpasses state-of-the-art feed-forward baselines in
+photometric quality across diverse benchmarks. Notably, our
+method exhibits state-of-the-art rendering speed, particularly
+when navigating massive, complex environments.
+2
+Related Work
+2.1
+Feed-Forward 3D Gaussian Splatting
+3D Gaussian Splatting (3DGS) [Kerbl et al. 2023] achieves state-of-
+the-art novel view synthesis but requires computationally expensive,
+iterative per-scene optimization, limiting its deployment in dynamic
+or instantaneous applications. To address this, recent research has
+gravitated toward generalizable, feed-forward architectures [Chen
+et al. 2024a, 2021; Wang et al. 2024; Yu et al. 2021; Ziwen et al.
+2025]. Early frameworks, such as PixelSplat [Charatan et al. 2024],
+MVSplat [Chen et al. 2024b], and DepthSplat [Xu et al. 2025], attempt
+to regress 3D representations directly from sparse image pairs using
+pixel-aligned back-projection. However, these unstructured, pixel-
+aligned representations suffer from redundant points, inherently
+causing spatial misalignment across views.
+To resolve these geometric contradictions, recent methods have
+introduced structured spatial priors. AnySplat [Jiang et al. 2025] and
+VolSplat [Wang et al. 2025b] pioneer the voxel-aligned feed-forward
+paradigm by anchoring back-projected 2D features onto a regular 3D
+grid. Despite these rapid advancements in spatial scalability, a criti-
+cal architectural limitation persists: the aforementioned feed-forward
+models are inherently single-scale. By generating uniformly dense
+Gaussian primitives across the entire scene volume, these models
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting
+•
+3
+suffer from two primary drawbacks: 1) they conflict with the con-
+ventional 3DGS optimization pipeline, which adaptively allocates
+Gaussians based on local information richness; and 2) this uniform
+densification leads to prohibitive memory overhead and render-
+ing bottlenecks when scaling to massive, urban-level environments.
+SparseSplat [Zhang et al. 2026a] challenges the uniform voxelization
+paradigm by incorporating a point aggregation architecture with
+an entropy-aware pixel sampling strategy for adaptive Gaussian
+allocation. However, its lack of a hierarchical representation makes
+it difficult to strike an optimal balance between rendering quality
+and computational efficiency.
+2.2
+Level-of-Detail for 3D Gaussian Splatting
+Level-of-Detail (LoD) is a cornerstone concept in computer graph-
+ics, originally conceived to mitigate aliasing and enhance rendering
+efficiency. Recognizing the inherent memory and scalability con-
+straints of standard 3DGS in expansive environments — such as
+urban CityScapes [Cordts et al. 2016] and autonomous driving sim-
+ulations [Yan et al. 2024; Zeng et al. 2025] — recent research has
+sought to integrate LoD mechanisms into scene representations.
+For instance, Octree-GS [Ren et al. 2024] and Hierarchical-3DGS
+[Kerbl et al. 2024] implement hierarchical tree topologies that either
+refine finer levels according to gradient thresholds or aggregate
+fine-grained leaf Gaussians into representative parent nodes. Al-
+ternatively, FLOD [Seo et al. 2025] and LODGE [Kulhanek et al.
+2025] adopt distance-adaptive 3D low-pass filters, building upon
+Mip-Splatting [Yu et al. 2024] to establish multi-level structures. To
+further eliminate popping artifacts and LoD aliasing, contemporary
+approaches like CLoD-GS [Cheng et al. 2026] and MGS [Guo et al.
+2026] emphasize the construction of continuous LoD frameworks.
+Despite these advancements, existing methods are predominantly
+tailored for the per-scene optimization paradigm of 3DGS, rendering
+them inapplicable to feed-forward Gaussian Splatting architectures.
+While 𝑀3 [Ren et al. 2026] and ARTDECO [Li et al. 2026] utilize
+feed-forward networks (e.g., VGGT [Wang et al. 2025a]) as initial-
+ization modules for LoD-structured Gaussians, they still necessitate
+subsequent post-optimization and fall short of generating a com-
+plete LoD hierarchy in a single inference pass. HiSplat [Tang et al.
+2025] avoids iterative optimization but constructs the hierarchy by
+sequentially applying a feed-forward, error-aware decoder at each
+level, leading to substantial computational overhead. In contrast,
+our method infers hierarchical Gaussians in a single forward pass
+without any iterative optimization process.
+3
+VoLoDSplat
+To build such a framework natively predicting voxel-aligned LoD
+representations within a single forward pass, as illustrated in Fig-
+ure 2, our pipeline comprises three core components: (1) an Entropy-
+Driven Adaptive Densification module designed to extract compact
+hierarchical voxel features based on structural complexity, thereby
+avoiding the computational explosion that arises when processing
+multi-level features; (2) a hierarchical Gaussian decoder featuring a
+Cross-Level Aggregation mechanism, which we design to explore
+the relationships between spatial structures across different lev-
+els based on the geometry features extracted from (1), enabling
+memory-efficient aggregation of cross-level features to intrinsically
+resolve spatial conflicts; and (3) a Residual Gaussian representation
+supervised by a multi-level rendering loss decoded from (2) to es-
+tablish a coarse-to-fine hierarchical structure for primitive-efficient,
+ultra-fast rendering.
+3.1
+Entropy-Driven Adaptive Densification
+In massive unbounded environments, spatial information density is
+intrinsically non-uniform. Vast textureless or planar regions require
+minimal representational bandwidth, whereas areas with complex
+geometric topologies demand concentrated primitives to maintain
+high-fidelity rendering. Naively extending voxel-based feed-forward
+networks to process multi-level features indiscriminately across the
+entire volume introduces prohibitive computational overhead. To
+alleviate this bottleneck, we propose an Entropy-Driven Adaptive
+Densification strategy, which autonomously allocates computational
+resources based purely on the localized variance of the extracted
+features, ensuring that fine-grained LoD levels are instantiated ex-
+clusively where rendering precision is necessitated.
+Initially, we derive depth and image features from a multi-view
+encoder, leveraging the architecture of DepthSplat [Xu et al. 2025].
+These image features are then back-projected from the 2D image
+plane into 3D space. Given the resulting 3D point cloud, we establish
+a hierarchy of 𝐿{0,...,𝑁−1} LoD layers , bounded by the near and far
+planes of the camera frustum. The scene is initialized at the coarsest
+level (𝐿0), yielding a set of base anchor points. Rather than uniformly
+densifying these voxels into finer resolutions, we evaluate the local-
+ized feature variance to gate the densification process. Specifically,
+for the 𝑖-th voxel 𝑉𝑖containing point features {𝐹𝑗
+𝑖}, we calculate the
+discrete feature entropy 𝐻𝑖:
+𝐻𝑖= −
+∑︁
+𝑗
+ˆ𝑠𝑗
+𝑖log2(ˆ𝑠𝑗
+𝑖),
+(1)
+where 𝑗denotes the index of the point feature within the 𝑖-th voxel,
+and ˆ𝑠𝑗
+𝑖represents the temperature-scaled softmax probability. This
+probability is derived from the cosine similarity between each indi-
+vidual point feature 𝐹𝑗
+𝑖and the corresponding mean anchor feature
+𝐹𝑖of the voxel, as shown in Eq. 2. The temperature hyperparameter
+𝜏, which controls the sharpness of the similarity distribution, is set
+to 0.1 to prevent over-smoothing of the feature variance.
+ˆ𝑠𝑗
+𝑖=
+𝑒𝑠𝑗
+𝑖/𝜏
+Σ𝑗𝑒𝑠𝑗
+𝑖/𝜏, 𝑠𝑗
+𝑖= 𝐹𝑖· 𝐹𝑗
+𝑖
+|𝐹𝑖||𝐹𝑗
+𝑖|
+(2)
+Spatial densification is instantiated exclusively when 𝐻𝑖> 𝛾,
+where 𝛾represents a variance threshold adaptively derived from
+the top-𝐾voxel entropy. By imposing this entropy-based constraint,
+VoLoDSplat effectively prunes redundant low-frequency regions
+while selectively densifying regions with intricate geometric struc-
+tures. Specifically, points residing within voxels whose entropy
+falls below the threshold are suppressed via a masking operator
+𝑀𝑗
+𝑖= 1(𝐻𝑖≤𝛾). Conversely, unmasked points exhibiting high
+structural complexity are propagated to the subsequent densifica-
+tion cycle for multi-level refinement. The average-pooled feature 𝐹𝑖
+is then extracted to represent the voxel characteristics at the cur-
+rent hierarchy. This entropy-driven strategy effectively transforms
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+4
+•
+Yuru Xiao, Qiaowei Miao, Kui Jiang, Xianming Liu, and Sheng Yang
+Multi-view
+Encoder
+Point Mask
+Output
+Entropy-driven Adaptive Densification
+Entropy
+Calculation
+Hierarchical Gaussian Decoder
+Context Views
+Target Views
+Voxelization
+Q
+K
+V
+Masked Self-Attention
+3D Encoder
+3D Encoder
+3D Decoder
+3D Decoder
+Gaussian
+Decoder
+Gaussian
+Decoder
+Point Cloud
+Voxel
+Unmasked Points
+Entropy Map
+CLA
+L0 Feature
+L1 Feature
+Depth & Feature
+L0 Gaussians
+L1 Gaussians
+...
+...
+C
+Render
+Fig. 2. Overall architecture of VoLoDSplat. Processing features from a Multi-view Encoder, our Entropy-Driven Adaptive Densification evaluates
+feature variance to dynamically gate spatial densification, propagating only unmasked points in complex regions to finer levels. Within the Hierarchical
+Gaussian Decoder, Cross-Level Aggregation leverages masked self-attention to aggregate cross-level context, intrinsically resolving spatial conflicts. Finally,
+3D and Gaussian Decoders generate Hierarchical Gaussians for primitive-efficient high-fidelity rendering.
+conventional dense grid operations into a sparse, highly optimized
+octree feature hierarchy. The resulting multi-level voxel features,
+denoted as {𝐹𝑖}𝑙, are subsequently channeled to the Hierarchical
+Gaussian Decoder for further integration.
+3.2
+Hierarchical Gaussian Decoder
+Current iterative optimization methods grow sub-level Gaussians
+based on the gradient amplitude and direction of coarse-level Gaus-
+sians [Ren et al. 2024]. However, applying a feed-forward method
+that treats the extracted multi-level features in isolation overlooks
+the inherent photometric and spatial geometry correlations across
+levels, probably triggering severe cross-level Gaussian competition
+and rendering artifacts. To bridge this gap, we propose a Hierar-
+chical Gaussian Decoder equipped with a Cross-Level Aggregation
+(CLA) mechanism, specifically engineered to exploit the local spatial
+hierarchy of voxels with high computational efficiency. Rather than
+relying on iterative gradient updates to resolve spatial conflicts,
+this mechanism is specifically engineered to explicitly aggregate
+cross-level context, intrinsically harmonizing the LoD hierarchy
+and resolving spatial occlusions within a single inference step.
+Initially, the multi-level voxel features {𝐹𝑖}𝐾
+𝑙=0 extracted in Sec-
+tion 3.1 are augmented with learnable level embeddings (orange
+and blue cubes in Figure 2) to facilitate level-aware predictions of
+Gaussian attributes. Subsequently, these augmented features are
+processed in parallel through a shared sparse 3D encoder to inde-
+pendently capture their respective local geometric structures. To
+effectively integrate cross-level information, we introduce a Cross-
+Level Aggregation module that anchors coarse voxel features to the
+geometric structures and appearance details of finer levels. Specif-
+ically, we utilize the spatial boundaries of the coarsest level (𝐿0)
+voxels to define 3D local windows W𝑗. Within each discrete win-
+dow W𝑗, we concatenate all level-wise anchor features {𝐹𝑖}𝐾
+𝑙=0 and
+perform self-attention on the aggregated sequence. To accommo-
+date the varying token counts resulting from our sparse entropy-
+based densification, we marshal these features into a unified matrix
+padded with specialized tokens. A masked self-attention mechanism
+is then applied within W𝑗to explicitly prevent information leakage
+from the padding tokens. This localized interaction ensures that
+high-frequency details are contextually grounded by their coarse
+parent structures while circumventing the quadratic computational
+complexity inherent in global attention. Finally, the multi-level ag-
+gregated features are concurrently fed into a shared 3D decoder and
+projected onto Gaussian attributes via a shared convolutional Gauss-
+ian decoder. The predicted Gaussian scale and offset are clamped to
+be consistent with the voxel size at each level.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting
+•
+5
+3.3
+Residual LoD Alignment
+To guarantee that the generated Gaussians function cooperatively
+during distance-adaptive rendering, we enforce a strict residual-
+style LoD formulation. The effective Gaussians to be rendered at any
+specific level 𝑖, denoted as ˆ𝐺𝑖, are the aggregation of the primitives
+generated at the current level and all preceding coarser levels: ˆ𝐺𝑖≜
+{𝐺𝑗}𝑖
+𝑗=0. Crucially, to resolve spatial overlap between coarse parent
+Gaussians and fine child Gaussians, these primitives are strictly
+sorted by depth and alpha-blended during rasterization. Empowered
+by the multi-level rendering loss, the hierarchical Gaussian Decoder
+implicitly learns a scale-aware opacity decay: coarse primitives are
+optimized to remain semi-transparent or shrink in scale in regions
+dominated by fine-grained Gaussians, effectively preventing spatial
+occlusion and detail eclipsing.
+To explicitly optimize this hierarchy, we introduce a compound
+multi-level alignment loss. We render images of target pose from
+multi-level Gaussians ˆ𝐺𝑖and align them with target ground-truth
+image 𝐼𝑡. The photometric objective for level 𝑖combines MSE, and
+LPIPS to preserve both pixel-level accuracy and structural high-
+frequency details:
+L𝑖
+𝑟𝑔𝑏= 𝜆1L𝑀𝑆𝐸
+
+𝐼𝑡, ˆ𝐼𝑖
+
++ 𝜆2L𝐿𝑃𝐼𝑃𝑆
+
+𝐼𝑡, ˆ𝐼𝑖
+
+,
+(3)
+where ˆ𝐼𝑖= Render( ˆ𝐺𝑖), and 𝜆1, 𝜆2 serve as empirical balancing
+weights. The overall objective is defined as the average loss across
+all valid scales: L𝑡𝑜𝑡𝑎𝑙=
+1
+𝐾+1
+Í𝐾
+𝑖=0 L𝑖
+𝑟𝑔𝑏. By supervising the accumu-
+lated Gaussians against ground truth images via structural metrics,
+the lower-level Gaussian Decoder branches robustly capture founda-
+tional spatial layouts, while subsequent higher levels progressively
+inject fine-grained, high-frequency details.
+4
+Experiments
+4.1
+Experimental Setup
+4.1.1
+Datasets. We evaluate our method across a range of diverse
+and challenging scenarios. To ensure a fair comparison with ex-
+isting feed-forward Gaussian Splatting benchmarks, we conduct
+training and evaluation on RealEstate10K [Zhou et al. 2018]. We
+further leverage the ACID [Liu et al. 2021] dataset to assess the
+model’s out-of-domain generalization capability. To demonstrate
+the scalability of our approach to expansive urban environments
+and unbounded indoor scenes, we incorporate MatrixCity [Li et al.
+2023] and ScanNet++ [Dai et al. 2017], evaluating the framework’s
+robustness against complex topologies and significant depth varia-
+tions.
+4.1.2
+Baselines. We compare VoLoDSplat against two categories
+of state-of-the-art methods: (a) Per-scene Optimization 3DGS, includ-
+ing Octree-GS [Ren et al. 2024], and MipSplatting [Yu et al. 2024];
+(b) Feed-Forward 3DGS, including pixel-aligned models (MVSplat
+[Chen et al. 2024b], FreeSplat[Wang et al. 2024], DepthSplat [Xu
+et al. 2025], HiSplat [Tang et al. 2025]) and voxel-aligned models
+(AnySplat [Jiang et al. 2025], VolSplat [Wang et al. 2025b]). Given
+the massive scale of RE10K and ACID (comprising 7039 and 1825
+scenes, respectively), evaluating per-scene optimization baselines
+on the complete datasets is computationally prohibitive. Therefore,
+we uniformly sampled 2% and 10% of the scenes for their evaluation
+(denoted by *), respectively. In contrast, all feed-forward methods
+were rigorously evaluated on the full datasets.
+4.1.3
+Implementation Details. VoLoDSplat is implemented based
+on the VolSplat [Wang et al. 2025b] codebase. The number of LoD
+levels is set to 𝑁= 5, with the minimum voxel size set to 0.001,
+aligning with the baseline VolSplat. The window size of the Hier-
+archical Gaussian Decoder is set to 0.016, which corresponds to
+the voxel size of the coarsest level. In all our experiments, the en-
+tropy threshold is set to the top 80% value of the voxel entropy,
+such that we filter out 20% of the voxels from the densification. We
+also exclude voxels containing only a single point from the densifi-
+cation process. During rendering, appropriate Gaussian levels are
+dynamically selected according to viewing distance, preserving fine
+details for nearby regions while improving efficiency for distant
+regions. The LoD selection follows OctreeGS [Ren et al. 2024] and
+is based on camera-depth partitioning. Although the level switch-
+ing is inherently discrete, popping artifacts are negligible because
+higher-level residual Gaussians primarily encode fine details with
+small screen-space footprints.
+The model is trained using the Adam optimizer with our com-
+pound multi-level rendering loss. For the RE10K, ACID, and Scannet
+datasets, we strictly follow the training settings of the VolSplat
+baseline to ensure a fair comparison. Training is conducted on four
+NVIDIA H800 GPUs for 150K iterations with an input resolution of
+256 × 256. The pretrained monocular depth encoder is kept frozen
+throughout training, while the parallel convolutional branch re-
+mains trainable to enable fine-grained geometric regression. For
+the MatrixCity dataset, we train our method and the baseline meth-
+ods on the five blocks of BigCity, while reserving the last block
+for testing. During training, we cluster the camera extrinsic and
+intrinsic parameters, and randomly sample context views and target
+views within each cluster. Following VolSplat, we set the numbers
+of context views and target views to 6 and 8, respectively, in all
+our experiments. The loss weights 𝜆1 and 𝜆2 are set to 1 and 0.05,
+respectively, following VolSplat. We have developed two variants
+of our method utilizing Depth Anything V2 [Yang et al. 2024] and
+Depth Anything V3 [Lin et al. 2026], respectively. Unless otherwise
+specified, all ablation studies are conducted using our full model
+integrated with DepthAnythingV3 [Lin et al. 2026].
+4.2
+Comparison with State-of-the-Art
+4.2.1
+Quantitative Results. Table 1 summarizes the reconstruction
+results on the RealEstate10K dataset. VoLoDSplat establishes a new
+state-of-the-art among feed-forward methods. Notably, our full
+model ( ˆ𝐺4) achieves a PSNR of 31.93, significantly outperforming the
+single-scale VolSplat baseline (31.07) with an aligned mono-depth
+encoder Depth Anything V2 (with DA2) [Yang et al. 2024]. Further-
+more, VoLoDSplat completely eclipses pixel-aligned methods like
+DepthSplat [Xu et al. 2025], highlighting the superiority of struc-
+tured multi-level voxel representation. To validate generalization,
+Table 2 extends our evaluation to ACID. Even in these geometrically
+complex scenes, VoLoDSplat maintains robust performance, proving
+that our entropy-driven densification captures intricate structural
+details without the catastrophic failure modes seen in single-scale
+architectures.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+6
+•
+Yuru Xiao, Qiaowei Miao, Kui Jiang, Xianming Liu, and Sheng Yang
+Table 1. Quantitative comparison on RealEstate10K. By intrinsically re-
+solving cross-level spatial conflicts through hierarchical feature aggregation,
+VoLoDSplat significantly outperforms both pixel-aligned and single-scale
+voxel-based feed-forward baselines, establishing a new state-of-the-art. (*
+denotes evaluating on a subset for per-scene optimization methods.)
+Method
+Type
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+MipSplatting*
+Per-scene Opt.
+17.51
+0.649
+0.339
+Octree-GS*
+Per-scene Opt.
+30.63
+0.929
+0.064
+VoLoDSplat* (with DA3)
+Feed-Forward (Voxel)
+31.81
+0.945
+0.072
+PixelSplat
+Feed-Forward (Pixel)
+28.95
+0.900
+0.163
+MVSplat
+Feed-Forward (Pixel)
+29.13
+0.924
+0.091
+DepthSplat
+Feed-Forward (Pixel)
+30.52
+0.931
+0.079
+HiSplat
+Feed-Forward (Pixel)
+30.46
+0.932
+0.076
+AnySplat
+Feed-Forward (Voxel)
+19.05
+0.576
+0.305
+VolSplat (with DA2)
+Feed-Forward (Voxel)
+31.07
+0.942
+0.074
+VoLoDSplat (with DA2)
+Feed-Forward (Voxel)
+31.93
+0.947
+0.070
+VoLoDSplat (with DA3)
+Feed-Forward (Voxel)
+32.37
+0.951
+0.065
+Table 2. Quantitative comparison on the ACID dataset. The consistent
+performance gains demonstrate that our entropy-driven adaptive densifica-
+tion successfully generalizes to structurally complex and dynamic camera
+trajectories, preventing the catastrophic sampling aliasing commonly seen
+in single-scale architectures.
+Method
+Type
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+MipSplatting*
+Per-scene Opt.
+16.68
+0.584
+0.377
+Octree-GS*
+Per-scene Opt.
+32.44
+0.920
+0.078
+VoLoDSplat* (with DA3)
+Feed-Forward (Voxel)
+33.54
+0.934
+0.088
+MVSplat
+Feed-Forward (Pixel)
+28.15
+0.841
+0.147
+DepthSplat
+Feed-Forward (Pixel)
+28.37
+0.847
+0.141
+VolSplat (with DA2)
+Feed-Forward (Voxel)
+32.14
+0.918
+0.097
+VoLoDSplat (with DA2)
+Feed-Forward (Voxel)
+32.58
+0.919
+0.099
+VoLoDSplat (with DA3)
+Feed-Forward (Voxel)
+33.15
+0.925
+0.090
+Table 3. Quantitative evaluation on massive urban (MatrixCity) and
+complex indoor (ScanNet) environments. VoLoDSplat exhibits a step-
+function improvement in large depth-span scenarios. This proves that
+distance-adaptive LoD modeling is critical for maintaining high-fidelity
+reconstruction in city-scale datasets.
+Method
+MatrixCity
+ScanNet
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+MipSplatting
+18.02
+0.478
+0.607
+18.85
+0.691
+0.413
+Octree-GS
+24.23
+0.673
+0.290
+27.29
+0.855
+0.143
+FreeSplat
+23.96
+0.609
+0.317
+27.45
+0.829
+0.222
+AnySplat
+18.54
+0.384
+0.435
+19.45
+0.626
+0.344
+VolSplat
+23.00
+0.562
+0.322
+28.30
+0.908
+0.122
+VoLoDSplat (Ours)
+25.75
+0.661
+0.242
+29.29
+0.910
+0.120
+4.2.2
+Qualitative Results. As depicted in Figure 4 and Figure 5 uni-
+form single-scale methods like VolSplat struggle with severe floaters
+and distortion. Conversely, by intrinsically decomposing the scene
+into frequency bands, VoLoDSplat allocates coarse Gaussians to
+smooth regions and sharply defined fine Gaussians to complex tex-
+tures. This drastically reduces rendering artifacts and preserves
+high-frequency structural integrity.
+4.3
+Rendering Efficiency and Computational Breakdown
+The critical advantage of our hierarchical structure emerges during
+real-time rendering. Standard feed-forward models force an over-
+whelming number of redundant primitives into the rasterizer. By
+truncating the rendering tree at coarser levels for distant regions,
+VoLoDSplat dynamically reduces the active Gaussian count , yield-
+ing a substantially higher and more stable rendering FPS in massive
+scenes, as shown in Table 4. While VoLoDSplat requires 0.59 s for the
+Table 4. Rendering efficiency and latency breakdown on the Ma-
+trixCity Dataset using a single NVIDIA H800 GPU. Compared to the
+state-of-the-art VolSplat (left), VoLoDSplat incurs a marginal initialization
+overhead during the forward pass to establish the hierarchy. This strate-
+gic investment, however, facilitates our adaptive LoD selection (middle) to
+prune over 56% of redundant Gaussians relative to brute-force full-detail
+rendering (right). The resulting structural sparsity effectively alleviates the
+rendering bottleneck inherent in large-scale scenes, yielding a 25% increase
+in FPS while maintaining high photometric fidelity.
+Pipeline Stage
+VolSplat
+VoLoDSplat (level select)
+VoLoDSplat (full concat)
+Reconstruction Time ↓
+0.25s
+0.59s
+0.59s
+PSNR ↑
+23.00
+25.47
+25.75
+SSIM ↑
+0.562
+0.638
+0.661
+FPS ↑
+258
+284
+269
+Gaussians Count ↓
+393132
+169857
+477458
+single forward reconstruction pass, compared to VolSplat’s 0.25 s,
+this overhead is well justified, as our method processes multi-level
+features in a single pass, whereas the baseline processes only one
+level. In fact, this inference time has been significantly reduced by
+our Entropy-Driven Adaptive Densification process, as illustrated in
+Figure 3. When processing all level features without entropy filter-
+ing, the inference time exhibits exponential complexity of 𝑂(2𝐿𝑁),
+where 𝑁is the number of operations per level. In contrast, the
+adaptive densification process—which filters out single-point vox-
+els and the last 20% of entropy voxels—reduces the computational
+complexity to approximately 𝑂(log(𝐿)𝑁).
+Fig. 3. Computational Complexity Across Levels. Our work addresses the
+computational explosion when processing multi-level features in a single
+pass through our adaptive densification strategy.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting
+•
+7
+4.4
+Ablation Studies
+4.4.1
+Pareto Analysis of Entropy Threshold 𝛾. The entropy thresh-
+old 𝛾governs the spatial sparsity of our multi-level hierarchy. To
+systematically determine the optimal operating point, we plot the
+Rendering FPS and Gaussian Count versus PSNR, as shown in Table
+5. A lower𝛾permits excessive densification, yielding marginal PSNR
+gains but crippling FPS. Conversely, an aggressively high𝛾collapses
+the hierarchy into a coarse representation, degrading visual fidelity.
+Our empirically chosen 𝛾provides the optimal trade-off, enabling
+strict LoD generation. We also conduct an ablation study by dis-
+abling the adaptive densification strategy, wherein all multi-level
+features are processed in a single pass. The empirical results reveal
+that, absent adaptive densification, the Gaussian count undergoes
+an uncontrolled explosion, incurring excessive computational re-
+dundancy. Consequently, the intensified cross-level competition
+significantly deteriorates rendering performance.
+Table 5. Entropy Analysis. We evaluate the impact of entropy selection and
+our adaptive densification method. As the entropy threshold increases, the
+number of Gaussians grows while the image quality improves.
+Entropy (Top-K)
+Gaussian Count↓
+FPS↑
+PSNR↑
+SSIM↑
+LPIPS↓
+w/o Adaptive Densification
+1850582
+114
+29.74
+0.922
+0.097
+0.2
+348211
+205
+31.64
+0.942
+0.075
+0.4
+380306
+209
+31.76
+0.944
+0.072
+0.6
+404459
+206
+31.79
+0.944
+0.072
+0.8 (Ours)
+428777
+213
+31.81
+0.945
+0.072
+4.4.2
+Residual LoD Representation Analysis. To validate our multi-
+resolution alignment strategy, we evaluate the photometric quality
+by progressively incorporating feature levels from the coarsest (𝐿0)
+to the finest (𝐿4), as shown in Table 6. Using only 𝐿0 already pro-
+vides a strong geometric foundation, achieving a PSNR of 31.33. As
+finer levels are progressively incorporated (𝐿0 . . . 𝐿4), the reconstruc-
+tion quality consistently improves, eventually reaching a PSNR of
+31.81. This progressive improvement demonstrates that our multi-
+resolution alignment effectively mitigates cross-level competition
+among Gaussians, allowing finer levels to complement the coarse
+representation with high-frequency details. Notably, the quantita-
+tive improvement gradually saturates beyond Level 2. This behavior
+is expected due to the residual nature of our representation: higher
+levels introduce only a small number of additional Gaussians and
+primarily focus on refining localized high-frequency details, which
+have a relatively limited impact on global quantitative metrics.
+Table 6. Level-of-Details Analysis. We present the number of Gaussians,
+rendering efficiency, and rendering image quality across different levels. As
+the maximum level increases, image quality improves while the number of
+Gaussians grows.
+Max Level
+Min Voxel Size
+Gaussian Count↓
+FPS↑
+PSNR↑
+SSIM↑
+LPIPS↓
+0
+0.016
+303051
+253
+31.33
+0.940
+0.077
+1
+0.008
+400498
+222
+31.78
+0.944
+0.072
+2
+0.004
+426694
+203
+31.81
+0.945
+0.072
+3
+0.002
+428689
+200
+31.81
+0.945
+0.072
+4 (Ours)
+0.001
+428777
+193
+31.81
+0.945
+0.072
+4.4.3
+Impact of Cross-level Aggregation (CLA). We implement a
+masked self-attention for Cross-level Aggregation (CLA). Disabling
+the Cross-level Aggregation (CLA) module restricts the Gaussian
+Decoder to processing multi-level Gaussians in isolation. Empiri-
+cally, we observe a significant PSNR degradation of 0.5 dB. These
+results validate that localized cross-level aggregation is indispens-
+able for mitigating cross-level competition and ensuring structural
+consistency. However, applying window attention to a large number
+of voxel features is still time-consuming, which is the main factor
+constraining the efficiency of our method. Developing a more effi-
+cient approach for cross-level aggregation remains an interesting
+topic for future work.
+We also compare our method with HiSplat [Tang et al. 2025],
+which sequentially performs decoding and feature aggregation
+across levels. To highlight the efficiency advantages of our par-
+allel decoding and cross-level feature aggregation, we evaluate both
+reconstruction time and reconstruction quality, as shown in Ta-
+ble 7. The results show that, although our cross-level aggregation
+introduces a slight computational overhead, our method remains
+substantially faster than HiSplat’s sequential decoding and aggrega-
+tion scheme while maintaining better reconstruction quality.
+Table 7. We train and evaluate our framework (integrated with DA2 [Yang
+et al. 2024]) on the RE10K dataset, comparing configurations with and
+without cross-level aggregation. The resulting rendering quality demonstrate
+that the inclusion of cross-level aggregation yields significant performance
+gains over the baseline variant.
+Pipeline Stage
+VolSplat
+HiSplat
+Ours w/o CLA
+Ours with CLA
+Reconstruction Time ↓
+0.40s
+1.28s
+0.32s
+0.69s
+PSNR ↑
+31.07
+30.46
+31.45
+31.93
+SSIM ↑
+0.942
+0.932
+0.942
+0.947
+LPIPS ↓
+0.074
+0.076
+0.075
+0.070
+5
+Conclusion
+In this paper, we introduce VoLoDSplat, the first voxel-aligned feed-
+forward 3D Gaussian Splatting framework with inherent Level-of-
+Detail (LoD) representation capabilities. By identifying and eliminat-
+ing the computational bottlenecks associated with dense multi-level
+feature processing, we propose an elegant Entropy-Driven Adaptive
+Densification strategy. This information-theoretic approach intelli-
+gently prunes low-variance regions, enabling tractable aggregation
+of sparse, hierarchical features. Coupled with a Cross-Level Aggre-
+gation mechanism and a residual multi-level alignment objective,
+VoLoDSplat resolves the severe aliasing and rendering efficiency
+bottlenecks that plague single-scale architectures. Extensive evalua-
+tions on both indoor and large-scale outdoor datasets demonstrate
+that VoLoDSplat not only achieves state-of-the-art photometric
+fidelity in a single forward pass but also unlocks unprecedented
+real-time rendering scalability for massive environments.
+Acknowledgments
+This work was supported by the Key Science & Technology Project
+of Anhui Province under Grant No. 202523f12050009. Additionally,
+this work was financially supported by the National Natural Science
+Foundation of China under Grant Nos. 62525107 and 62501189.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+8
+•
+Yuru Xiao, Qiaowei Miao, Kui Jiang, Xianming Liu, and Sheng Yang
+References
+David Charatan, Sizhe Lester Li, Andrea Tagliasacchi, and Vincent Sitzmann. 2024.
+PixelSplat: 3D Gaussian Splats from Image Pairs for Scalable Generalizable 3D
+Reconstruction. In IEEE Conf. Comput. Vis. Pattern Recog. 19457–19467.
+Anpei Chen, Haofei Xu, Stefano Esposito, Siyu Tang, and Andreas Geiger. 2024a. Lara:
+Efficient large-baseline radiance fields. In European conference on computer vision.
+Springer, 338–355.
+Anpei Chen, Zexiang Xu, Fuqiang Zhao, Xiaoshuai Zhang, Fanbo Xiang, Jingyi Yu,
+and Hao Su. 2021. Mvsnerf: Fast generalizable radiance field reconstruction from
+multi-view stereo. In 2021 IEEE/CVF international conference on computer vision
+(ICCV). IEEE, 14104–14113.
+Yuedong Chen, Haofei Xu, Chuanxia Zheng, Bohan Zhuang, Marc Pollefeys, Andreas
+Geiger, Tat-Jen Cham, and Jianfei Cai. 2024b. MVSplat: Efficient 3D Gaussian
+Splatting from Sparse Multi-View Images. In Eur. Conf. Comput. Vis. 370–386.
+Zhigang Cheng, Mingchao Sun, Yu Liu, Zengye Ge, Luyang Tang, Mu Xu, Yangyan
+Li, and Peng Pan. 2026. CLoD-GS: Continuous Level-of-Detail via 3D Gaussian
+Splatting. In Int. Conf. Learn. Represent.
+Marius Cordts, Mohamed Omran, Sebastian Ramos, Timo Rehfeld, Markus Enzweiler,
+Rodrigo Benenson, Uwe Franke, Stefan Roth, and Bernt Schiele. 2016. The Cityscapes
+Dataset for Semantic Urban Scene Understanding. In IEEE Conf. Comput. Vis. Pattern
+Recog. 3213–3223.
+Angela Dai, Angel X. Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser, and
+Matthias Nießner. 2017. ScanNet: Richly-Annotated 3D Reconstructions of Indoor
+Scenes. In IEEE Conf. Comput. Vis. Pattern Recog. 2432–2443.
+Zhilin Guo, Boqiao Zhang, Hakan Aktas, Kyle Fogarty, Jeffrey Hu, Nursena Koprucu
+Aslan, Wenzhao Li, Canberk Baykal, Albert Miao, Josef Bengtson, et al. 2026. Ma-
+tryoshka Gaussian Splatting. arXiv preprint arXiv:2603.19234 (2026).
+Zhuolin He, Jing Li, Guanghao Li, Xiaolei Chen, Jiacheng Tang, Siyang Zhang, Zhounan
+Jin, Feipeng Cai, Bin Li, Jian Pu, Jia Cai, and Xiangyang Xue. 2026. DynamicVGGT:
+Learning Dynamic Point Maps for 4D Scene Reconstruction in Autonomous Driving.
+arXiv preprint arXiv:2603.08254 (2026).
+Lihan Jiang, Yucheng Mao, Linning Xu, Tao Lu, Kerui Ren, Yichen Jin, Xudong Xu,
+Mulin Yu, Jiangmiao Pang, Feng Zhao, Dahua Lin, and Bo Dai. 2025. AnySplat:
+Feed-forward 3D Gaussian Splatting from Unconstrained Views. ACM Trans. Graph.
+44, 6 (2025), 257:1–257:16.
+Bernhard Kerbl, Georgios Kopanas, Thomas Leimkuehler, and George Drettakis. 2023.
+3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM Trans. Graph.
+42, 4 (2023), 139:1–139:14.
+Bernhard Kerbl, Andreas Meuleman, Georgios Kopanas, Michael Wimmer, Alexandre
+Lanvin, and George Drettakis. 2024. A Hierarchical 3D Gaussian Representation
+for Real-Time Rendering of Very Large Datasets. ACM Trans. Graph. 43, 4 (2024),
+62:1–62:15.
+Jonas Kulhanek, Marie-Julie Rakotosaona, Fabian Manhardt, Christina Tsalicoglou,
+Michael Niemeyer, Torsten Sattler, Songyou Peng, and Federico Tombari. 2025.
+LODGE: Level-of-Detail Large-Scale Gaussian Splatting with Efficient Rendering.
+In Adv. Neural Inform. Process. Syst.
+Guanghao Li, Kerui Ren, Linning Xu, Zhewen Zheng, Changjian Jiang, Xin Gao, Bo Dai,
+Jian Pu, Mulin Yu, and Jiangmiao Pang. 2026. ARTDECO: Towards Efficient and
+High-Fidelity On-the-Fly 3D Reconstruction with Structured Scene Representation.
+In Int. Conf. Learn. Represent.
+Yixuan Li, Lihan Jiang, Linning Xu, Yuanbo Xiangli, Zhenzhi Wang, Dahua Lin, and Bo
+Dai. 2023. MatrixCity: A large-scale city dataset for city-scale neural rendering and
+beyond. In Int. Conf. Comput. Vis. 3205–3215.
+Haotong Lin, Sili Chen, Junhao Liew, Donny Y. Chen, Zhenyu Li, Guang Shi, Jiashi
+Feng, and Bingyi Kang. 2026. Depth Anything 3: Recovering the Visual Space from
+Any Views. In Int. Conf. Learn. Represent.
+Andrew Liu, Richard Tucker, Varun Jampani, Ameesh Makadia, Noah Snavely, and
+Angjoo Kanazawa. 2021. Infinite Nature: Perpetual View Generation of Natural
+Scenes from a Single Image. In Int. Conf. Comput. Vis. 14458–14467.
+Yang Liu, Chuanchen Luo, Lue Fan, Naiyan Wang, Junran Peng, and Zhaoxiang Zhang.
+2024. CityGaussian: Real-Time High-Quality Large-Scale Scene Rendering with
+Gaussians. In Eur. Conf. Comput. Vis. 265–282.
+NVIDIA, Arslan Ali, Junjie Bai, Maciej Bala, Yogesh Balaji, Aaron Blakeman, Tiffany
+Cai, Jiaxin Cao, Tianshi Cao, Elizabeth Cha, et al. 2025. World Simulation with
+Video Foundation Models for Physical AI. arXiv preprint arXiv:2511.00062 (2025).
+Kerui Ren, Lihan Jiang, Tao Lu, Mulin Yu, Linning Xu, Zhangkai Ni, and Bo Dai.
+2024. Octree-GS: Towards Consistent Real-time Rendering with LOD-Structured
+3D Gaussians. IEEE Trans. Pattern Anal. Mach. Intell. (2024).
+Kerui Ren, Guanghao Li, Changjian Jiang, Yingxiang Xu, Tao Lu, Linning Xu, Junting
+Dong, Jiangmiao Pang, Mulin Yu, and Bo Dai. 2026. 𝑀3: Dense Matching Meets
+Multi-View Foundation Models for Monocular Gaussian Splatting SLAM. arXiv
+preprint arXiv:2603.16844 (2026).
+Yunji Seo, Young Sun Choi, HyunSeung Son, and Youngjung Uh. 2025. FLoD: Integrating
+Flexible Level of Detail into 3D Gaussian Splatting for Customizable Rendering.
+ACM Trans. Graph. 44, 4 (2025), 112:1–112:16.
+Shengji Tang, Weicai Ye, Peng Ye, Weihao Lin, Yang Zhou, Tao Chen, and Wanli Ouyang.
+2025. Hisplat: Hierarchical 3d gaussian splatting for generalizable sparse-view
+reconstruction. In International Conference on Learning Representations, Vol. 2025.
+48436–48449.
+Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht,
+and David Novotny. 2025a. VGGT: Visual Geometry Grounded Transformer. In IEEE
+Conf. Comput. Vis. Pattern Recog. 5294–5306.
+Weijie Wang, Yeqing Chen, Zeyu Zhang, Hengyu Liu, Haoxiao Wang, Zhiyuan Feng,
+Wenkang Qin, Feng Chen, Zheng Zhu, Donny Y. Chen, and Bohan Zhuang. 2025b.
+VolSplat: Rethinking Feed-Forward 3D Gaussian Splatting with Voxel-Aligned Pre-
+diction. arXiv preprint arXiv:2509.19297 (2025).
+Yunsong Wang, Tianxin Huang, Hanlin Chen, and Gim Hee Lee. 2024. FreeSplat:
+Generalizable 3D Gaussian Splatting towards Free-View Synthesis of Indoor Scenes.
+In Adv. Neural Inform. Process. Syst. 3409:1–3409:24.
+Haofei Xu, Songyou Peng, Fangjinhua Wang, Hermann Blum, Daniel Barath, Andreas
+Geiger, and Marc Pollefeys. 2025. DepthSplat: Connecting Gaussian Splatting and
+Depth. In IEEE Conf. Comput. Vis. Pattern Recog. 16453–16463.
+Yunzhi Yan, Haotong Lin, Chenxu Zhou, Weijie Wang, Haiyang Sun, Kun Zhan, Xi-
+anpeng Lang, Xiaowei Zhou, and Sida Peng. 2024. Street Gaussians: Modeling
+Dynamic Urban Scenes with Gaussian Splatting. In Eur. Conf. Comput. Vis. 156–173.
+Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng, and
+Hengshuang Zhao. 2024. Depth Anything V2. In Adv. Neural Inform. Process. Syst.
+Alex Yu, Vickie Ye, Matthew Tancik, and Angjoo Kanazawa. 2021. pixelnerf: Neural
+radiance fields from one or few images. In 2021 IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR). IEEE, 4576–4585.
+Zehao Yu, Anpei Chen, Binbin Huang, Torsten Sattler, and Andreas Geiger. 2024. Mip-
+Splatting: Alias-Free 3D Gaussian Splatting. In IEEE Conf. Comput. Vis. Pattern Recog.
+19447–19456.
+Zhongrui Yu, Zhao Wang, Yijia Xie, Yida Wang, Xueyang Zhang, Yifei Zhan, and Kun
+Zhan. 2026. StreetForward: Perceiving Dynamic Street with Feedforward Causal
+Attention. arXiv preprint arXiv:2603.19552 (2026).
+Xianming Zeng, Sicong Du, Qifeng Chen, Lizhe Liu, Haoyu Shu, Jiaxuan Gao, Jiarun Liu,
+Jiulong Xu, Jianyun Xu, Mingxia Chen, Yiru Zhao, Peng Chen, Yapeng Xue, Chun-
+ming Zhao, Sheng Yang, and Qiang Li. 2025. Industrial-Grade Sensor Simulation
+via Gaussian Splatting: A Modular Framework for Scalable Editing and Full-Stack
+Validation. In IEEE/RSJ International Conference on Intelligent Robots and Systems
+(IROS). 6264–6271.
+Yuxuan Zhang, Katarína Tóthová, Zian Wang, Kangxue Yin, Haithem Turki, Riccardo
+de Lutio, Yen-Yu Chang, Or Litany, Sanja Fidler, and Zan Gojcic. 2026b. Diffusion-
+Harmonizer: Bridging Neural Reconstruction and Photorealistic Simulation with
+Online Diffusion Enhancer. In IEEE Conf. Comput. Vis. Pattern Recog.
+Zicheng Zhang, Xiangting Meng, Ke Wu, and Wenchao Ding. 2026a. SparseSplat:
+Towards Applicable Feed-Forward 3D Gaussian Splatting with Pixel-Unaligned
+Prediction. In IEEE Conf. Comput. Vis. Pattern Recog.
+Tinghui Zhou, Richard Tucker, John Flynn, Graham Fyffe, and Noah Snavely. 2018.
+Stereo Magnification: Learning View Synthesis using Multiplane Images. ACM
+Trans. Graph. 37, 4 (2018), 65:1–65:12.
+Chen Ziwen, Hao Tan, Kai Zhang, Sai Bi, Fujun Luan, Yicong Hong, Li Fuxin, and
+Zexiang Xu. 2025. Long-LRM: Long-sequence Large Reconstruction Model for
+Wide-coverage Gaussian Splats. In Int. Conf. Comput. Vis. 4349–4359.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.
+
+
+VoLoDSplat: Voxel-based Hierarchical Feed-forward Gaussian Splatting
+•
+9
+RE10K
+Reference
+OctreeGS
+VolSplat
+VoLoDSplat
+Scannet
+Fig. 4. Qualitative comparison of novel view synthesis on indoor scenes. Compared to single-scale feed-forward baselines, VoLoDSplat significantly reduces
+floater artifacts in background regions while preserving crisp, high-frequency details in foreground structures.
+Reference
+OctreeGS
+VolSplat
+VoLoDSplat
+Fig. 5. Qualitative comparison of novel view synthesis on outdoor scenes. Compared to single-scale feed-forward baselines, VoLoDSplat significantly reduces
+floater artifacts in background regions while preserving crisp, high-frequency details in foreground structures.
+SA Conference Papers ’26, December 01–04, 2026, Kuala Lumpur, Malaysia.

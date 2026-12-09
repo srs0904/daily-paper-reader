@@ -1,0 +1,2337 @@
+DAH-GS: Degradation-Aware Hyperspectral Gaussian Splatting from
+Compressive Spectral Measurements
+Yuqiao He, Xiaoyan Liu, Jianxu Mao, Wenbin He*, Ating Yin*, Caiping Liu, Yaonan Wang, Hui Zhang, Yurong Chen
+Hunan University, Changsha, China
+Figure 1. Our method directly reconstructs a hyperspectral 3D representation from multi-view CASSI measurements. We visualize
+novel-view renderings in pseudo-RGB and at selected wavelengths, and compare the recovered spectra with spectrometer references.
+Abstract
+Hyperspectral novel-view synthesis (HNVS) learns 3D
+scene representations with wavelength-dependent appear-
+ance from multi-view hyperspectral images (HSIs), which
+are often time-consuming to acquire. Coded aperture snap-
+shot spectral imaging (CASSI) enables rapid HSI acquisition
+through compressive measurements. However, independent
+per-view HSI reconstruction is inherently ill-posed and sen-
+sitive to imaging model mismatch. For multi-view CASSI, a
+shared 3D representation can exploit cross-view consistency
+to jointly constrain scene reconstruction and degradation es-
+timation. Motivated by this, we present Degradation-Aware
+Hyperspectral Gaussian Splatting (DAH-GS), which directly
+learns a hyperspectral 3D Gaussian representation from
+multi-view CASSI measurements. Specifically, DAH-GS in-
+corporates the CASSI forward model to optimize the shared
+3D representation without per-view HSI reconstruction. Ad-
+ditionally, DAH-GS jointly estimates global imaging param-
+eters and frame-wise geometric corrections to account for
+calibration errors and perturbations during acquisition. We
+build a real CASSI system and evaluate DAH-GS on synthetic
+and real data. Experiments demonstrate that our method
+achieves high-quality HNVS even under time-varying geo-
+metric perturbations. The estimated imaging parameters can
+*Corresponding authors (hwenbin@hnu.edu.cn, atingyin@hnu.edu.cn).
+also be plugged into existing CASSI reconstruction methods
+to improve reconstruction quality. The code and dataset will
+be released upon publication.
+1. Introduction
+Novel-view synthesis (NVS) aims to synthesize images at
+novel viewpoints by learning a 3D scene representation from
+posed images. Recent advances in neural rendering, such as
+Neural Radiance Fields (NeRF) [32] and 3D Gaussian Splat-
+ting (3DGS) [14], have enabled high-quality view synthe-
+sis, supporting applications in immersive visualization [49],
+medical imaging [17] and robotic perception [37]. Conven-
+tional NVS methods primarily focus on RGB images, which
+capture only limited spectral information. In contrast, hyper-
+spectral imaging captures rich spectral information, enabling
+finer-grained material characterization [12, 27, 38, 45]. Re-
+cent methods have extended NeRF and 3DGS to hyperspec-
+tral novel-view synthesis (HNVS), supporting spectral anal-
+ysis from arbitrary viewpoints [7, 15, 33, 34, 43]. However,
+these methods typically require multi-view hyperspectral
+images (HSIs), which are time-consuming to acquire with
+conventional scanning-based imaging systems.
+Coded aperture snapshot spectral imaging (CASSI) [46]
+offers a promising alternative for efficient HSI acquisition.
+By modulating and dispersing incoming light, CASSI com-
+1
+arXiv:2612.08164v1  [cs.CV]  3 Dec 2026
+
+
+presses an HSI into a single two-dimensional measurement,
+without spatial or spectral scanning [47]. This capability
+makes CASSI particularly suitable for rapid multi-view ac-
+quisition [4]. Despite this advantage, recovering HSIs from
+such compressive measurements is inherently ill-posed [6].
+Various reconstruction methods have been developed to ad-
+dress this inverse problem [6, 8, 54]. For HNVS, a straight-
+forward approach is to reconstruct HSIs independently for
+each viewpoint and subsequently learn a 3D scene represen-
+tation [41]. However, such a two-stage pipeline introduces
+substantial computational overhead and may propagate re-
+construction errors into the learned 3D representation.
+In addition, imaging model mismatch poses a practical
+challenge for real CASSI systems [2, 11, 16, 42, 44, 50].
+Conventional CASSI reconstruction methods typically rely
+on a pre-calibrated and fixed imaging operator. However,
+residual calibration errors may persist, while mechanical
+vibrations during multi-view acquisition can introduce time-
+varying geometric perturbations. These discrepancies can
+degrade reconstruction quality, but calibrating the system for
+every frame is extremely time-consuming and impractical.
+Although recent methods [9, 11, 44] can estimate degra-
+dation from individual measurements, such single-frame
+estimation becomes unreliable under severe perturbations.
+However, multi-view acquisition also provides an oppor-
+tunity to address these challenges. A shared 3D representa-
+tion can exploit cross-view consistency to jointly constrain
+ill-posed scene reconstruction and degradation estimation.
+Motivated by this, we present Degradation-Aware Hy-
+perspectral Gaussian Splatting (DAH-GS) for HNVS from
+multi-view CASSI measurements. Specifically, DAH-GS
+projects rendered HSIs into the CASSI measurement do-
+main, allowing a shared low-rank Gaussian representation
+to be optimized directly against captured measurements. It
+jointly learns a shared mask for global imaging mismatch
+and estimates frame-wise corrections for mask alignment
+and dispersion direction. Our contributions are threefold:
+• To the best of our knowledge, we propose the first end-to-
+end framework for HNVS that directly learns a hyperspec-
+tral 3D representation from multi-view CASSI measure-
+ments, without per-view HSI reconstruction.
+• We develop a degradation-aware optimization strategy that
+jointly optimizes the scene representation, global imaging
+parameters, and frame-wise corrections, improving the
+robustness of HNVS to imaging model mismatch.
+• We build a real CASSI system and collect the first real-
+world CASSI dataset for HNVS. Experiments demonstrate
+that DAH-GS achieves high-quality HNVS even under
+time-varying geometric perturbations, highlighting the
+promise of CASSI for efficient hyperspectral 3D recon-
+struction. Moreover, the estimated imaging parameters
+can also be plugged into existing CASSI reconstruction
+methods to improve reconstruction quality.
+2. Related Work
+2.1. Spectral Novel-View Synthesis
+Spectral novel-view synthesis extends neural scene repre-
+sentations beyond RGB to model wavelength-dependent ap-
+pearance, primarily through NeRF-based and 3DGS-based
+approaches. NeRF-based methods, such as HS-NeRF [7],
+model spectral radiance and transmittance, while Spectral-
+NeRF [20] and SS-NeRF [21] investigate physically based
+spectral rendering. NeSpoF [15] further incorporates po-
+larization information. Spec-NeRF [18] jointly estimates
+multispectral radiance fields and camera spectral sensitiv-
+ities from filtered RGB images, while UnMix-NeRF [34]
+introduces spectral unmixing for material-aware view syn-
+thesis. X-NeRF [35] and MultimodalStudio [25] explore
+neural rendering across heterogeneous imaging modalities.
+Compared with NeRF-based approaches, 3DGS-based
+methods enable faster spectral rendering. MS-Splatting [31]
+leverages shared neural features across spectral bands. Hy-
+perGS [43] employs compact latent features for hyperspec-
+tral rendering, while DD-HGS [33] incorporates diffusion-
+based denoising to improve spectral fidelity. However, ac-
+quiring such multi-view HSIs is often time-consuming, mak-
+ing data acquisition a key bottleneck for practical HNVS.
+2.2. CASSI Reconstruction
+CASSI reconstruction aims to recover HSIs from compres-
+sive measurements. Traditional model-based methods em-
+ploy handcrafted priors, such as sparsity [1] and total vari-
+ation [52], while deep learning methods leverage attention
+mechanisms [5, 6, 29, 51], low-rank modeling [13, 55],
+deep unfolding [9, 19, 48, 54], and Mamba-based archi-
+tectures [28, 36, 40] to improve reconstruction quality. Self-
+supervised approaches [8, 11, 26, 30] further exploit mea-
+surement consistency to reduce reliance on paired training
+data. Recent video-level methods [4, 53] also leverage spa-
+tiotemporal correlations across consecutive measurements
+to improve spectral reconstruction.
+Several methods have been developed to address imag-
+ing model mismatch in CASSI. RDLUF [9] learns residual
+corrections to the imaging operator, while CA-CPU [44]
+incorporates residual mask calibration into deep unfolding.
+SGDE [11] explicitly estimates affine mask misalignment
+alongside HSI reconstruction. These methods primarily fo-
+cus on single-frame HSI reconstruction. In contrast, DAH-
+GS leverages a shared 3D scene representation to jointly
+optimize imaging parameters across multiple views.
+2.3. NVS from Compressive Measurements
+Recent studies have explored learning 3D scene represen-
+tations directly from snapshot compressive imaging (SCI)
+measurements. SCINeRF [23] incorporates the temporal SCI
+imaging model into NeRF optimization, jointly recovering
+2
+
+
+a 3D scene representation and camera motion from a single
+compressive measurement. SCI-Gaussian [22] extends this
+approach to 3DGS for more efficient reconstruction and ren-
+dering. SCIGaussian-D [24] further extends SCI-based 3D
+reconstruction to dynamic scenes using learnable deforma-
+tion fields. However, these methods focus on temporal SCI
+and do not explicitly address hardware mismatch.
+CTISNeRF [41] explores HNVS using a computed to-
+mography imaging spectrometer (CTIS). It first reconstructs
+per-view HSIs using a pretrained network and then uses
+them to supervise NeRF training. However, this two-stage
+pipeline requires paired HSI training data, which are difficult
+to acquire in real-world settings. Thus, DAH-GS instead
+enables end-to-end HNVS from CASSI measurements.
+3. Preliminaries
+3.1. 3D Gaussian Splatting
+3D Gaussian Splatting (3DGS) [14] represents a scene as
+a collection of anisotropic 3D Gaussian primitives. Each
+Gaussian is characterized by a 3D position µi, covariance
+matrix Σi, opacity oi, and appearance features ci. The
+spatial distribution of the i-th Gaussian is defined as
+Gi(x) = exp
+
+−1
+2(x −µi)⊤Σ−1
+i (x −µi)
+
+.
+(1)
+The covariance is parameterized using rotation and scaling
+matrices and projected onto the image plane as
+Σi = RiSiS⊤
+i R⊤
+i ,
+Σ′
+i = JiWΣiW⊤J⊤
+i ,
+(2)
+where Ri and Si denote the rotation and scaling matrices,
+W is the world-to-camera rotation, and Ji is the Jacobian
+of perspective projection. The opacity contribution of the
+projected Gaussian at pixel u is
+αi(u) = oi exp
+
+−1
+2(u −µ′
+i)⊤Σ′
+i
+−1(u −µ′
+i)
+
+,
+(3)
+where µ′
+i denotes the projected Gaussian center. The final
+pixel color is obtained through depth-ordered alpha com-
+positing:
+ˆI(u) =
+N
+X
+i=1
+ci(d) αi(u)
+i−1
+Y
+j=1
+(1 −αj(u)) ,
+(4)
+where N denotes the number of contributing Gaussians
+sorted by depth, and ci(d) represents the view-dependent
+color, modeled using spherical harmonics.
+3.2. Coded Aperture Snapshot Spectral Imaging
+Coded aperture snapshot spectral imaging (CASSI) [46] cap-
+tures an HSI in a single exposure through spatial modulation
+and spectral dispersion. Let X ∈RH×W ×C denote a hy-
+perspectral cube with C spectral bands, and M ∈RH×W
+denote the coded aperture mask. Each spectral band is first
+modulated by the mask:
+Zc = Xc ⊙M,
+(5)
+where Xc denotes the c-th spectral band and ⊙represents
+element-wise multiplication. The modulated bands are then
+shifted horizontally according to their wavelengths:
+eZc(ux, uy) = Zc(ux −sc, uy),
+(6)
+where s denotes the spatial displacement between adjacent
+spectral bands. The detector then integrates all dispersed
+bands into a single two-dimensional measurement:
+Y =
+C−1
+X
+c=0
+eZc + E,
+(7)
+where E represents measurement noise.
+4. Method
+Given multi-view CASSI measurements {Yv}V
+v=1 and cor-
+responding camera poses {Pv}V
+v=1, DAH-GS directly learns
+a shared hyperspectral 3D Gaussian representation without
+requiring per-view HSI reconstruction. As illustrated in
+Fig. 2, the Gaussian scene is rendered as low-dimensional
+feature maps, which are expanded into HSIs through a shared
+spectral basis. Each rendered HSI is then projected into the
+measurement domain through a degradation-aware CASSI
+model, which accounts for globally shared imaging parame-
+ters and frame-wise geometric corrections. By minimizing
+the discrepancy between predicted and captured measure-
+ments across multiple viewpoints, DAH-GS jointly opti-
+mizes the scene representation and imaging parameters.
+4.1. Low-Rank Spectral Representation
+Conventional 3DGS [14] models scene appearance using
+RGB color features. To represent wavelength-dependent
+appearance, a straightforward approach is to assign a C-
+dimensional spectral vector to each Gaussian. However, this
+increases storage and computational costs, particularly for
+high-dimensional hyperspectral data. We therefore adopt a
+low-rank spectral representation.
+Specifically, each Gaussian i has K-dimensional view-
+dependent features ai(d) ∈RK, modeled using spherical
+harmonics, where K ≪C. A learnable spectral basis B ∈
+RC×K is shared across all Gaussians and constrained by
+Bc,k ≥0,
+K
+X
+k=1
+Bc,k = 1,
+∀c.
+(8)
+For each viewpoint v, the Gaussian coefficients are rendered
+into a nonnegative K-channel feature map ˆFv ∈RH×W×K
+using the alpha-compositing process in Eq. (4). The rendered
+HSI ˆXv ∈RH×W×C is obtained through:
+ˆXv(u) = BˆFv(u).
+(9)
+3
+
+
+Figure 2. Overview of DAH-GS. A 3D Gaussian scene with a low-rank spectral representation is rendered at each training viewpoint and
+projected through a degradation-aware CASSI forward model. The scene representation and degradation parameters, including globally
+shared imaging parameters and frame-wise perturbations, are jointly optimized by minimizing the discrepancy between predicted and
+captured measurements.
+The latent spectral decomposition is generally non-unique,
+but this ambiguity does not affect the recovered spectra.
+4.2. Degradation-Aware CASSI Model
+To account for global calibration errors and dynamic pertur-
+bations, we model the CASSI sensing operator with a shared
+mask and frame-wise geometric corrections.
+Since spatial response variations and coded-aperture mod-
+ulation both act multiplicatively, they can be jointly repre-
+sented by an effective mask M. We therefore learn M from
+scratch under a nonnegativity constraint, without requiring
+prior mask calibration. For each viewpoint v, the view-
+specific mask Mv is obtained through applying an in-plane
+translation tv = (tx
+v, ty
+v) and rotation ρv:
+Mv(u) = M
+ R(ρv)⊤(u −tv)
+
+,
+(10)
+where u denotes the pixel coordinate relative to the mask
+center and R(ρv) is the 2D rotation matrix.
+The dispersion direction for each viewpoint v is parame-
+terized as θv = θref +∆θv, where θref is the globally shared
+reference dispersion angle and ∆θv is the frame-wise offset.
+The resulting spectral dispersion is modeled as
+eZv,c(ux, uy) = Zv,c(ux −sc, uy −sc tan θv),
+(11)
+where Zv,c = ˆXv,c ⊙Mv and s denotes the horizontal
+displacement between adjacent spectral bands.
+The predicted CASSI measurement is then obtained by
+summing the dispersed bands:
+ˆYv =
+C−1
+X
+c=0
+eZv,c.
+(12)
+4.3. Joint Optimization
+We jointly optimize the Gaussian representation and degra-
+dation parameters by minimizing the discrepancy between
+predicted and captured CASSI measurements:
+Lmeas =
+V
+X
+v=1
+ ˆYv −Yv
+
+1 ,
+(13)
+where ∥· ∥1 denotes the L1 norm. The optimization updates
+the Gaussian parameters, shared spectral basis, effective
+mask, and frame-wise geometric corrections.
+Joint optimization introduces redundancy in the geomet-
+ric parameterization. To reduce this redundancy, we recenter
+the frame-wise corrections during optimization. Mean mask
+transformations are absorbed into the shared mask, and the
+mean dispersion offset is added to the reference angle.
+The learned mask captures both coded-aperture modula-
+tion and spatial response variations. To separate the spatial
+gain, we exploit the locally consistent statistics of the ran-
+domly generated mask. Specifically, we compute the 85th
+percentile within each 16 × 16 region of the nonnegative
+learned mask, followed by bilinear interpolation and unit-
+mean normalization to obtain a gain map G. The estimated
+spatial gain is then applied to each rendered HSI to obtain
+the final output: ˆXout
+v,c = G ⊙ˆXv,c.
+Further analysis of parameter identifiability and multi-
+view constraints is provided in supplementary Sec. B.
+5. Experiments
+5.1. Experimental Setup
+Existing datasets present several limitations for evaluating
+CASSI-based HNVS: MS-Splatting [31] and Multimodal-
+4
+
+
+Figure 3. Real imaging system and dataset samples.
+Studio [25] provide only 7 and 8 spectral channels, respec-
+tively; NeSpoF [15] relies on partly synthetic material spec-
+tra; and HS-NeRF [7] exhibits sensor-specific noise, which
+would introduce additional uncertainties for CASSI evalu-
+ation. As shown in Fig. 3, we construct synthetic and real-
+world datasets for CASSI-based HNVS evaluation. Each
+scene contains 200 training views and 50 held-out views for
+novel-view evaluation.
+Synthetic Datasets.
+We collected six multi-view multi-
+spectral scenes (S1-S6) using a multispectral filter array
+(MSFA) camera, with a spatial resolution of 256×256 pixels
+and 15 spectral bands spanning 534–662 nm. We consider
+three spectral configurations: (1) the original 15 bands, (2)
+28 bands obtained by spectral resampling to match the stan-
+dard configuration of existing CASSI reconstruction meth-
+ods [8, 11, 13, 54], and (3) 26+2 bands formed by adding two
+zero-valued boundary bands to the resampled 26-band spec-
+tra. The latter evaluates robustness to changes in spectral-
+band distributions. Synthetic CASSI measurements are gen-
+erated with a dispersion step of s = 2 pixels per spectral
+band.
+Real-world Datasets.
+We built a CASSI system that cap-
+tures 27 spectral bands from 449 to 616 nm, with a measure-
+ment resolution of 595×543 pixels. We captured five scenes
+(R1-R5): three under normal acquisition conditions and two
+with geometric perturbations introduced by slight mechan-
+ical disturbances during acquisition. However, obtaining
+ground-truth (GT) perturbation parameters is impractical in
+this setting, as frame-wise calibration would interrupt acqui-
+sition and potentially alter the hardware alignment. For each
+scene, we also acquired point-wise reference spectra using
+an APT-1010 spectrometer to evaluate spectral accuracy.
+Evaluation Metrics.
+For synthetic experiments, we mea-
+sure reconstruction quality on held-out views using peak
+signal-to-noise ratio (PSNR), structural similarity index mea-
+sure (SSIM), and spectral angle mapper (SAM). Due to the
+global scale ambiguity between the learned mask and scene
+intensity, we apply global intensity alignment with reference
+HSIs before evaluation. Degradation estimation is assessed
+on training views using mask translation error (MTE), mask
+rotation error (MRE), and dispersion angle error (DAE).
+MTE is the mean Euclidean translation error in pixels, while
+MRE and DAE are mean absolute angular errors in degrees.
+For real-world experiments, we compare rendered pseudo-
+color images with RGB references and evaluate spectral
+accuracy using point-wise SAM.
+Implementation Details.
+DAH-GS is implemented in Py-
+Torch and trained on an NVIDIA RTX 5070 Ti Laptop GPU
+(12 GB). We set the spectral rank to K = 8, while the den-
+sification strategy, number of optimization iterations, and
+other training settings follow the original 3DGS [14]. The
+shared mask is uniformly initialized to 0.5 and optimized
+from scratch. Camera poses and an initial sparse point cloud
+are estimated from RGB images using COLMAP [39]. The
+RGB images are not used during subsequent optimization,
+which relies solely on CASSI measurements. Additional
+details are provided in the supplementary Sec. C.
+5.2. Comparison with Two-Stage Reconstruction
+We compare DAH-GS with two-stage methods based on
+model-based GAP-TV [52], self-supervised LCTC [8], and
+supervised DPU [54] and LRDUN [13]. These methods first
+reconstruct per-view HSIs and then train the same hyperspec-
+tral Gaussian backbone. We include HSI+GS as an oracle
+reference trained with GT HSIs. We evaluate three spectral
+configurations: 28, 26+2, and 15 bands. Supervised methods
+are evaluated using publicly available model weights without
+fine-tuning to assess their adaptability to the unseen configu-
+rations. For two-stage baselines, total runtime includes both
+HSI reconstruction and GS training (28-band setting).
+As shown in Tab. 1, DAH-GS achieves the highest PSNR
+and lowest SAM among non-oracle methods under all three
+spectral configurations. Under the 28-band setting, it out-
+performs LRDUN+GS by 0.97 dB in PSNR, with slightly
+lower SSIM. Under the 26+2-band setting, supervised meth-
+ods exhibit substantial performance degradation, while their
+fixed spectral dimensionality prevents direct application to
+the native 15-band setting. In contrast, DAH-GS and the
+self-supervised LCTC+GS remain stable across all three
+configurations. Compared with LCTC+GS, DAH-GS consis-
+tently achieves higher PSNR, higher SSIM, and lower SAM,
+while reducing total runtime from 256.62 to 6.97 minutes
+(37×). Figure 4 further shows that both LCTC+GS and
+DAH-GS produce visually plausible renderings, whereas the
+5
+
+
+Table 1. Quantitative comparison of hyperspectral NVS across different spectral configurations. HNVS is evaluated on held-out views, with
+results averaged over six scenes. Bold and underlined values indicate the best and second-best non-oracle results, respectively.
+Method
+Type
+28 bands
+26+2 bands
+15 bands
+Total Time ↓
+PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓
+GAP-TV [52] + GS
+Two-stage
+21.70
+0.746
+10.83
+18.64
+0.617
+20.26
+23.21
+0.823
+10.88
+12.02 min
+LCTC [8] + GS
+Two-stage
+28.65
+0.908
+6.53
+29.07
+0.915
+6.49
+30.11
+0.931
+5.49
+256.62 min
+DPU [54] + GS
+Two-stage
+29.64
+0.922
+6.65
+15.98
+0.580
+30.58
+N/A
+N/A
+N/A
+11.71 min
+LRDUN [13] + GS
+Two-stage
+29.96
+0.927
+6.31
+19.48
+0.657
+17.38
+N/A
+N/A
+N/A
+11.31 min
+Ours
+End-to-end
+30.93
+0.923
+6.20
+31.07
+0.920
+6.24
+31.74
+0.939
+5.31
+6.97 min
+HSI + GS
+Oracle
+32.48
+0.965
+4.35
+32.73
+0.966
+4.50
+32.45
+0.964
+4.23
+12.03 min
+Figure 4. Qualitative comparison under two spectral configurations: 28 bands (top) and 26+2 bands (bottom).
+supervised methods exhibit noticeable distortions under the
+26+2-band setting.
+5.3. Imaging Operator Comparison
+To assess the effects of spatial coding and sensing-operator
+design, we compare six variants under the 28-band setting.
+Prism-Only removes the mask while retaining spectral dis-
+persion, analogous to [3]. CASSI-Fixed uses the GT mask
+and dispersion parameters, which remain fixed during opti-
+mization. CASSI-PSF additionally incorporates point spread
+function (PSF) modeling, while CASSI-Global jointly learns
+a shared mask and global dispersion direction. CASSI-
+Frame (DAH-GS) further models frame-wise perturbations
+in mask alignment and dispersion direction. Free-Φ directly
+learns an unconstrained spectral modulation tensor.
+As shown in Tab. 2, CASSI-based models substantially
+outperform Prism-Only, demonstrating the importance of
+spatial coding for spectral recovery. Compared with Prism-
+Only, CASSI-Frame (our method) improves PSNR by 6.90
+dB and reduces SAM from 14.07◦to 6.20◦. CASSI-PSF
+performs worse than CASSI-Frame. Despite its greater flexi-
+bility, Free-Φ achieves lower PSNR and higher SAM than
+CASSI-Fixed, highlighting the importance of physical con-
+straints. Although CASSI-Fixed uses the nominal sensing
+operator, CASSI-Frame achieves better NVS performance.
+This improvement can be partly attributed to residual spatial
+response errors in the MSFA data, which can be compen-
+Table 2. Comparison of imaging-operator parameterizations.
+Configuration
+PSNR ↑SSIM ↑SAM ↓Train Time↓
+Prism-Only
+24.03
+0.800
+14.07
+5.00 min
+CASSI-Fixed
+27.67
+0.876
+7.60
+5.47 min
+CASSI-PSF
+27.57
+0.875
+7.71
+6.32 min
+CASSI-Global
+30.98
+0.923
+6.19
+6.07 min
+CASSI-Frame (Ours)
+30.93
+0.923
+6.20
+6.97 min
+Free-Φ
+26.82
+0.910
+8.99
+4.87 min
+HSI + GS
+32.48
+0.965
+4.35
+12.03 min
+sated for by the learned effective mask. Applying the spatial
+gain estimated by CASSI-Frame improves CASSI-Fixed
+from 27.67 to 30.70 dB (see supplementary Sec. D.3). Fi-
+nally, CASSI-Frame achieves comparable performance to
+CASSI-Global, indicating that frame-wise modeling does
+not noticeably compromise HNVS quality.
+Figure 5 evaluates the accuracy of mask estimation by
+CASSI-Frame. Even when optimized from scratch, all recov-
+ered masks closely match the GT mask (MAE: 0.004–0.010),
+demonstrating stable estimation across different scenes.
+5.4. Degradation Estimation
+To evaluate robustness to frame-wise geometric perturba-
+tions, we consider three perturbation levels under the stan-
+dard 28-band configuration: None, Small, and Large. None
+uses the nominal imaging operator, while small perturbations
+limit each mask-translation component to ±1 pixel and both
+angular offsets to ±1◦. Large perturbations extend these
+6
+
+
+Figure 5. Mask estimation by DAH-GS across different scenes.
+Table 3. Hyperspectral novel-view synthesis and degradation esti-
+mation under controlled frame-wise perturbations.
+Perturbation
+Method
+Novel-View Synthesis Degradation Estimation
+PSNR ↑SSIM ↑SAM ↓MTE ↓MRE ↓DAE ↓
+None
+CASSI-Global
+30.98
+0.923
+6.19
+–
+–
+–
+SGDE [11] + GS 28.68
+0.907
+6.53
+0.003
+0.001
+0.003
+Ours
+30.93
+0.923
+6.20
+0.040
+0.011
+0.031
+Small
+CASSI-Global
+21.20
+0.750
+11.37
+–
+–
+–
+SGDE [11] + GS 27.49
+0.889
+7.26
+0.091
+0.029
+0.034
+Ours
+30.43
+0.916
+6.46
+0.027
+0.008
+0.017
+Large
+CASSI-Global
+16.57
+0.595
+20.58
+–
+–
+–
+SGDE [11] + GS 19.06
+0.698
+7.23
+3.274
+2.258
+1.752
+Ours
+29.67
+0.906
+6.71
+0.191
+0.187
+0.020
+limits to ±5 pixels and ±5◦. For comparison, we adopt a
+two-stage pipeline (SGDE+GS) that first applies SGDE [11]
+to independently reconstruct HSIs and estimate degradation
+for each view, followed by training the same Gaussian back-
+bone. We extend SGDE to estimate dispersion direction and
+use its single-kernel variant, as multi-kernel optimization
+takes several times longer. Nevertheless, SGDE+GS requires
+a reference mask and several hours of HSI reconstruction
+per scene before Gaussian training.
+As shown in Tab. 3, CASSI-Global suffers a sharp PSNR
+drop from 30.98 to 16.57 dB as perturbations increase.
+SGDE+GS maintains reasonable performance under small
+perturbations, but deteriorates substantially under large per-
+turbations. In contrast, DAH-GS exhibits only a 1.26 dB
+decrease under large perturbations, while achieving MTE,
+MRE, and DAE of 0.191 pixels, 0.187◦, and 0.020◦, respec-
+tively. Even when independent single-frame degradation
+estimation becomes unreliable, joint multi-view optimiza-
+tion can still recover the scene, highlighting the potential
+of multi-view CASSI acquisition. Figure 6 shows that the
+frame-wise parameters estimated by DAH-GS closely match
+the GT values. These results, together with the mask recov-
+ery results in Fig. 5, demonstrate that DAH-GS accurately
+estimates global and frame-wise degradation parameters.
+5.5. Real-World Experiments
+We further evaluate DAH-GS on real measurements. As
+shown in Fig. 1, DAH-GS enables HNVS from real CASSI
+measurements, with recovered spectra closely matching
+spectrometer references. Figure 7 compares DAH-GS and
+CASSI-Global under different acquisition conditions. Both
+Figure 6. Qualitative comparison under large perturbation. (a)
+Novel-view renderings. (b) Frame-wise degradation parameters
+estimated by SGDE [11] and our method. The plots show the first
+50 training frames.
+methods achieve comparable results without deliberate per-
+turbations. However, under geometric perturbations, DAH-
+GS better preserves spatial details and spectral fidelity, reduc-
+ing SAM from 21.59◦to 9.13◦and from 15.05◦to 7.62◦at
+the two evaluated locations, demonstrating the effectiveness
+of frame-wise degradation estimation in real systems.
+To further evaluate the utility of the estimated imaging
+parameters, we apply them to two existing CASSI recon-
+struction methods, self-supervised LCTC [8] and supervised
+DERNN [10]. As shown in Fig. 8, both methods exhibit
+noticeable artifacts when using reference imaging parame-
+ters. SGDE-estimated parameters [11] provide limited im-
+provements, whereas DAH-GS estimates yield better visual
+quality, particularly for LCTC. These results demonstrate
+that the estimated imaging parameters are not specific to
+DAH-GS and can be reused by other CASSI reconstruction
+methods. Furthermore, imaging parameters estimated from
+other scenes can still improve reconstruction quality, but
+with some degradation compared to same-scene estimation.
+Additional results are provided in Supplementary Sec. D.4.
+5.6. Ablation Experiments
+Number of Training Views.
+We investigate the effect of
+the number of training views. As shown in Fig. 9, increasing
+the number of views improves HNVS quality and degrada-
+tion estimation accuracy, with diminishing returns at higher
+view counts. Performance approaches saturation with around
+50 views under no or small perturbations, whereas approxi-
+mately 125 views are required under large perturbations.
+7
+
+
+Figure 7. HNVS and recovered spectra from real CASSI measurements without (left) and with (right) geometric perturbations.
+Figure 8. Qualitative comparison of HSI reconstruction on real
+CASSI measurements. LCTC [8] and DERNN [10] are evaluated
+using imaging parameters estimated by SGDE [11] and Ours.
+HSI-Supervised NVS.
+We compare our Gaussian back-
+bone with existing spectral NVS methods [20, 25, 31, 34]
+under direct HSI supervision. As shown in Tab. 4, our Gaus-
+sian backbone achieves the best PSNR (32.48 dB), the lowest
+SAM (4.35◦), the shortest training time, and the highest ren-
+dering speed among the compared methods.
+Spectral Rank.
+We investigate the effect of spectral rank
+(K), as illustrated in Fig. 10. Increasing the rank initially im-
+proves reconstruction quality, while improvements in PSNR
+and SAM diminish beyond K = 8. Meanwhile, storage
+requirements and training time continue to increase with the
+rank. We therefore select K = 8 to balance reconstruction
+accuracy and computational efficiency.
+6. Conclusion
+We presented DAH-GS, an end-to-end framework that re-
+constructs a hyperspectral 3D Gaussian representation from
+25 50 75
+125
+200
+Number of Training Views
+20
+30
+PSNR (dB)
+25 50 75
+125
+200
+Number of Training Views
+0
+2
+MTE (px)
+No Pert.
+Small Pert.
+Large Pert.
+Figure 9. Effect of the number of training views on HNVS quality
+and degradation estimation under different perturbation levels.
+Table 4. Comparison of HSI-supervised NVS methods.
+Method
+PSNR ↑SSIM ↑SAM ↓Train Time ↓FPS ↑
+UnMix-NeRF [34]
+26.84
+0.862
+6.98
+58.23 min
+0.68
+SpectralNeRF [20]
+31.82
+0.946
+4.70
+502.86 min
+0.28
+MultimodalStudio [25] 29.90
+0.937
+4.80
+63.65 min
+0.67
+MS-Splatting [31]
+31.88
+0.968
+4.86
+13.13 min
+234
+Ours (HSI + GS)
+32.48
+0.965
+4.35
+12.03 min
+241
+24 8 12
+28
+Rank
+29
+30
+31
+PSNR (dB)
+Storage
+(MiB)
+5
+25
+45
+24 8 12
+28
+Rank
+6
+7
+8
+SAM (°)
+Train time
+(min)
+5
+8
+11
+Figure 10. Ablation study on spectral rank. Bubble sizes indicate
+storage (left) and training time (right).
+multi-view CASSI measurements while jointly estimating
+global imaging parameters and frame-wise geometric correc-
+tions. DAH-GS exploits cross-view consistency to constrain
+ill-posed spectral recovery and degradation estimation. Ex-
+periments demonstrate that DAH-GS achieves high-quality
+HNVS and remains robust to geometric perturbations, high-
+lighting the potential of multi-view CASSI acquisition. Fur-
+thermore, the estimated imaging parameters can be plugged
+into existing CASSI reconstruction methods to improve re-
+construction quality. DAH-GS currently relies on RGB-
+assisted camera poses. Future work will explore camera
+pose estimation directly from CASSI measurements.
+8
+
+
+7. LLM Usage Statement
+ChatGPT (OpenAI) was used to assist with English writing
+and language refinement. Codex (OpenAI) assisted with
+code implementation, with all generated code reviewed and
+tested by the authors. All scientific contributions, experimen-
+tal results, and conclusions were developed and verified by
+the authors.
+References
+[1] Henry Arguello, Claudia V Correa, and Gonzalo R Arce. Fast
+lapped block reconstructions in compressive spectral imaging.
+Applied Optics, 52(10):D32–D45, 2013. 2
+[2] Henry Arguello, Hoover Rueda, Yuehao Wu, Dennis W
+Prather, and Gonzalo R Arce. Higher-order computational
+model for coded aperture spectral imaging. Applied optics,
+52(10):D12–D21, 2013. 2
+[3] Seung-Hwan Baek, Incheol Kim, Diego Gutierrez, and Min H.
+Kim. Compact single-shot hyperspectral imaging using a
+prism. ACM Transactions on Graphics, 36(6):217:1–217:12,
+2017. 6
+[4] Lijing Cai, Zhan Shi, Chenglong Huang, Jinyao Wu, Qip-
+ing Li, Zikang Huo, Linsen Chen, Chongde Zi, and Xun
+Cao. Exploring spatiotemporal feature propagation for video-
+level compressive spectral reconstruction: Dataset, model and
+benchmark. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+12522–12532, 2026. 2
+[5] Yuanhao Cai, Jing Lin, Xiaowan Hu, Haoqian Wang, Xin
+Yuan, Yulun Zhang, Radu Timofte, and Luc Van Gool. Coarse-
+to-fine sparse transformer for hyperspectral image reconstruc-
+tion. In European conference on computer vision, pages
+686–704. Springer, 2022. 2
+[6] Yuanhao Cai, Jing Lin, Xiaowan Hu, Haoqian Wang, Xin
+Yuan, Yulun Zhang, Radu Timofte, and Luc Van Gool. Mask-
+guided spectral-wise transformer for efficient hyperspectral
+image reconstruction. In 2022 IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+17481–17490. IEEE, 2022. 2
+[7] Gerry Chen, Sunil Kumar Narayanan, Thomas Gautier Ot-
+tou, Benjamin Missaoui, Harsh Muriki, C´edric Pradalier, and
+Yongsheng Chen. Hyperspectral neural radiance fields. arXiv
+preprint arXiv:2403.14839, 2024. 1, 2, 5
+[8] Yurong Chen, Yaonan Wang, Xiaodong Wang, Xin Yuan, and
+Hui Zhang. LCTC: Lightweight convolutional thresholding
+sparse coding network prior for compressive hyperspectral
+imaging. IEEE Transactions on Image Processing, 34:4286–
+4301, 2025. 2, 5, 6, 7, 8, 1
+[9] Yubo Dong, Dahua Gao, Tian Qiu, Yuyan Li, Minxi Yang,
+and Guangming Shi. Residual degradation learning unfolding
+framework with mixing priors across spectral and spatial for
+compressive spectral imaging. In 2023 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+22262–22271. IEEE, 2023. 2
+[10] Yubo Dong, Dahua Gao, Yuyan Li, Guangming Shi, and Dan-
+hua Liu. Degradation estimation recurrent neural network
+with local and non-local priors for compressive spectral imag-
+ing. IEEE Transactions on Geoscience and Remote Sensing,
+62:1–15, 2024. 7, 8, 6
+[11] Yuqiao He, Xiaoyan Liu, Jianxu Mao, Yaonan Wang, Hui
+Zhang, Lizhu Liu, Yurong Chen, and Wenbin He. SGDE: Self-
+supervised geometry degradation estimation framework for
+coded aperture compressive spectral imaging. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 34084–34094, 2026. 2, 5, 7, 8, 1
+[12] Danfeng Hong, Chenyu Li, Naoto Yokoya, Bing Zhang, Xiup-
+ing Jia, Antonio Plaza, Paolo Gamba, Jon Atli Benediktsson,
+and Jocelyn Chanussot. Hyperspectral imaging. Nature Re-
+views Methods Primers, 6(1):19, 2026. 1
+[13] He Huang, Yujun Guo, and Wei He. LRDUN: A low-rank
+deep unfolding network for efficient spectral compressive
+imaging. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, pages 10556–
+10566, 2026. 2, 5, 6, 1
+[14] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler, and
+George Drettakis. 3D Gaussian Splatting for real-time radi-
+ance field rendering. ACM Transactions on Graphics, 42(4):
+139:1–139:14, 2023. 1, 3, 5
+[15] Youngchan Kim, Wonjoon Jin, Sunghyun Cho, and Seung-
+Hwan Baek.
+Neural spectro-polarimetric fields.
+In SIG-
+GRAPH Asia 2023 Conference Papers, pages 1–11, 2023. 1,
+2, 5
+[16] Jingwen Lei, Xianhong Zhao, Xu Ma, and Zhen Fang. High-
+precise compressive spectral imager based on comprehensive
+optical distortion model. Optics & Laser Technology, 192:
+113934, 2025. 2
+[17] Chenxin Li, Brandon Y Feng, Yifan Liu, Hengyu Liu, Cheng
+Wang, Weihao Yu, and Yixuan Yuan. EndoSparse: Real-time
+sparse view synthesis of endoscopic scenes using gaussian
+splatting. In International conference on medical image com-
+puting and computer-assisted intervention, pages 252–262.
+Springer, 2024. 1
+[18] Jiabao Li, Yuqi Li, Ciliang Sun, Chong Wang, and Jinhui
+Xiang. SPEC-NERF: Multi-spectral neural radiance fields.
+In ICASSP 2024-2024 IEEE International Conference on
+Acoustics, Speech and Signal Processing (ICASSP), pages
+2485–2489. IEEE, 2024. 2
+[19] Miaoyu Li, Ying Fu, Ji Liu, and Yulun Zhang. Pixel adaptive
+deep unfolding transformer for hyperspectral image recon-
+struction. In 2023 IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 12913–12922. IEEE, 2023. 2
+[20] Ru Li, Jia Liu, Guanghui Liu, Shengping Zhang, Bing Zeng,
+and Shuaicheng Liu. SpectralNeRF: Physically based spectral
+rendering with neural radiance field. In Proceedings of the
+AAAI Conference on Artificial Intelligence, pages 3154–3162,
+2024. 2, 8
+[21] Ru Li, Jia Liu, Guanghui Liu, Shengping Zhang, Bing Zeng,
+and Shuaicheng Liu. SS-NeRF: Physically based sparse spec-
+tral rendering with neural radiance field. IEEE Transactions
+on Pattern Analysis and Machine Intelligence, 48(1):1015–
+1028, 2026. 2
+[22] Xiaoyue Li, Yunhao Li, Xiaodong Wang, Xin Yuan, Mark D
+Butala, and Gaoang Wang. SCI-Gaussian: Optimizing 3D
+9
+
+
+Gaussian radiance fields from a snapshot compressive image.
+In ICASSP 2025-2025 IEEE International Conference on
+Acoustics, Speech and Signal Processing (ICASSP), pages
+1–5. IEEE, 2025. 3
+[23] Yunhao Li, Xiaodong Wang, Ping Wang, Xin Yuan, and Pei-
+dong Liu. SCINeRF: Neural radiance fields from a snapshot
+compressive image. In IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 10542–10552, 2024. 2
+[24] Yunhao Li, Yuze Yang, Yanan Hu, Xiaoyue Li, Yong Tang,
+Xin Yuan, and Peidong Liu. SCIGaussian-D: Dynamic scene
+reconstruction from a single snapshot compressive image. In
+2026 International Conference on 3D Vision (3DV), pages
+1153–1163. IEEE, 2026. 3
+[25] Federico Lincetto, Gianluca Agresti, Mattia Rossi, and Pietro
+Zanuttigh.
+MultimodalStudio: A heterogeneous sensor
+dataset and framework for neural rendering across multiple
+imaging modalities. In 2025 IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 10964–
+10973. IEEE, 2025. 2, 5, 8
+[26] Lizhu Liu, Yaonan Wang, Yurong Chen, and Hui Zhang.
+DDIP: Mutual-regularized dual deep image prior for self-
+supervised compressive spectral imaging. IEEE Transactions
+on Circuits and Systems for Video Technology, 36(2):1558–
+1570, 2026. 2
+[27] Runchuan Ma, Ting Chen, and Sailing He. Fast, small and
+robust hyperspectral 3DGS based on spectral compression.
+Applied Intelligence, 56(1):14, 2026. 1
+[28] Ge Meng, Jingyan Tu, Jingjia Huang, Yunlong Lin, Yingy-
+ing Wang, Xiaotong Tu, Yue Huang, and Xinghao Ding.
+Sp3ctralMamba: Physics-driven joint state space model for
+hyperspectral image reconstruction. In Proceedings of the
+AAAI Conference on Artificial Intelligence, pages 6108–6116,
+2025. 2
+[29] Ziyi Meng, Jiawei Ma, and Xin Yuan.
+End-to-end low
+cost compressive spectral imaging with spatial-spectral self-
+attention. In European conference on computer vision, pages
+187–204. Springer, 2020. 2
+[30] Ziyi Meng, Zhenming Yu, Kun Xu, and Xin Yuan. Self-
+supervised neural networks for spectral snapshot compressive
+imaging. In 2021 IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 2622–2631. IEEE, 2021. 2
+[31] Lukas Meyer, Josef Gr¨un, Maximilian Weiherer, Bernhard
+Egger, Marc Stamminger, and Linus Franke. Multi-spectral
+Gaussian splatting with neural color representation. Computer
+Graphics Forum, 45(2):e70337, 2026. 2, 4, 8
+[32] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2022.
+1
+[33] Sunil Kumar Narayanan, Lingjun Zhao, Lu Gan, and Yong-
+sheng Chen. Diffusion-denoised hyperspectral Gaussian splat-
+ting. In 2026 International Conference on 3D Vision (3DV),
+pages 1218–1227. IEEE, 2026. 1, 2
+[34] Fabian Perez, Sara Rojas, Carlos Hinojosa, Hoover Rueda-
+Chac´on, and Bernard Ghanem. UnMix-NeRF: Spectral un-
+mixing meets neural radiance fields. In 2025 IEEE/CVF
+International Conference on Computer Vision (ICCV), pages
+26284–26293. IEEE, 2025. 1, 2, 8
+[35] Matteo Poggi, Pierluigi Zama Ramirez, Fabio Tosi, Samuele
+Salti, Stefano Mattoccia, and Luigi Di Stefano. Cross-spectral
+neural radiance fields. In 2022 International Conference on
+3D Vision (3DV), pages 606–616. IEEE, 2022. 2
+[36] Mengjie Qin, Yuchao Feng, Zongliang Wu, Yulun Zhang, and
+Xin Yuan. Detail matters: Mamba-inspired joint unfolding
+network for snapshot spectral compressive imaging. In Pro-
+ceedings of the AAAI Conference on Artificial Intelligence,
+pages 6594–6602, 2025. 2
+[37] M Nomaan Qureshi, Sparsh Garg, Francisco Yandun, David
+Held, George Kantor, and Abhisesh Silwal. SplatSim: Zero-
+shot sim2real transfer of RGB manipulation policies using
+gaussian splatting. In 2025 IEEE International Conference on
+Robotics and Automation (ICRA), pages 6502–6509. IEEE,
+2025. 1
+[38] Muskan Raghav, Akhilesh Dubey, and Jyotsna Singh. Hy-
+perspectral imaging for detection and classification of plant
+primary and secondary metabolites: a review. Phytochemical
+Analysis, 37(1):4–27, 2026. 1
+[39] Johannes L Schonberger and Jan-Michael Frahm. Structure-
+from-motion revisited. In Proceedings of the IEEE confer-
+ence on computer vision and pattern recognition, pages 4104–
+4113, 2016. 5
+[40] Zheyu Shi, Lishun Wang, Ting Luo, Miao Cao, Yong Zhong,
+and Xin Yuan. Lightweight mamba-based spatial–spectral
+model for high-compression snapshot spectral compressive
+imaging. Pattern Recognition, 180:114455, 2026. 2
+[41] Yifan Si and Sailing He. CTISNeRF: Efficient 4-D hyper-
+spectral scene rendering and generation with computed to-
+mography imaging spectrometer. IEEE Sensors Journal, 25
+(13):24535–24547, 2025. 2, 3
+[42] Lingfei Song, Lizhi Wang, Min H Kim, and Hua Huang.
+High-accuracy image formation model for coded aperture
+snapshot spectral imaging. IEEE Transactions on Computa-
+tional Imaging, 8:188–200, 2022. 2
+[43] Christopher Thirgood, Oscar Mendez, Erin Ling, Jon Storey,
+and Simon Hadfield. HyperGS: Hyperspectral 3D Gaussian
+splatting. In 2025 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 5970–5979. IEEE,
+2025. 1, 2
+[44] Xiao Tian, Han Zhou, Yusheng Lian, Xuheng Cao, Bin
+Wang, Jin Li, and Yueyang Zhai. CA-CPU: Calibration-aware
+coupled-prior unfolding framework for snapshot compressive
+imaging. Knowledge-Based Systems, 350:116584, 2026. 2
+[45] Minh Ha Tran, Ling Ma, Mandy Yuan, and Baowei Fei. Med-
+ical hyperspectral imaging: an updated review of technol-
+ogy advancements and biomedical applications. Journal of
+Biomedical Optics, 31(3):030901, 2026. 1
+[46] Ashwin Wagadarikar, Renu John, Rebecca Willett, and David
+Brady. Single disperser design for coded aperture snapshot
+spectral imaging. Applied optics, 47(10):B44–B51, 2008. 1,
+3
+[47] Ashwin A Wagadarikar, Nikos P Pitsianis, Xiaobai Sun, and
+David J Brady. Video rate spectral imaging using a coded
+aperture snapshot spectral imager. Optics express, 17(8):
+6368–6388, 2009. 2
+10
+
+
+[48] Zongliang Wu, Ruiying Lu, Ying Fu, and Xin Yuan. Latent
+diffusion prior enhanced deep unfolding for snapshot spectral
+compressive imaging. In European Conference on Computer
+Vision, pages 164–181. Springer, 2024. 2
+[49] Linning Xu, Vasu Agrawal, William Laney, Tony Garcia,
+Aayush Bansal, Changil Kim, Samuel Rota Bul`o, Lorenzo
+Porzi, Peter Kontschieder, Aljaˇz Boˇziˇc, Dahua Lin, Michael
+Zollh¨ofer, and Christian Richardt. VR-NeRF: High-fidelity
+virtualized walkable spaces. In SIGGRAPH Asia 2023 Con-
+ference Papers, pages 1–12, 2023. 1
+[50] Chengshuai Yang and Xin Yuan. InverseNet: Benchmark-
+ing operator mismatch and calibration across compressive
+imaging modalities. arXiv preprint arXiv:2603.04538, 2026.
+2
+[51] Zhiyang Yao, Shuyang Liu, Xiaoyun Yuan, and Lu Fang.
+SPECAT: Spatial-spectral cumulative-attention transformer
+for high-resolution hyperspectral image reconstruction. In
+2024 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 25368–25377. IEEE, 2024. 2
+[52] Xin Yuan. Generalized alternating projection based total
+variation minimization for compressive sensing. In 2016
+IEEE International conference on image processing (ICIP),
+pages 2539–2543. IEEE, 2016. 2, 5, 6
+[53] Jian-An Zeng, Jingxiang Yang, Fang Liu, Jia Liu, Taiyang
+Hu, and Liang Xiao. A temporal-spatial-spectral mamba for
+hyperspectral video reconstruction. Signal Processing, 252:
+110926, 2027. 2
+[54] Jiancheng Zhang, Haijin Zeng, Jiezhang Cao, Yongyong
+Chen, Dengxiu Yu, and Yin-Ping Zhao. Dual prior unfolding
+for snapshot compressive imaging. In 2024 IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR),
+pages 25742–25752. IEEE, 2024. 2, 5, 6, 1
+[55] Shipeng Zhang, Lizhi Wang, Lei Zhang, and Hua Huang.
+Learning tensor low-rank prior for hyperspectral image re-
+construction. In Proceedings of the IEEE/CVF conference on
+computer vision and pattern recognition, pages 12006–12015,
+2021. 2
+11
+
+
+DAH-GS: Degradation-Aware Hyperspectral Gaussian Splatting from
+Compressive Spectral Measurements
+Supplementary Material
+Figure 11. Overview of the synthetic (S1–S6) and real-world (R1–
+R5) datasets. The synthetic scenes show raw MSFA images and
+their pseudo-RGB, while the real-world scenes show CASSI mea-
+surements and simultaneously captured RGB images.
+This supplementary material provides additional details
+on dataset construction (Sec. A), identifiability analysis
+(Sec. B), implementation details (Sec. C), and experimental
+results (Sec. D).
+A. Dataset Construction and Acquisition
+A.1. Synthetic Dataset Construction
+MSFA Acquisition and Preprocessing.
+Conventional hy-
+perspectral cameras often rely on spatial or spectral scanning,
+which can introduce geometric distortions or inter-band mis-
+registration during multi-view acquisition. To avoid these
+issues, we employ a snapshot 4 × 4 multispectral filter array
+(MSFA) camera that captures 16 spectral channels in a single
+exposure.
+We first apply dark-frame subtraction to remove sensor
+offsets, followed by flat-field correction to compensate for
+spatial illumination variations, as shown in Fig. 12. Unlike
+conventional pixel-wise correction, we estimate a shared
+flat-field factor for each 4 × 4 MSFA mosaic cell to preserve
+the relative spectral responses of its filters. Since each fil-
+ter covers a 2 × 2 block of sensor pixels, these pixels are
+averaged to obtain one mosaic sample. To compensate for
+differences in spectral sensitivity across channels, we further
+apply a filter-specific gain:
+gc = maxk pk
+pc
+,
+pc = max
+λ
+rc(λ),
+(14)
+where rc(λ) denotes the measured spectral response of chan-
+Figure 12. Flat-field correction of MSFA images. The top row
+shows the bright and dark reference frames, along with a contrast-
+enhanced dark frame for visualization only. The bottom row com-
+pares the raw and corrected MSFA images.
+nel c. The resulting mosaic is separated into spectral chan-
+nels, which are then spatially aligned to a common sampling
+center to compensate for the positional offsets of the filters,
+as illustrated in Fig. 13. CH16 (670 nm) is excluded due to
+image blur, leaving 15 valid channels spanning 534–662 nm.
+Spectral Resampling.
+To match the spectral dimensional-
+ities used by existing CASSI reconstruction methods [8, 11,
+13, 54], we resample the 15 measured channels onto uniform
+wavelength grids using cubic interpolation. We evaluate
+three spectral configurations: the original 15 bands, 28 re-
+sampled bands, and 26+2 bands formed by adding two zero-
+valued boundary bands to the 26-band spectra. As shown
+in Fig. 14, interpolation provides denser spectral sampling
+without introducing additional spectral information.
+A.2. Real-World CASSI System and Calibration
+Our system employs a beam splitter to simultaneously cap-
+ture CASSI measurements and RGB reference images, as
+shown in Fig. 3. Since the coded aperture blocks approxi-
+mately 50% of the incident light, we use a reducing 4F relay
+with a magnification of 0.5 to increase the irradiance at the
+CASSI detector, enabling both cameras to operate under the
+same exposure time.
+The beam splitter provides nearly coincident viewpoints
+for the two cameras, allowing their images to be aligned
+using a 2D similarity transform estimated from calibration
+correspondences. As shown in Fig. 15, we map the RGB ref-
+1
+
+
+500
+550
+600
+650
+700
+Wavelength (nm)
+0
+25
+50
+75
+100
+125
+150
+175
+200
+Response
+(a) Spectral Responses
+Channel (center wavelength)
+CH1 (534 nm)
+CH2 (540 nm)
+CH3 (548 nm)
+CH4 (556 nm)
+CH5 (566 nm)
+CH6 (574 nm)
+CH7 (584 nm)
+CH8 (594 nm)
+CH9 (608 nm)
+CH10 (616 nm)
+CH11 (626 nm)
+CH12 (634 nm)
+CH13 (646 nm)
+CH14 (654 nm)
+CH15 (662 nm)
+CH16 (670 nm) [excluded]
+0
+1
+2
+3
+Mosaic column
+0
+1
+2
+3
+Mosaic row
+excluded
+CH4
+CH8
+CH12
+CH13
+CH1
+CH5
+CH9
+CH14
+CH2
+CH6
+CH10
+CH15
+CH3
+CH7
+CH11
+(b) Channel Alignment
+Figure 13. MSFA characterization. (a) Spectral responses of the 16 channels, with CH16 excluded due to image blur. (b) Channel alignment
+showing the spatial offsets of the remaining 15 channels relative to the common center of the 4 × 4 mosaic cell.
+Figure 14. Spectral resampling example from S1. The 28-band
+samples are obtained from the same cubic curve defined by the 15
+measured MSFA bands.
+RGB Image
+CASSI Meas.
+Registered Overlay
+Figure 15. RGB–CASSI camera registration. Colored lines in-
+dicate corresponding points between the RGB image and CASSI
+measurement. The registered overlay shows the alignment after
+registration.
+erence images to the CASSI coordinate system while keep-
+ing the CASSI measurements unchanged. This preserves
+the pixel-wise correspondence between the coded aperture
+and detector measurements required by the forward imag-
+ing model. Similar to the MSFA preprocessing, we apply
+dark-frame subtraction and global intensity normalization.
+For spectral calibration, we use a monochromator to mea-
+sure the relationship between wavelength and spatial dis-
+placement on the CASSI detector. Although the forward
+model uses a fixed inter-band displacement of s = 2 pixels,
+the corresponding wavelengths are not uniformly spaced
+due to nonlinear spectral dispersion. We use the measured
+0
+20
+40
+Relative displacement (px)
+450
+475
+500
+525
+550
+575
+600
+Wavelength (nm)
+0.00
+0.25
+0.50
+0.75
+1.00
+Response weight
+Figure 16. Spectral calibration of the CASSI system. The top plot
+shows the wavelength-dependent spatial displacement relative to
+the longest wavelength, while the bottom plot shows the normalized
+spectral response weights.
+dispersion curve to determine the wavelengths of 27 spec-
+tral bands spanning 449–616 nm. We also estimate relative
+spectral response correction factors from color-chart mea-
+surements. These factors are applied to the rendered HSIs
+after reconstruction by scaling each spectral band. The re-
+sulting calibrations are shown in Fig. 16.
+B. Identifiability Analysis
+We analyze the identifiability of the scene and imaging pa-
+rameters jointly estimated in DAH-GS. Specifically, we ex-
+amine inherent ambiguities, blind mask recovery, geometric
+sensitivity, and the role of multi-view constraints in limiting
+scene compensation. Rather than establishing global unique-
+ness, our analysis aims to clarify the underlying mechanisms
+2
+
+
+and limitations of joint estimation.
+Following Eq. (9)–Eq. (12) in the main paper, the pre-
+dicted measurement can be written as
+ˆYv(u) =
+C−1
+X
+c=0
+ˆXv,c(pv,c)M
+ R(ρv)⊤(pv,c −tv)
+
+,
+pv,c = u −(sc, sc tan θv)⊤,
+θv = θref + ∆θv,
+(15)
+where ˆYv(u) denotes the predicted measurement at detector
+coordinate u in view v, and ˆXv,c is the c-th spectral band
+rendered from the shared 3D Gaussian representation. Here,
+M is the unknown effective mask, s is the dispersion step
+per spectral band, and tv and ρv denote the frame-wise mask
+translation and rotation, respectively. The dispersion angle
+θv consists of a shared reference angle θref and a frame-wise
+deviation ∆θv.
+B.1. Inherent Ambiguities and Gauge Fixing
+Jointly estimating the mask, scene representation, and geo-
+metric parameters introduces several inherent ambiguities.
+First, the effective mask and scene radiance exhibit a scale
+ambiguity:
+M′ = aM,
+ˆX′
+v,c = a−1 ˆXv,c,
+a > 0.
+(16)
+This transformation leaves all predicted measurements un-
+changed. Thus, their absolute intensity scales cannot be
+separately recovered without additional photometric infor-
+mation.
+Second, the shared mask and frame-wise geometric cor-
+rections contain a reference-coordinate ambiguity. Let Tv
+denote the rigid transformation specified by (ρv, tv), such
+that Mv = M ◦T −1
+v
+. For any common rigid transformation
+H, define
+M′ = M ◦H−1,
+T ′
+v = TvH−1.
+(17)
+It follows that
+M′ ◦(T ′
+v)−1 = M ◦T −1
+v
+= Mv.
+(18)
+Therefore, common mask translations and rotations can be
+absorbed into the shared mask without changing the effective
+mask of any viewpoint.
+Likewise, the dispersion-angle decomposition admits
+θ′
+ref = θref + b,
+∆θ′
+v = ∆θv −b,
+(19)
+which preserves every θv.
+These ambiguities motivate the recentering strategy and
+intensity alignment in DAH-GS. Recentering selects a consis-
+tent geometric reference, while intensity alignment accounts
+for the global photometric scale ambiguity during evaluation.
+Their implementation details are provided in Sec. C.
+B.2. Blind Mask Recovery and Geometric Parame-
+ter Sensitivity
+Blind mask recovery.
+We first consider a simplified
+imaging model without spectral dispersion, assuming view-
+independent radiance and known surface correspondences.
+Each observation is expressed as
+yv,i = mirj(v,i),
+(20)
+where mi is the transmittance of a mask pixel and rj(v,i)
+denotes the radiance of the surface point observed through
+that pixel.
+If the same surface point j is observed through two mask
+pixels i and k in different views, their measurement ratio
+gives
+yv,i
+yv′,k
+= mirj
+mkrj
+= mi
+mk
+.
+(21)
+Thus, the relative mask transmittance can be determined
+without knowing the surface radiance.
+For positive observations, taking logarithms of Eq. (20)
+gives
+log yv,i = log mi + log rj(v,i).
+(22)
+To preserve the measurements, changes to the mask and
+scene radiance must satisfy
+δ log mi + δ log rj = 0,
+(i, j) ∈E,
+(23)
+where E denotes the set of observed correspondences be-
+tween mask pixels and 3D surface points.
+These correspondences form a bipartite graph connecting
+mask pixels and surface points. If the same surface point
+is observed through different mask pixels, Eq. (23) requires
+their log-transmittance changes to be equal. When the graph
+is connected, this constraint extends to all observed nodes,
+giving
+δ log mi = γ,
+δ log rj = −γ,
+∀i, j,
+(24)
+where i and j index the observed mask pixels and surface
+points, respectively. Therefore, mask–scene compensation
+is restricted to a single global scaling factor. Otherwise,
+each connected component may retain an independent scale
+ambiguity.
+This result illustrates how multi-view observations con-
+strain blind mask recovery. In contrast, independently recon-
+structed views can adjust their scene radiances separately,
+leaving greater freedom for mask–scene compensation.
+The complete CASSI model additionally involves spectral
+mixing, occlusion, and view-dependent appearance. There-
+fore, graph connectivity alone does not guarantee blind mask
+recovery. Nevertheless, this simplified analysis provides a
+theoretical motivation for blind mask estimation in DAH-GS.
+Geometric
+parameter
+sensitivity.
+Let
+qv,c
+=
+R(ρv)⊤(pv,c −tv) and Jrot =
+ 0 −1
+1
+0
+
+. For small mask
+3
+
+
+translations and rotations, first-order expansion of Eq. (15)
+gives
+δ ˆYv(u) ≃−
+X
+c
+ˆXv,c(pv,c)∇M(qv,c)⊤
+·
+
+R(ρv)⊤δtv + Jrotqv,cδρv
+
+.
+(25)
+Hence, geometric perturbations induce measurement varia-
+tions governed by the spatial gradients of the mask. Similarly,
+differentiation with respect to the dispersion angle yields
+∂ˆYv
+∂θv
+= −s sec2 θv
+C−1
+X
+c=0
+c ∂y
+
+ˆXv,c ⊙Mv
+
+(pv,c).
+(26)
+Here, ∂y denotes differentiation with respect to the second
+spatial coordinate. The factor c reflects the band-dependent
+displacement, while the spatial derivative includes the gradi-
+ents of both the scene and the mask.
+Because the coded mask contains dense, sharp transitions,
+geometric perturbations produce high-frequency measure-
+ment variations that are difficult to compensate for through
+the relatively smooth scene representation. This makes geo-
+metric errors easier to identify and estimate.
+However, certain geometric errors can still be compen-
+sated by changes in the scene or mask. In particular, mask
+translations along the dispersion axis can be coupled with
+spectral re-indexing, as discussed below.
+B.3. Multi-view Constraints on Ambiguities
+DAH-GS constrains such compensation by representing all
+viewpoints through a shared 3D Gaussian model. We first
+analyze how this shared representation limits scene compen-
+sation, followed by an example of mask translations.
+Proposition 1 (Restricted scene compensation freedom).
+Consider two reconstruction models under the same imaging
+parameters: one independently optimizes the HSI of each
+view, while the other renders all HSIs from a shared 3D rep-
+resentation g. Let xv = vec( ˆXv) denote the vectorized HSI
+for view v. For the same scene and imaging parameters, any
+first-order measurement variation produced by the shared
+3D representation can also be produced by independently
+varying the HSIs.
+Proof. Let η denote the mask and geometric parameters. For
+independently variable HSIs, the first-order variation of the
+predicted measurements is
+δˆy = Jηδη + Jindδx,
+(27)
+where ˆy stacks the predicted measurements of all viewpoints,
+and x stacks their vectorized HSIs. The Jacobians with
+respect to the imaging parameters and HSIs are defined as
+Jη = ∂ˆy
+∂η ,
+Jind = ∂ˆy
+∂x,
+(28)
+respectively. Here, Jind is block-diagonal, since each pre-
+dicted measurement depends only on the corresponding HSI
+when the imaging parameters are fixed.
+For the shared 3D representation, all viewpoint HSIs
+are rendered from the same parameters g. Their first-order
+variation is
+δx = Dδg,
+D = ∂x
+∂g.
+(29)
+Substituting this into Eq. (27) gives
+δˆy = Jηδη + JindDδg.
+(30)
+By the chain rule, the scene Jacobian for the shared repre-
+sentation is
+Jg = JindD,
+(31)
+This means that any measurement variation produced by
+adjusting the shared 3D representation can also be produced
+by independently adjusting the HSIs. Therefore,
+col(Jg) ⊆col(Jind).
+(32)
+Now consider a fixed imaging-parameter perturbation δη.
+Both models can adjust the scene to compensate for the
+resulting measurement variation Jηδη. Since independent
+HSIs allow a larger set of scene variations, the minimum
+residual satisfies
+min
+δg ∥Jgδg + Jηδη∥2
+2
+≥min
+δx ∥Jindδx + Jηδη∥2
+2.
+(33)
+Thus, the shared 3D representation cannot provide greater
+freedom to compensate for imaging-parameter errors than
+independently optimized HSIs. The inequality is strict when
+some imaging-parameter errors can be better compensated
+by independent HSIs than by the shared representation.
+□
+Example: Spectral Compensation for Mask Translations.
+To illustrate this effect, consider mask translations along
+the dispersion axis. For simplicity, we assume horizontal
+dispersion (θv = 0) and no mask rotation (ρv = 0). Let
+the mask translation be tx
+v = smv, where mv ∈Z. The
+predicted measurement is then
+ˆY(mv)
+v
+(u)=
+X
+c
+M(u−s(c+mv)ex) ˆXv,c(u−scex). (34)
+By substituting k = c + mv, the interior spectral bands can
+be equivalently expressed using the unshifted mask and a
+re-indexed HSI:
+eXv,k(q) = ˆXv,k−mv(q + smvex).
+(35)
+The remaining discrepancy arises from spectral and spatial
+boundary effects. For a single view, mask translation can
+therefore be approximately compensated by a spectral shift.
+However, such compensation may be inconsistent across
+views, which cannot be simultaneously explained by a single
+shared spectrum.
+Consider two views A and B observing the same surface
+point P. We assume that each surface point has the same
+4
+
+
+spectrum across views and that local spatial variations in
+scene radiance are negligible. Let SP (c) denote the spectrum
+of point P, and eSP,v(c) denote the spectrum required to
+compensate for the mask displacement ϵv = smv in view v.
+Assuming locally smooth spectra, the spectral compensation
+can be approximated as
+eSP,v(c) ≈SP
+
+c −ϵv
+s
+
+≃SP (c) −ϵv
+s
+∂SP (c)
+∂c
+.
+(36)
+If a single shared spectrum must explain both views, the
+minimum squared spectral inconsistency is
+L∗
+inc = min
+S
+X
+v∈{A,B}
+∥eSP,v −S∥2
+2
+= 1
+2∥eSP,A −eSP,B∥2
+2
+≈(ϵA −ϵB)2
+2s2
+
+∂SP
+∂c
+
+2
+2
+.
+(37)
+Equation (37) shows that different mask-translation errors
+can require incompatible spectral corrections, particularly
+for surfaces with strong spectral variations.
+In DAH-GS, spectral appearance is view-dependent and
+represented through spherical harmonics. Thus, Eq. (37)
+is an illustrative result under simplified assumptions. In
+the full model, spectral variations across views remain cou-
+pled through the shared 3D Gaussian representation, provid-
+ing additional constraints on the compensation of imaging-
+parameter errors.
+C. Additional Implementation Details
+C.1. Imaging-Parameter Reparameterization
+To address the reference-frame ambiguity discussed in
+Sec. B.1, we recenter the frame-wise geometric corrections
+at 10k iterations. For V training views, we compute
+¯t = 1
+V
+X
+v
+tv,
+¯ρ = 1
+V
+X
+v
+ρv,
+∆θ = 1
+V
+X
+v
+∆θv.
+(38)
+The shared mask absorbs the mean translation and rotation
+using the warp defined in Eq. (10), while the frame-wise
+parameters and reference dispersion angle are updated as
+tv ←tv −¯t,
+ρv ←ρv −¯ρ,
+∆θv ←∆θv −∆θ,
+θref ←θref + ∆θ.
+(39)
+This reparameterization transfers the common corrections
+into the shared parameters while keeping the frame-wise
+residuals centered around zero.
+C.2. Intensity Alignment and Evaluation
+To account for the global scale ambiguity discussed in
+Sec. B.1, we apply per-view intensity alignment solely for
+metric computation:
+αv =
+mean(Xv)
+max(mean( ˆXout
+v
+), ϵ)
+.
+(40)
+This alignment removes the overall intensity-scale difference
+without altering the spatial structure or relative spectral dis-
+tribution of the predictions. PSNR and SSIM are computed
+between αv ˆXout
+v,c and Xv, while SAM is computed from the
+unaligned predictions due to its invariance to positive scal-
+ing. We average SAM over pixels whose GT spectral norm
+exceeds 0.2 to exclude weak spectral signals. Importantly,
+the alignment is performed only during evaluation and does
+not provide GT information to the reconstruction process.
+As shown in Tab. 5, per-view and per-scene alignment
+yield nearly identical results (30.93 vs. 30.92 dB), while
+percentile normalization achieves comparable performance
+(30.21 dB). These results suggest that reconstruction quality
+is relatively insensitive to the choice of intensity adjustment
+strategy. For consistent evaluation across methods, we adopt
+per-view intensity alignment for all quantitative comparisons,
+including the HSI-supervised NVS comparison in Tab. 4.
+Table 5. Effect of intensity alignment and normalization.
+Setting
+PSNR ↑
+SSIM ↑
+SAM ↓
+1%–99% normalization
+30.21
+0.918
+6.33
+Per-view alignment
+30.93
+0.923
+6.20
+Per-scene alignment
+30.92
+0.923
+6.20
+C.3. Imaging Operators and Baseline Adaptation
+Free-Φ.
+We replace the shared 2D mask with a learnable
+H×W×C modulation tensor, allowing each spectral band to
+have an independent spatial modulation map. The maps are
+shared across views and jointly optimized with the Gaussian
+representation. Each rendered spectral band is multiplied
+by its corresponding map before dispersion and spectral
+summation. This parameterization removes the constraint
+that all bands share a common coded aperture.
+CASSI-PSF.
+We augment CASSI-Fixed with a learnable
+5 × 5 spatial kernel for each spectral band, shared across
+views. A softmax over each kernel enforces nonnegative
+weights with unit sum. The rendered HSI is filtered by
+channel-wise convolution before coded-aperture modulation,
+dispersion, and spectral summation. The kernels are jointly
+optimized with the Gaussian representation, while the GT
+mask and dispersion parameters remain fixed.
+5
+
+
+Table 6. Per-scene quantitative comparison on held-out test views under the 28-band setting. Results are averaged over 50 held-out views for
+each scene.
+Method
+S1
+S2
+S3
+S4
+S5
+S6
+PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓PSNR ↑SSIM ↑SAM ↓
+GAP-TV+GS [52] 21.45
+0.726
+9.51
+21.69
+0.739
+10.00
+20.90
+0.732
+9.71
+21.93
+0.747
+9.91
+22.72
+0.793
+11.87
+21.52
+0.739
+13.96
+LCTC+GS [8]
+28.18
+0.911
+6.14
+28.19
+0.909
+6.71
+28.77
+0.915
+6.14
+28.70
+0.894
+6.82
+29.57
+0.910
+6.27
+28.55
+0.907
+7.10
+DPU+GS [54]
+29.54
+0.924
+6.39
+29.83
+0.927
+6.59
+29.51
+0.926
+6.36
+29.39
+0.917
+6.92
+30.43
+0.925
+6.22
+29.13
+0.917
+7.45
+LRDUN+GS [13] 29.88
+0.930
+6.10
+29.98
+0.930
+6.19
+29.72
+0.928
+6.29
+29.61
+0.921
+6.50
+30.80
+0.929
+5.84
+29.78
+0.924
+6.91
+Ours
+31.39
+0.931
+6.10
+31.23
+0.929
+6.02
+30.91
+0.922
+6.23
+30.16
+0.916
+6.58
+31.09
+0.913
+5.81
+30.78
+0.929
+6.45
+HSI+GS
+32.63
+0.964
+4.22
+32.84
+0.967
+4.17
+32.13
+0.966
+4.41
+32.05
+0.965
+4.45
+32.65
+0.960
+4.13
+32.58
+0.966
+4.73
+Figure 17. Qualitative comparison of single-frame and multi-view reconstruction under the 28-band setting. The top row shows the ground
+truth and single-frame reconstructions, while the bottom row shows multi-view reconstructions using hyperspectral Gaussian splatting.
+DERNN Adaptation.
+Our real CASSI system captures 27
+spectral bands, whereas the pretrained DERNN [10] model
+expects 28 bands. Since the dispersion step is 2 pixels, we
+apply 2-pixel zero-padding to the measurement along the
+dispersion direction to match the expected input dimensions.
+We then reconstruct the measurements using the officially
+released pretrained weights.
+D. Additional Experimental Results
+This section provides additional experimental results, includ-
+ing per-scene comparisons (Sec. D.1) and the benefits of
+multi-view 3DGS modeling (Sec. D.2). We further investi-
+gate mask learning and residual calibration errors (Sec. D.3),
+as well as cross-scene parameter transfer (Sec. D.4). Fi-
+nally, we analyze the effects of spherical harmonic degree
+(Sec. D.5) and optimization settings (Sec. D.6).
+D.1. Per-Scene Results
+Per-scene quantitative results are reported in Tab. 6. DAH-
+GS achieves the highest PSNR among non-oracle methods
+across all six scenes, while obtaining the lowest or tied-
+lowest SAM in four scenes and the second-lowest in the re-
+maining two. Although LRDUN+GS achieves higher SSIM
+in some scenes, these results demonstrate the consistent re-
+construction quality and spectral fidelity of DAH-GS.
+D.2. Benefits of Multi-view Reconstruction
+To evaluate the benefit of multi-view 3DGS modeling, we
+compare HSIs independently reconstructed from individual
+Table 7. Quantitative comparison of single-frame reconstruction
+and GS-based training-view rendering under the 28-band setting.
+Method
+Single-frame Reconstruction
+(w/o GS)
+Training-view Rendering
+(w/ GS)
+PSNR ↑SSIM ↑
+SAM ↓
+PSNR ↑SSIM ↑SAM ↓
+GAP-TV [52]
+21.43
+0.699
+12.95
+21.75
+0.748
+10.78
+LCTC [8]
+27.16
+0.863
+8.70
+27.95
+0.881
+6.83
+DPU [54]
+29.05
+0.892
+7.26
+30.16
+0.926
+6.67
+LRDUN [13]
+28.53
+0.877
+7.21
+30.51
+0.931
+6.28
+Ours
+–
+–
+–
+31.03
+0.925
+6.13
+HSI (Oracle)
+–
+–
+–
+33.29
+0.968
+4.54
+CASSI measurements with those rendered by 3DGS models
+trained on these reconstructions. Both are evaluated at the
+same 200 training viewpoints using the intensity alignment
+and metrics described in Sec. C.2.
+As shown in Tab. 7, incorporating 3DGS consistently
+improves the reconstruction quality of all four single-frame
+methods. Notably, LRDUN achieves a 1.98 dB PSNR im-
+provement, with SAM reduced from 7.21 to 6.28 degrees.
+Beyond improving input-view reconstruction, the learned
+3D representations also enable hyperspectral synthesis at
+unseen viewpoints, as evaluated in the main paper (Tab. 1).
+D.3. Mask Learning and Calibration Errors
+Although the MSFA data have undergone standard flat-field
+correction (Sec. A.1), residual spatial response errors may
+remain in practice, and their GT is generally unavailable.
+Through joint optimization with the multi-view scene repre-
+sentation, DAH-GS can implicitly compensate for residual
+calibration errors through mask learning.
+6
+
+
+Table 8. Effect of spatial gain estimated by DAH-GS.
+Method
+w/o Estimated Spatial Gain w/ Estimated Spatial Gain
+PSNR ↑SSIM ↑
+SAM ↓
+PSNR ↑SSIM ↑SAM ↓
+GAP-TV+GS 21.70
+0.746
+10.83
+21.86
+0.750
+10.84
+LCTC+GS
+28.65
+0.908
+6.53
+29.39
+0.911
+6.51
+DPU+GS
+29.64
+0.922
+6.65
+30.46
+0.926
+6.64
+LRDUN+GS
+29.96
+0.927
+6.31
+30.80
+0.930
+6.31
+CASSI-Fixed
+27.67
+0.876
+7.60
+30.70
+0.919
+6.41
+HSI+GS
+32.48
+0.965
+4.35
+33.79
+0.968
+4.34
+Ours
+28.26
+0.918
+6.20
+30.93
+0.923
+6.20
+Table 9. Comparison of learnable gain parameterizations.
+Method
+Learnable Gain PSNR ↑SSIM ↑SAM ↓
+CASSI-Fixed
+Radial
+29.92
+0.905
+6.80
+Block
+30.96
+0.923
+6.25
+Pixel
+31.01
+0.923
+6.21
+Ours
+–
+30.93
+0.923
+6.20
+To investigate this effect, we extract a spatial gain field
+from the mask learned by DAH-GS on S1 and incorporate it
+into other methods, keeping it fixed throughout optimization.
+Importantly, this gain field is estimated by DAH-GS itself.
+Applying it to other methods therefore requires first running
+DAH-GS. As shown in Tab. 8, the estimated gain improves
+PSNR by 0.16–0.84 dB for the four two-stage methods, and
+by 3.03 and 1.31 dB for CASSI-Fixed and HSI+GS, re-
+spectively. The improvement of HSI+GS, despite its direct
+supervision using captured HSIs, further supports the influ-
+ence of residual spatial response errors in the MSFA data.
+These results demonstrate that the imaging parameters esti-
+mated by DAH-GS can be directly reused to improve other
+reconstruction pipelines.
+We extend CASSI-Fixed with three learnable gain pa-
+rameterizations: a radial gain field, a blockwise gain field
+with 16 × 16 pixel blocks, and a pixelwise gain field. The
+pixelwise gain is spatially smoothed into a 16×16 blockwise
+field for evaluation. These parameters are jointly optimized
+with the scene representation while keeping the calibrated
+mask fixed. As shown in Tab. 9, the blockwise and pixelwise
+variants achieve performance comparable to DAH-GS, while
+the radial model is less effective. However, all three vari-
+ants still require prior mask calibration, whereas DAH-GS
+achieves comparable performance through mask learning
+without explicit gain parameterization or prior mask calibra-
+tion.
+D.4. Cross-Scene Parameter Transfer
+We further investigate the cross-scene transferability of the
+estimated imaging parameters, transferring only the global
+parameters without frame-wise perturbations. As shown
+in Fig. 18, parameters estimated from R2 and R3 can still
+improve LCTC [8] reconstruction on R1 compared with
+SGDE, despite some degradation relative to R1→R1. This
+Figure 18. All HSI reconstructions are performed using LCTC on
+scene R1. LCTC [8] and SGDE [11] use reference and SGDE-
+estimated parameters, respectively. Ri→R1 denotes using parame-
+ters estimated by DAH-GS from scene Ri to reconstruct R1.
+degradation may arise from geometric perturbations during
+multi-view acquisition, further motivating frame-wise degra-
+dation estimation.
+D.5. Effect of Spherical Harmonic Degree
+We investigate the effect of spherical harmonic (SH) degree
+on HNVS quality and computational cost. As shown in
+Tab. 10, increasing the SH degree from 0 to 3 improves
+PSNR from 30.17 to 30.93 dB, while storage increases from
+2.06 to 13.33 MiB. The improvement becomes marginal
+beyond degree 2, with only a 0.15 dB PSNR gain from
+degree 2 to 3. Meanwhile, training time increases modestly
+from 6.24 to 6.97 minutes. We adopt degree 3 for its slightly
+better HNVS quality.
+Table 10. Effect of the spherical harmonic (SH) degree.
+SH Degree PSNR↑SSIM ↑SAM ↓Storage ↓
+Time ↓
+0
+30.17
+0.910
+6.49
+2.06 MiB 6.24 min
+1
+30.45
+0.915
+6.29
+4.36 MiB 6.27 min
+2
+30.78
+0.921
+6.20
+8.04 MiB 6.67 min
+3
+30.93
+0.923
+6.20
+13.33 MiB 6.97 min
+D.6. Sensitivity to Optimization Settings
+We investigate the effect of learning rates for the mask (ηM),
+translation (ηt), rotation (ηρ), and dispersion-angle (ηθ) pa-
+rameters under small perturbations. As shown in Tab. 11,
+the performance is relatively stable over a range of learning
+rates, while excessively large learning rates for the mask and
+rotation parameters lead to noticeable degradation. We set
+ηM = 0.01, ηt = 0.5, ηρ = 0.005, and ηθ = 0.005 in all
+experiments.
+Under no perturbations, we evaluate different initial val-
+ues for the shared mask in Tab. 12. DAH-GS achieves sta-
+ble performance across mask initializations from 0.3 to 1.0,
+while zero initialization leads to substantial degradation. We
+adopt 0.5 as the default setting. We also investigate the block
+size and percentile used for spatial gain estimation, adopting
+16 × 16 pixel blocks and the 85th percentile by default.
+7
+
+
+Table 11. Effect of learning rates for the learnable imaging parame-
+ters. Bold values indicate the learning rates used in all experiments.
+Results are evaluated under small frame-wise perturbations.
+ηM
+0.001
+0.005
+0.01
+0.05
+0.1
+0.5
+PSNR ↑
+29.78
+30.42
+30.43
+22.64
+17.92
+9.76
+SAM ↓
+6.93
+6.55
+6.46
+11.02
+15.11
+21.27
+ηt
+0.001
+0.005
+0.01
+0.05
+0.1
+0.5
+PSNR ↑
+26.49
+29.87
+30.37
+30.42
+30.44
+30.43
+SAM ↓
+7.86
+6.64
+6.49
+6.49
+6.50
+6.46
+ηρ
+0.001
+0.005
+0.01
+0.05
+0.1
+0.5
+PSNR ↑
+30.43
+30.43
+30.44
+21.24
+19.86
+20.02
+SAM ↓
+6.50
+6.46
+6.47
+13.37
+14.47
+13.49
+ηθ
+0.001
+0.005
+0.01
+0.05
+0.1
+0.5
+PSNR ↑
+30.43
+30.43
+30.43
+30.41
+30.34
+24.74
+SAM ↓
+6.48
+6.46
+6.50
+6.49
+6.49
+12.83
+Table 12. Sensitivity to mask initialization and spatial gain extrac-
+tion settings under the no-perturbation setting. Default values are
+highlighted in bold.
+Mask Init.
+0.0
+0.3
+0.5
+0.7
+0.9
+1.0
+PSNR ↑
+22.53
+30.84
+30.92
+30.93
+30.91
+30.91
+SAM ↓
+10.91
+6.25
+6.20
+6.20
+6.20
+6.12
+Block Size
+2
+4
+8
+16
+32
+64
+PSNR ↑
+16.69
+26.20
+30.69
+30.93
+30.86
+30.45
+SAM ↓
+6.21
+6.23
+6.22
+6.20
+6.20
+6.21
+Percentile
+45
+55
+65
+75
+85
+95
+PSNR ↑
+15.74
+23.19
+29.79
+30.84
+30.93
+30.89
+SAM ↓
+6.21
+6.22
+6.21
+6.20
+6.20
+6.22
+8

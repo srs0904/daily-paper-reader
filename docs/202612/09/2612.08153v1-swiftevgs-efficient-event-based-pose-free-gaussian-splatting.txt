@@ -1,0 +1,1359 @@
+SwiftEvGS: Efficient Event-Based Pose-Free Gaussian Splatting
+Xin Dong1,2
+Wenhao Xu1
+Yiqing Huang2
+Shankai Chen2
+Zixiao Jin2
+Siyu Zhu2
+Haisheng Fu3
+Zhiwei Xiong1
+Jie Liang2,*
+1University of Science and Technology of China
+2Eastern Institute of Technology, China
+3University of British Columbia
+PSNR (dB)
+Training Time (min)
+PSNR & Training Time & Model Size on Replica
+Camera Trajectory
+Novel View Synthesis & Camera Trajectory on TUM-VIE
+Ours
+IncEventGS
+Novel View Synthesis
+Training Time: 8 min
+Model Size: 3.0 MB
+Training Time: 304 min
+Model Size: 9.1 MB
+0
+Translation Error (cm)
+0.6
+ATE: 0.12 cm
+ATE: 0.30 cm
+Pose GT
+Figure 1. Performance of SwiftEvGS and baselines. Left: Novel view synthesis and camera trajectory on TUM-VIE, with training time,
+model size, and absolute trajectory error (ATE). Right: Replica PSNR versus training time, with circle indicating model size.
+Abstract
+Event cameras offer high temporal resolution and dynamic
+range for 3D Gaussian splatting (3DGS)-based novel view
+synthesis.
+Recently, pose-free event-based 3DGS meth-
+ods have achieved high-fidelity reconstruction and accurate
+pose estimation. However, these methods rely on a time-
+consuming incremental reconstruction pipeline and suffer
+from redundant scene representations with high storage
+overhead. To address these issues, we propose SwiftEvGS,
+an efficient pose-free event-based 3DGS framework. To ac-
+celerate training, we introduce event-to-geometry initializa-
+tion that bypasses incremental reconstruction. Specifically,
+we adapt VGGT to event data to directly predict dense 3D
+points and camera poses. Guided by edge cues from events,
+a coarse sampling then removes redundant points while pre-
+serving fine structures. To compact scene representations,
+we propose a multi-stage restoration and rollback prun-
+ing method.
+Specifically, to mitigate structure loss dur-
+ing pruning, we use edge information extracted from events
+to restore pruned Gaussians that support details. We fur-
+ther perform an adaptive rollback-based pruning method
+*Corresponding author: Jie Liang.
+to determine the suitable number of Gaussians for differ-
+ent scenes. Experiments demonstrate state-of-the-art per-
+formance among the evaluated methods. Compared with
+the strongest baseline, our method reduces average train-
+ing time and average model size by factors of 37 and 4,
+respectively, on the TUM-VIE.
+1. Introduction
+Reconstructing 3D scenes from images is a fundamental
+problem in computer vision and robotics. Recent advances
+in neural radiance fields (NeRF) [22] and 3D Gaussian
+splatting (3DGS) [11] have enabled high-quality scene re-
+construction and photorealistic novel view synthesis. They
+typically learn implicit or explicit scene representations
+from multi-view images and camera poses. However, their
+performance depends heavily on the quality of the input
+images. Conventional frame-based cameras integrate light
+over an exposure interval, making their observations sus-
+ceptible to motion blur during rapid camera motion and de-
+graded image quality under low illumination.
+Event cameras offer an alternative by asynchronously
+recording pixel-level brightness changes. Their high tem-
+arXiv:2612.08153v1  [cs.CV]  1 Dec 2026
+
+
+poral resolution, high dynamic range, and low latency make
+them well suited to fast motion and challenging lighting
+conditions [4]. Therefore, these advances have extended
+NeRF and 3DGS to event-based 3D reconstruction. How-
+ever, most existing methods [14, 20, 25, 38, 39] require
+known camera poses, limiting their applicability when re-
+liable pose estimates are unavailable. Recent pose-free ap-
+proaches, including IncEventGS [9] and E2EGS [12], over-
+come this limitation by incremental reconstruction. How-
+ever, the incremental tracking and mapping require time-
+consuming registration and optimization, while the scene
+representations contain redundant Gaussians that incur sub-
+stantial storage costs.
+To address these limitations, we propose SwiftEvGS, an
+efficient pose-free event-based 3DGS framework. For faster
+training, we introduce event-to-geometry initialization. In-
+spired by recent feed-forward geometry models, including
+DUSt3R [30], VGGT [29], and π3 [33], we train VGGT
+on event data to directly predict dense scene points and
+camera poses, bypassing incremental scene construction.
+Event cameras provide structural cues through stronger re-
+sponses around contours and textured regions, while pro-
+ducing fewer events on flat, low-contrast surfaces. Moti-
+vated by this property, we introduce an event-guided coarse
+sampling strategy to remove redundant predicted points
+and further accelerate training while preserving fine struc-
+tures. For a more compact Gaussian scene representation,
+we propose a multi-stage restoration and rollback prun-
+ing method.
+Specifically, event-guided structure restora-
+tion uses edge information extracted from events to restore
+pruned Gaussians that support fine details, mitigating struc-
+tural loss. Rollback-based pruning combines refining opti-
+mization with quality acceptance checks to adaptively de-
+termine how many Gaussians to remove from each scene.
+As shown in Figure 1, our approach achieves state-
+of-the-art performance among the evaluated methods on
+Replica and TUM-VIE, while reducing the average train-
+ing time by factors of 13 and 37 and the average model
+size by factors of 20 and 4, respectively, compared with In-
+cEventGS. Our contributions are summarized as follows:
+• We propose SwiftEvGS, an efficient pose-free event-
+based 3DGS framework for fast training, compact scenes,
+and high-quality reconstruction.
+• We introduce event-to-geometry initialization, which
+combines an event-based VGGT with event-guided
+coarse sampling, bypassing incremental reconstruction
+and enabling fast training.
+• We propose multi-stage restoration and rollback prun-
+ing to obtain compact Gaussian representations by restor-
+ing structural details and adaptively determining pruning
+counts while controlling quality degradation.
+• Experiments on datasets demonstrate state-of-the-art per-
+formance, fast training, and compact model size.
+2. Related Work
+2.1. Event-Based 3D Reconstruction
+Event-based reconstruction has extended both neural ra-
+diance fields and Gaussian splatting to asynchronous vi-
+sual sensing.
+E-NeRF [14], Robust e-NeRF [20], and
+EventNeRF [25] reconstruct radiance fields from events
+with supplied camera poses.
+For Gaussian representa-
+tions, EventSplat [38] and Elite-EvGS [40] exploit event-
+to-video priors [24] and structure-from-motion tools such
+as COLMAP [26] for initialization. EvaGaussians [37] and
+E2GS [2] combine events with blurry images to recover
+sharp scenes; they require initial pose estimates, although
+EvaGaussians also refines poses during reconstruction. Ev-
+GS [34] learns Gaussian representations under event super-
+vision, while Event3DGS [36] targets reconstruction under
+rapid camera motion. EvGGS [28] jointly learns depth, in-
+tensity, and Gaussian prediction for cross-scene generaliza-
+tion. These approaches demonstrate the value of events for
+reconstruction but retain a dependence on externally pro-
+vided or pre-estimated camera poses. IncEventGS [9] re-
+moves the need for externally supplied poses through in-
+cremental tracking and mapping, jointly optimizing cam-
+era trajectories and Gaussian scenes with pretrained depth
+priors [10] for initialization. E2EGS [12] instead extracts
+structural edges from events to guide Gaussian initialization
+and reconstruction, reducing dependence on depth priors.
+Both follow incremental pipelines with repeated tracking
+and map optimization, making scene reconstruction time-
+consuming. Moreover, compact scene representations re-
+main underexplored in pose-free event-based 3DGS.
+2.2. Feed-Forward Geometry Model
+Feed-forward geometry models learn to infer scene struc-
+ture from unposed images, reducing reliance on conven-
+tional multi-stage reconstruction pipelines. DUSt3R [30]
+predicts dense point maps from image pairs, from which ge-
+ometry and camera poses can be recovered. MASt3R [18]
+extends this formulation with dense local features to im-
+prove image matching under large viewpoint changes.
+VGGT [29], π3 [33] and Depth Anything 3 [19] jointly pre-
+dict camera parameters, depth, point maps, and tracks in a
+single forward pass. These learned geometric priors offer
+a new initialization route for novel view synthesis frame-
+works such as NeRF and 3DGS.
+2.3. 3DGS Pruning
+Gaussian pruning reduces storage and rendering costs by
+removing redundant primitives.
+LightGaussian [3] com-
+bines visibility and Gaussian attributes to estimate impor-
+tance, while Lee et al. [16] learn masks based on scale
+and opacity. OMG [17] incorporates local distinctiveness,
+and GHAP [31] formulates Gaussian reduction through op-
+
+
+Pose & Dense Point Cloud
+Gray Images
+Pred. Event Map
+GT Event Map
+Event Density Maps
+Event 
+Stream
+Camera Trajectory Model
+Event-Based 
+Geometry Model
+! 𝑁!"!#$
+Event-Guided 
+Structure Restoration
+Event-to-Video
+Reconstruction
+Event-to-Geometry Initialization
+Multi-stage Restoration and Rollback Pruning
+Loss
+…
+…
+Init. GS
+Pose
+3D Points
+Gray
+Sampled GS
+Event-Guided Coarse Sampling
+Sampling
+Rollback-Based
+Pruning
+&
+3D Gaussians
+Optimization
+Figure 2. Overview of SwiftEvGS. Left: (1) Event-to-geometry initialization combines event-based VGGT with event-guided coarse
+sampling to initialize scene geometry and camera poses. And the event-to-video reconstructions provide grayscale appearance. Right: (2)
+Event-supervised scene optimization jointly optimizes the Gaussian scene and camera trajectory. (3) Multi-stage restoration and rollback
+pruning then compresses the scene through event-guided structure restoration and rollback-based pruning.
+timal transport. Other approaches connect pruning to im-
+age formation: EAGLES [5] and MesonGS [35] assess vis-
+ible rendering contributions, whereas PUP [8] and Speedy-
+Splat [7] use sensitivity-based importance estimates. Re-
+cently, REFINE [1] estimates primitive importance through
+an analytical Hessian approximation without rendering dur-
+ing importance evaluation. These methods primarily target
+image-based reconstruction and explore different trade-offs
+between compactness, rendering fidelity, and pruning cost.
+Pruning for event-based Gaussian splatting remains under-
+explored.
+3. Method
+Figure 2 illustrates SwiftEvGS, which rapidly reconstructs
+a compact Gaussian scene from events without externally
+supplied poses. Event-to-geometry initialization combines
+with an event-based VGGT and event-guided coarse sam-
+pling to initialize the Gaussian scene and camera poses, by-
+passing incremental reconstruction and accelerating train-
+ing. Following joint scene and pose optimization, the multi-
+stage restoration and rollback pruning compresses the scene
+while preserving structural details through event-guided
+structure restoration and refinement with quality acceptance
+checks and rollback, as detailed in Figure 3.
+3.1. Event-to-Geometry Initialization
+Given events E = {(xk, tk, pk)}, where xk, tk, and pk ∈
+{−1, +1} denote pixel location, timestamp, and polarity.
+We accumulate events within each local temporal window
+into an event frame to align with conventional image for-
+mats, following [21]. A sequence of event frames serves
+as input to our event-based VGGT [29], fine-tuned on the
+event dataset TartanAir [32]. The model maps V frames to
+dense 3D point maps and camera poses:
+{(P0
+v, T0
+v)}V
+v=1 = fθ
+ {Hv}V
+v=1
+
+,
+(1)
+where Hv ∈RH×W ×3 is an event frame, P0
+v ∈RH×W ×3
+is its initial point map in a common scene coordinate sys-
+tem, and T0
+v ∈SE(3) is the corresponding initial camera
+pose. Here, H and W denote spatial resolution, and fθ is
+the fine-tuned model.
+Flattening the predicted point maps {P0
+v} yields the can-
+didate point set Pinit. Event-guided coarse sampling selects
+points from this set using event density to reduce training
+cost. Let Dv denote the unsigned event density map in view
+v. Thresholding Dv and removing small connected compo-
+nents yields an event-support mask. We divide each view
+into coarse cells and select
+p∗
+v,c = arg max
+p∈Pevent
+v,c
+Dv
+ πv(p)
+
+,
+(2)
+here, Pevent
+v,c
+⊆Pinit contains event-supported candidates
+in cell c outside covered regions, and πv projects scene
+points using the predicted pose T0
+v and camera intrinsics K.
+Reprojecting selected points into subsequent views with a
+depth-consistency check avoids redundant selection across
+views.
+To maintain coverage of weakly textured surfaces, a sec-
+ond, coarser pass selects points nearest the centers of un-
+covered cells. We merge and deduplicate both selections
+into Pcoarse, whose points initialize the means of Gaussians
+in G. These points and poses initialize Gaussian geometry
+and the camera trajectory without incremental registration
+or scene expansion. Event-to-video reconstructions initial-
+ize their grayscale appearance. The initial Gaussian count
+
+
+Event-Guided Structure
+Restoration & Rollback-
+based Pruning
+Event Density Maps
+…
+…
+Importance Score
+GS Index
+GS Pruning  
+Kept GS  
+Otsu
+Updated GS
+Refining
+Input GS
+Loss
+Pass
+#Itr. Limit Reached?
+Rollback
+Reference Event Maps
+Reference Gray Maps
+Structure Masks
+Event-Guided Structure
+Restoration & Rollback-
+based Pruning
+....
+Event-Guided Structure Restoration & Rollback-Based Pruning
+…
+…
+Reference Unpruned GS
+Multi-Stage Restoration and Rollback Pruning
+…
+Structure Evaluation (Eq. 5) 
+& Restoration (Eq. 6)
+GS Index
+GS Restoration  
+Gray Maps
+Restored
+Event Maps
+…
+Quality Acceptance 
+Check (Eq. 7)
+Output GS
+Event-Guided Structure
+Restoration & Rollback-
+based Pruning
+Fail
+No
+Yes
+Importance Score
+Figure 3. Multi-stage restoration and rollback pruning. Each stage removes low-priority Gaussians, evaluates damage in event-structure
+regions against a fixed unpruned reference, and restores deleted Gaussians supporting the damaged regions. Refining optimization is
+followed by quality checks; unsuccessful stages roll back to the preceding accepted model.
+follows the selected structural and background coverage,
+rather than a fixed point budget.
+3.2. Event-Supervised Scene Optimization
+The predicted poses initialize the trajectory knots as
+T(tv) ←T0
+v, where tv is the reference time of input win-
+dow v. Following [9], we then jointly refine G and T(t)
+under event supervision. Differentiable splatting produces
+I(t) = R(G, T(t), K), where K denotes camera intrinsics
+and poses are interpolated between temporal knots.
+For
+event window w = [ta, tb], the observed and predicted
+brightness changes are
+Ew = cCw,
+bEw = ϕ(I(tb)) −ϕ(I(ta)),
+(3)
+where Cw is the signed event count, c is the contrast thresh-
+old, and ϕ is a linear-log intensity response. We jointly op-
+timize the Gaussian scene parameters and the camera poses
+at the temporal knots by minimizing the following event re-
+construction loss:
+Lw = (1 −η) MSE( bEw, Ew) + ηLSSIM( bEw, Ew).
+(4)
+3.3. Multi-Stage Restoration and Rollback Pruning
+After sufficient optimization of the Gaussian scene, our
+pruning framework combines multi-stage event-guided
+structure restoration with rollback-based pruning to reduce
+model size, as illustrated in Figure 3. The former restores
+deleted Gaussians supporting damaged structures, while the
+latter adaptively determines the number of Gaussians to re-
+move through multi-stage pruning, refining optimization,
+and acceptance checks with rollback.
+Before pruning, we render grayscale images Iref
+v
+from
+the original unpruned model at fixed camera views and de-
+rive reference event maps bEref
+v
+from the corresponding im-
+age pairs. These grayscale images and event maps remain
+fixed throughout the entire pruning and refinement process.
+At each stage, we rank the Gaussians by importance
+scores [8] and prune the lowest-scoring fraction specified
+by the predefined pruning rate.
+3.3.1. Event-Guided Structure Restoration
+Pruning may result in structural loss. To evaluate the struc-
+ture damage, we first obtain a structure mask Mv by apply-
+ing Otsu thresholding [23] to its event density map for each
+reference view v. We compare the rendering Iv from pruned
+model with the reference Iref
+v
+and compute the normalized
+structure error as
+ev(u) = Mv(u)(Iv(u) −Iref
+v (u))2
+VarMv(Iref
+v ) + ϵ .
+(5)
+Then, we mitigate structure errors through event-guided
+structure restoration. We get a restoration score for each
+deleted Gaussian primitive as follows:
+Ri =
+X
+v,u
+Tiv(u)αiv(u)ev(u),
+(6)
+where Tiv is the transmittance and αiv is the opacity of
+Gaussian i at the pixel. We restore candidate Gaussians to
+the pruned model in batches, following the descending or-
+der of their restoration scores. After each restoration, we
+re-render the model and recompute the structure error using
+Eq. 5. We obtain the mean structure error ¯e by averaging ev
+over pixels within each structure mask Mv and then across
+views. Restoration stops when ¯e < τ. An analysis of τ is
+provided in Figure 6 (a).
+
+
+Table 1. NVS performance and efficiency on Replica dataset. Time is training time in minutes, and Size is scene storage in MB.
+EventSplat* denotes our reproduction of EventSplat. Bold indicates the best displayed value in each scene.
+Method
+room 0
+room 2
+office 0
+office 2
+office 3
+PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓
+E-NeRF
+14.57 0.59
+0.39
+671
+52 15.97 0.60
+0.40
+753
+52 21.69 0.47
+0.38
+813
+52 14.61 0.67
+0.32
+732
+52 13.99 0.56
+0.45
+763
+52
+Robust e-NeRF
+18.82 0.81
+0.18
+193
+53 19.70 0.89
+0.13
+208
+53 24.62 0.61
+0.23
+211
+53 14.73 0.79
+0.23
+192
+53 19.75 0.85
+0.15
+203
+53
+E2VID+COLMAP 16.35 0.82
+0.22
+14
+124 19.05 0.80
+0.27
+13
+130 20.88 0.51
+0.34
+13
+128 14.08 0.80
+0.29
+12
+92 15.84 0.78
+0.27
+11
+75
+E2VID+VGGT
+16.29 0.81
+0.24
+16
+234 19.17 0.82
+0.25
+15
+217 20.87 0.51
+0.34
+12
+180 14.07 0.79
+0.29
+13
+140 15.82 0.78
+0.26
+12
+111
+EventSplat*
+20.51 0.85
+0.15
+34
+246 21.08 0.85
+0.13
+29
+235 24.56 0.58
+0.25
+34
+587 23.54 0.88
+0.16
+32
+279 19.04 0.89
+0.13
+31
+270
+IncEventGS
+23.74 0.85
+0.18
+84
+108 24.85 0.80
+0.22
+84
+117 24.85 0.49
+0.32
+83
+127 21.93 0.80
+0.25
+84
+115 20.14 0.88
+0.15
+94
+139
+Ours
+24.24 0.89
+0.14
+7
+8
+25.70 0.91
+0.11
+6
+4
+25.55 0.62
+0.23
+6
+6
+25.66 0.89
+0.16
+7
+8
+23.69 0.91
+0.12
+6
+4
+Table 2. NVS performance and efficiency on TUM-VIE dataset. Time is training time in minutes, and Size is scene storage in MB.
+EventSplat* denotes our reproduction of EventSplat. Bold indicates the best displayed value in each scene.
+Method
+desk
+desk 2
+1d-trans
+3d-trans
+6dof
+PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓PSNR↑SSIM↑LPIPS↓Time↓Size↓
+E-NeRF
+11.59 0.48
+0.60
+612
+51 11.06 0.43
+0.60
+611
+51 10.50 0.46
+0.66
+546
+51 11.48 0.40
+0.58
+493
+51 11.37 0.37
+0.56
+529
+51
+Robust e-NeRF
+14.23 0.75
+0.36
+236
+53 14.02 0.70
+0.33
+234
+53 15.50 0.63
+0.38
+253
+53 14.89 0.67
+0.37
+264
+53 12.86 0.47
+0.51
+255
+53
+E2VID+COLMAP 10.62 0.57
+0.55
+20
+60 10.18 0.49
+0.60
+22
+123 11.50 0.56
+0.51
+22
+57 11.47 0.58
+0.47
+20
+52 10.62 0.48
+0.79
+22
+77
+E2VID+VGGT
+10.35 0.55
+0.62
+20
+92 10.38 0.50
+0.57
+21
+152 10.43 0.50
+0.82
+18
+82 11.06 0.57
+0.54
+19
+91 10.76 0.49
+0.71
+21
+84
+EventSplat*
+14.38 0.74
+0.34
+83
+48
+9.74 0.48
+0.63
+88
+65 13.87 0.70
+0.37
+82
+35 12.59 0.65
+0.33
+85
+41 10.96 0.50
+0.76
+92
+38
+IncEventGS
+15.83 0.75
+0.30
+305
+5
+10.97 0.60
+0.39
+304
+9
+15.26 0.72
+0.24
+292
+6
+11.98 0.67
+0.35
+301
+9
+14.42 0.56
+0.43
+341
+13
+Ours
+16.86 0.84
+0.22
+8
+1
+14.56 0.78
+0.25
+8
+3
+16.50 0.75
+0.21
+8
+1
+15.74 0.73
+0.26
+8
+2
+14.12 0.59
+0.35
+9
+3
+3.3.2. Rollback-Based Pruning
+After pruning and structure restoration, we refine the re-
+maining Gaussians under event supervision and use an ac-
+ceptance threshold to evaluate the refined model. For each
+fixed view pair v ∈V, let Jv denote the loss Lw in Eq. 4
+evaluated over its corresponding event window w. We ren-
+der the refined model to obtain bEv(G) and compute Jv(G).
+The reference loss J ref
+v
+uses the fixed reference event map
+bEref
+v , with both losses evaluated against the same observed
+events. The mean relative loss increase is
+∆(G) = 1
+|V|
+X
+v∈V
+Jv(G)
+J ref
+v
+−1
+
+.
+(7)
+The refined model passes the event-loss acceptance crite-
+rion when ∆(G) < δacc, where δacc bounds the allow-
+able loss increase relative to the fixed unpruned reference.
+Refinement stops once the acceptance criterion is satisfied,
+and the refined model proceeds to the next stage for finer-
+grained pruning. If the refinement iteration limit is reached
+without acceptance, we treat the current pruning as overly
+aggressive, perform a rollback to the input model from this
+stage, and proceed to the next stage with a lower prun-
+ing rate. By retaining accepted pruning results and rolling
+back unsuccessful attempts, our multi-stage restoration and
+rollback pruning adaptively determines how many Gaussian
+primitives to remove while controlling quality degradation.
+4. Experimental Results
+4.1. Experiment Settings
+Implementation details. We represent each local event
+window as an event frame following [21] and use VGGT
+fine-tuned on event data from the synthetic dataset Tar-
+tanAir [32] to predict initial camera poses and dense point
+maps. Specifically, we fine-tune the DINOv2 backbone of
+VGGT [29] using LoRA with a rank of r = 32. E2VID [24]
+provides grayscale appearance initialization. Event-guided
+coarse sampling determines the initial Gaussian set, after
+which we jointly optimize the scene and camera trajectory
+under event supervision for 4000 iterations. After optimiza-
+tion, we perform multi-stage restoration and rollback prun-
+ing to compress the Gaussian representation, using impor-
+tance scores from [8], followed by event-guided structure
+restoration and refining with acceptance checks and roll-
+back. We use four pruning stages with different pruning
+rates of 80%, 60%, 40%, and 20%, and corresponding refin-
+ing iteration limits of 2,000, 1,500, 1,000, and 500. During
+refinement, we check whether the quality acceptance cri-
+terion is satisfied every 100 iterations. We set the structure
+restoration threshold to τ = 0.05 and the acceptance thresh-
+old to δacc = 0.02 (2%), based on the analyses in Figure 6
+(a) and (b), respectively. All experiments are conducted on
+a single NVIDIA A100 GPU with 40 GB of memory.
+Baseline
+methods. We
+compare
+against
+the
+event-
+based radiance-field methods E-NeRF [14] and Ro-
+bust e-NeRF [20],
+and the Gaussian-based methods
+
+
+E2VID+COLMAP
+Robust e-NeRF
+Ours
+IncEventGS
+EventSplat*
+Ground Truth
+office 2
+office 3
+room 0
+room 2
+desk
+desk 2
+3d-trans
+6dof
+Figure 4. Novel view synthesis on Replica and TUM-VIE datasets. Rows show room 0, room 2, office 2, office 3, desk, desk 2, 3d-trans
+and 6dof. Columns show Robust e-NeRF, E2VID+COLMAP, EventSplat*, IncEventGS, ours and reference images.
+EventSplat [38] and IncEventGS [9].
+EventSplat*
+denotes our reproduction.
+We additionally evaluate
+E2VID+COLMAP and E2VID+VGGT, which reconstruct
+intensity images with E2VID, estimate initial poses and ge-
+ometry using COLMAP [26] or VGGT [29], and optimize
+3DGS [11] scenes with image supervision. The trajectory
+comparison also includes DEVO [15].
+Datasets and evaluation. We evaluate on five Replica [9,
+27] scenes (room 0, room 2, office 0, office 2, and office 3)
+and five TUM-VIE [13] sequences (desk, desk 2, 1d-trans,
+3d-trans, and 6dof). We report PSNR, SSIM, and LPIPS
+for novel view synthesis (NVS) quality, training time in
+minutes, and model size in MB. For NVS, we render im-
+ages from the frame camera viewpoints and evaluate them
+against the corresponding captured frames, which serve as
+ground-truth references. We evaluate camera accuracy us-
+ing the evo toolkit [6] and report absolute trajectory er-
+ror (ATE) as translation RMSE in centimeters after Sim(3)
+alignment.
+4.2. Novel View Synthesis
+Quantitative comparison. As shown in Tables 1 and 2,
+our method achieves state-of-the-art NVS performance on
+both synthetic and real-world datasets, while producing
+more compact scene representations and achieving the
+fastest reported training times among the evaluated meth-
+ods.
+Compared with existing event-based reconstruction
+methods, it offers a favorable balance between rendering
+
+
+Table 3. Camera trajectory accuracy on the Replica and TUM-VIE datasets. We report absolute trajectory error (ATE) as translation
+RMSE in centimeters. Lower is better, and the best result for each scene is shown in bold.
+Method
+Replica
+TUM-VIE
+room 0
+room 2
+office 0
+office 2
+office 3
+desk
+desk 2
+1d-trans
+3d-trans
+6dof
+DEVO
+0.5241
+0.5401
+0.5921
+0.4266
+0.6759
+0.6470
+0.4129
+0.9021
+2.2174
+0.2596
+E2VID+COLMAP
+0.2199
+2.1968
+1.0321
+0.3179
+0.6643
+0.7791
+1.1800
+0.1501
+0.3947
+1.4750
+E2VID+VGGT
+0.6236
+1.1803
+0.5616
+0.7238
+0.8406
+0.9726
+0.4777
+0.1444
+0.3419
+0.9853
+IncEventGS
+0.2419
+0.1715
+0.3447
+0.1686
+0.1629
+0.2841
+0.3037
+0.1512
+0.1795
+0.2796
+Ours
+0.1261
+0.1135
+0.2011
+0.1567
+0.1508
+0.0585
+0.1202
+0.1080
+0.1550
+0.1872
+DEVO
+E2VID+COLMAP
+E2VID+VGGT
+IncEventGS
+Ours
+office 0
+desk
+Figure 5. Camera trajectories on Replica office 0 and TUM-VIE desk. The top and bottom rows show office 0 and desk, respectively.
+Columns compare DEVO, E2VID+COLMAP, E2VID+VGGT, IncEventGS, and ours. Dashed black curves indicate reference trajectories
+and estimated trajectories are colored by translation error in centimeters. IncEventGS and ours share the same color scale for direct
+comparison, while the other methods use separate scales as indicated by their color bars.
+quality, training efficiency, and model size. These results
+indicate that reducing Gaussian redundancy can yield com-
+pact scene representations while preserving NVS fidelity.
+Qualitative comparison. As shown in Figure 4, the quali-
+tative comparisons on Replica and TUM-VIE show that our
+method produces sharper details and fewer visible artifacts
+than the compared methods. On Replica, it preserves well-
+defined structures, whereas several baselines exhibit blurred
+textures and artifacts. On TUM-VIE, our reconstructions
+retain distinct, better contours and fine patterns despite the
+challenges of real-world event observations. These com-
+parisons suggest that our compact representations preserve
+both overall scene structure and local details. The visual re-
+sults are consistent with the quantitative findings and further
+support the effectiveness of our approach.
+4.3. Camera Trajectory
+Our method achieves the lowest ATE across the evaluated
+Replica scenes and TUM-VIE sequences as shown in Ta-
+ble 3. Compared with IncEventGS, it yields lower trajec-
+tory errors on both datasets, indicating more accurate cam-
+era motion estimates. Figure 5 shows that our estimated
+paths closely follow the reference trajectories.
+Stage
+Method
+PSNR↑
+SSIM↑
+LPIPS↓
+ATE↓
+Time↓
+Size↓
+Initialization
+E2VID+COLMAP
+12.12
+0.67
+0.33
+0.41
+10
+2
+E2VID+VGGT
+13.83
+0.68
+0.32
+0.29
+8
+2
+event-based VGGT (Ours)
+15.56
+0.74
+0.26
+0.13
+8
+2
+Sampling
+w/o Sampling
+13.82
+0.70
+0.29
+0.13
+38
+97
+Uniform Sampling
+14.42
+0.72
+0.28
+0.13
+8
+2
+event-guided coarse sampling (Ours)
+15.56
+0.74
+0.26
+0.13
+8
+2
+Table
+4.
+Ablation
+results
+for
+geometry
+initialization
+and sampling on TUM-VIE. We compare E2VID+COLMAP,
+E2VID+VGGT, and event-based VGGT for geometry initializa-
+tion, and use all predicted points, uniform sampling, and event-
+guided coarse sampling for Gaussian initialization. PSNR is in
+dB, ATE in cm, Time in minutes, and Size in MB. Time and Size
+are rounded to integers.
+4.4. Ablation Study
+4.4.1. Event-to-Geometry Initialization
+Event-Based VGGT. To evaluate the effectiveness of
+our trained VGGT, we replace the event-based VGGT
+with E2VID+COLMAP and E2VID+vanilla VGGT, re-
+spectively.
+As shown in Table 4, event-based VGGT
+achieves better reconstruction quality and lower trajectory
+error while maintaining a similarly compact final model
+and short training time. These results support the benefit
+of adapting geometric prediction to event data.
+
+
+Structure Error
+ΔLPIPS
+Acceptance Threshold (%)
+Model Size
+LPIPS
+(a) Analysis of Structure Error
+(b) Ablation Study of Acceptance Threshold
+(c) Ablation Study of Multi-Stage 
+Restoration and Rollback Pruning
+(d) Qualitative Results of Restoration
+Ours w/o Restoration
+Ours
+0.007
+LPIPS
+
+
+	
+
+
+
+
+
+	
+
+
+
+
+
+
+
+
+
+
+
+
+
+	
+		
+	
+2.1MB
+2.5MB
+1.4MB
+1.0MB
+1.0MB
+1.0MB
+Unpruned (Model Size:7.1 MB)
+Figure 6. Ablation study of pruning stage on TUM-VIE. (a)
+∆LPIPS relative to the unpruned model versus mean structure er-
+ror, used to select the structure restoration threshold τ. (b) LPIPS
+versus the acceptance threshold δacc. (c) Model size and LPIPS
+for the pruning variants. The labels 90%, 80%, 60%, 40%, and
+20% denote the initial Gaussian deletion ratios in single-stage
+pruning. Event-guided structure restoration subsequently restores
+some deleted Gaussians, so the final model size deviates from that
+implied by the input pruning ratio. (d) Rendered details with and
+without event-guided structure restoration.
+Event-Guided Coarse Sampling. To evaluate our event-
+guided coarse sampling strategy, we compare it with two
+alternatives that either use all points predicted by VGGT for
+Gaussian initialization without sampling or uniformly sam-
+ple the same number of points as our method. As shown
+in Table 4, our strategy achieves faster training and bet-
+ter reconstruction quality than using all predicted points.
+It also outperforms uniform sampling under the same ini-
+tial point budget, demonstrating the effectiveness of event-
+guided coarse sampling for accurate reconstruction.
+4.4.2. Multi-Stage Restoration and Rollback Pruning
+Structure restoration threshold. We use LPIPS to assess
+perceptual degradation, as it captures changes in visual
+structures and textures.
+We progressively remove Gaus-
+sians from structural regions and examine the relationship
+between the mean structure error ¯e and the LPIPS increase
+∆LPIPS, both measured relative to the unpruned model, as
+shown in Figure 6(a). When ¯e ≤0.05, ∆LPIPS remains
+small, indicating limited perceptual degradation. We there-
+fore set τ = 0.05 as the stopping threshold for structure
+restoration.
+Acceptance threshold. The ablation of the acceptance
+threshold δacc in Figure 6 (b) illustrates the trade-off be-
+tween model compactness and reconstruction quality. We
+set δacc = 0.02(2%) to balance these objectives, as looser
+thresholds yield smaller models at the cost of greater per-
+ceptual error.
+	
+		)&*
+
+
+	)&*
+
+)&*
++/ ()&*
+$,(&" 
+	
+	
+)&*
+
+)&*
+
+	)&*
++/ ()&*
+
+Figure 7.
+Runtime breakdown on Replica and TUM-VIE.
+Mean per-scene times for initialization, optimization, and prun-
+ing, with total training times below.
+Event-Guided Structure Restoration. We compare prun-
+ing with and without event-guided structure restoration un-
+der the same model size. As shown in Figure 6 (c) and (d),
+our restoration strategy improves reconstruction quality and
+better preserves fine structures.
+Rollback-Based Pruning. We compare our rollback-based
+pruning strategy with single-stage pruning at different fixed
+pruning ratios in Figure 6 (c).
+Each fixed-rate baseline
+performs a single pruning stage, followed by event-guided
+structure restoration and refinement. Since restoration re-
+instates some deleted Gaussians, the final model size dif-
+fers from that implied by the nominal pruning ratio. Our
+method achieves a favorable balance between model size
+and image quality by adaptively controlling pruning across
+multiple stages, limiting both quality degradation and scene
+redundancy.
+4.4.3. Runtime Breakdown
+Figure 7 summarizes the total runtime and runtime of each
+stage on Replica and TUM-VIE. Please refer to the supple-
+mentary material for further experiments and analyses.
+5. Conclusion
+We presented SwiftEvGS for efficient pose-free Gaussian
+reconstruction from event streams. Event-to-geometry ini-
+tialization combines event-based VGGT with event-guided
+coarse sampling to initialize the scene without incremen-
+tal reconstruction.
+The multi-stage restoration and roll-
+back pruning then compresses the representation through
+event-guided structure restoration and rollback-based prun-
+ing, adaptively reducing the number of Gaussians for dif-
+ferent scenes while preserving structural details and con-
+trolling quality degradation. Experiments on Replica and
+TUM-VIE demonstrate high-quality reconstruction and ac-
+curate camera trajectories, together with fast training and
+compact models.
+
+
+References
+[1] Zhang Chen, Shuai Wan, Mengting Yu, Fuzheng Yang, and
+Junhui Hou. REFINE: Super-efficient 3D gaussian splatting
+pruning via rendering-free primitive importance. In Euro-
+pean Conference on Computer Vision (ECCV), pages 131–
+147, 2026. 3
+[2] Hiroyuki Deguchi, Mana Masuda, Takuya Nakabayashi, and
+Hideo Saito. E2GS: Event enhanced gaussian splatting. In
+IEEE International Conference on Image Processing (ICIP),
+pages 1676–1682, 2024. 2
+[3] Zhiwen Fan, Kevin Wang, Kairun Wen, Zehao Zhu, De-
+jia Xu, and Zhangyang Wang. LightGaussian: Unbounded
+3D gaussian compression with 15x reduction and 200+
+FPS. In Advances in Neural Information Processing Systems
+(NeurIPS), 2024. 2
+[4] Guillermo Gallego, Tobi Delbrück, Garrick Orchard, Chiara
+Bartolozzi, Brian Taba, Andrea Censi, Stefan Leutenegger,
+Andrew J. Davison, Jörg Conradt, Kostas Daniilidis, and
+Davide Scaramuzza. Event-based vision: A survey. IEEE
+Transactions on Pattern Analysis and Machine Intelligence
+(TPAMI), 44(1):154–180, 2022. 2
+[5] Sharath Girish, Kamal Gupta, and Abhinav Shrivastava. EA-
+GLES: Efficient accelerated 3D gaussians with lightweight
+encodings.
+In European Conference on Computer Vision
+(ECCV), pages 54–71, 2024. 3
+[6] Michael Grupp.
+evo: Python package for the evaluation
+of odometry and SLAM.
+https://github.com/
+MichaelGrupp/evo, 2017. 6
+[7] Alex Hanson, Allen Tu, Geng Lin, Vasu Singla, Matthias
+Zwicker, and Tom Goldstein. Speedy-Splat: Fast 3D gaus-
+sian splatting with sparse pixels and sparse primitives. In
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 21537–21546, 2025. 3
+[8] Alex Hanson, Allen Tu, Vasu Singla, Mayuka Jayaward-
+hana, Matthias Zwicker, and Tom Goldstein. PUP 3D-GS:
+Principled uncertainty pruning for 3D gaussian splatting.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 5949–5958, 2025. 3, 4, 5
+[9] Jian Huang, Chengrui Dong, Xuanhua Chen, and Peidong
+Liu. IncEventGS: Pose-free gaussian splatting from a single
+event camera. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 26933–26942, 2025.
+2, 4, 6
+[10] Bingxin Ke, Anton Obukhov, Shengyu Huang, Nando Met-
+zger, Rodrigo Caye Daudt, and Konrad Schindler. Repurpos-
+ing diffusion-based image generators for monocular depth
+estimation. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), 2024. 2
+[11] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkühler,
+and George Drettakis. 3D gaussian splatting for real-time
+radiance field rendering.
+ACM Transactions on Graphics
+(TOG), 42(4), 2023. 1, 6
+[12] Yunsoo Kim, Changki Sung, Dasol Hong, and Hyun Myung.
+E2EGS: Event-to-edge gaussian splatting for pose-free 3D
+reconstruction. In IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 4922–4931,
+2026. 2
+[13] Simon Klenk, Jason Chui, Nikolaus Demmel, and Daniel
+Cremers. TUM-VIE: The TUM stereo visual-inertial event
+dataset. In IEEE/RSJ International Conference on Intelligent
+Robots and Systems (IROS), 2021. 6
+[14] Simon Klenk, Lukas Koestler, Davide Scaramuzza, and
+Daniel Cremers.
+E-NeRF: Neural radiance fields from a
+moving event camera. IEEE Robotics and Automation Let-
+ters (RA-L), 8(3), 2023. 2, 5
+[15] Simon Klenk, Marvin Motzet, Lukas Koestler, and Daniel
+Cremers. Deep event visual odometry. In International Con-
+ference on 3D Vision (3DV), 2024. 6
+[16] Joo Chan Lee, Daniel Rho, Xiangyu Sun, Jong Hwan Ko,
+and Eunbyung Park. Compact 3D gaussian representation for
+radiance field. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 21719–21728, 2024.
+2
+[17] Joo Chan Lee, Jong Hwan Ko, and Eunbyung Park. Opti-
+mized minimal 3D gaussian splatting. In Advances in Neural
+Information Processing Systems (NeurIPS), 2025. 2
+[18] Vincent Leroy, Yohann Cabon, and Jérôme Revaud. Ground-
+ing image matching in 3D with MASt3R. In European Con-
+ference on Computer Vision (ECCV), 2024. 2
+[19] Haotong Lin, Sili Chen, Junhao Liew, Donny Y. Chen,
+Zhenyu Li, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth
+Anything 3: Recovering the visual space from any views.
+arXiv preprint arXiv:2511.10647, 2025. 2
+[20] Weng Fei Low and Gim Hee Lee. Robust e-NeRF: NeRF
+from sparse & noisy events under non-uniform motion. In
+IEEE/CVF International Conference on Computer Vision
+(ICCV), 2023. 2, 5
+[21] Ana I. Maqueda, Antonio Loquercio, Guillermo Gallego,
+Narciso García, and Davide Scaramuzza. Event-based vision
+meets deep learning on steering prediction for self-driving
+cars. In IEEE Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 5419–5427, 2018. 3, 5
+[22] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing scenes as neural radiance fields for view
+synthesis.
+In European Conference on Computer Vision
+(ECCV), 2020. 1
+[23] Nobuyuki Otsu. A threshold selection method from gray-
+level histograms. IEEE Transactions on Systems, Man, and
+Cybernetics (TSMC), 9(1):62–66, 1979. 4
+[24] Henri Rebecq, René Ranftl, Vladlen Koltun, and Davide
+Scaramuzza. High speed and high dynamic range video with
+an event camera. IEEE Transactions on Pattern Analysis and
+Machine Intelligence (TPAMI), 43(6):1964–1980, 2021. 2, 5
+[25] Viktor Rudnev, Mohamed Elgharib, Christian Theobalt, and
+Vladislav Golyanik.
+EventNeRF: Neural radiance fields
+from a single colour event camera. In IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 4992–5002, 2023. 2
+[26] Johannes L. Schönberger and Jan-Michael Frahm. Structure-
+from-motion revisited.
+In IEEE Conference on Computer
+Vision and Pattern Recognition (CVPR), 2016. 2, 6
+[27] Julian Straub, Thomas Whelan, Lingni Ma, Yufan Chen, Erik
+Wijmans, Simon Green, Jakob J. Engel, Raul Mur-Artal,
+
+
+Carl Ren, Shobhit Verma, Anton Clarkson, Mingfei Yan,
+Brian Budge, Yajie Yan, Xiaqing Pan, June Yon, Yuyang
+Zou, Kimberly Leon, Nigel Carter, Jesus Briales, Tyler
+Gillingham, Elias Mueggler, Luis Pesqueira, Manolis Savva,
+Dhruv Batra, Hauke M. Strasdat, Renzo De Nardi, Michael
+Goesele, Steven Lovegrove, and Richard Newcombe. The
+Replica dataset: A digital replica of indoor spaces. arXiv
+preprint arXiv:1906.05797, 2019. 6
+[28] Jiaxu Wang, Junhao He, Ziyi Zhang, Mingyuan Sun, Jingkai
+Sun, and Renjing Xu.
+EvGGS: A collaborative learning
+framework for event-based generalizable gaussian splatting.
+arXiv preprint arXiv:2405.14959, 2024. 2
+[29] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea
+Vedaldi, Christian Rupprecht, and David Novotny. VGGT:
+Visual geometry grounded transformer.
+In IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 5294–5306, 2025. 2, 3, 5, 6
+[30] Shuzhe Wang,
+Vincent Leroy,
+Yohann Cabon,
+Boris
+Chidlovskii, and Jerome Revaud. DUSt3R: Geometric 3D
+vision made easy. In IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 20697–20709,
+2024. 2
+[31] Tao Wang, Mengyu Li, Geduo Zeng, Cheng Meng, and
+Qiong Zhang.
+Gaussian herding across pens: An opti-
+mal transport perspective on global gaussian reduction for
+3DGS. In Advances in Neural Information Processing Sys-
+tems (NeurIPS), 2025. 2
+[32] Wenshan Wang, Delong Zhu, Xiangwei Wang, Yaoyu Hu,
+Yuheng Qiu, Chen Wang, Yafei Hu, Ashish Kapoor, and Se-
+bastian Scherer. TartanAir: A dataset to push the limits of vi-
+sual SLAM. In IEEE/RSJ International Conference on Intel-
+ligent Robots and Systems (IROS), pages 4909–4916, 2020.
+3, 5
+[33] Yifan Wang, Jianjun Zhou, Haoyi Zhu, Wenzheng Chang,
+Yang Zhou, Zizun Li, Junyi Chen, Jiangmiao Pang, Chun-
+hua Shen, and Tong He. π3: Permutation-equivariant visual
+geometry learning. arXiv preprint arXiv:2507.13347, 2025.
+2
+[34] Jingqian Wu, Shuo Zhu, Chutian Wang, and Edmund Y.
+Lam.
+Ev-GS: Event-based gaussian splatting for efficient
+and accurate radiance field rendering.
+In IEEE Interna-
+tional Workshop on Machine Learning for Signal Processing
+(MLSP), pages 1–6, 2024. 2
+[35] Shuzhao Xie, Weixiang Zhang, Chen Tang, Yunpeng Bai,
+Rongwei Lu, Shijia Ge, and Zhi Wang.
+MesonGS: Post-
+training compression of 3D gaussians via efficient attribute
+transformation. In European Conference on Computer Vision
+(ECCV), pages 434–452, 2024. 3
+[36] Tianyi Xiong, Jiayi Wu, Botao He, Cornelia Fermüller, Yian-
+nis Aloimonos, Heng Huang, and Christopher A. Metzler.
+Event3DGS: Event-based 3D gaussian splatting for high-
+speed robot egomotion. arXiv preprint arXiv:2406.02972,
+2024. 2
+[37] Wangbo Yu, Chaoran Feng, Jiye Tang, Jiashu Yang, Zhenyu
+Tang, Xu Jia, Yuchao Yang, Li Yuan, and Yonghong Tian.
+EvaGaussians: Event stream assisted gaussian splatting from
+blurry images. arXiv preprint arXiv:2405.20224, 2024. 2
+[38] Toshiya Yura, Ashkan Mirzaei, and Igor Gilitschenski.
+EventSplat: 3D gaussian splatting from moving event cam-
+eras for real-time rendering. In IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+26876–26886, 2025. 2, 6
+[39] Sohaib Zahid, Viktor Rudnev, Eddy Ilg, and Vladislav
+Golyanik.
+E-3DGS: Event-based novel view rendering
+of large-scale scenes using 3D gaussian splatting.
+arXiv
+preprint arXiv:2502.10827, 2025. 2
+[40] Zixin Zhang, Kanghao Chen, and Lin Wang. Elite-EvGS:
+Learning event-based 3D gaussian splatting by distilling
+event-to-video priors.
+In IEEE International Conference
+on Robotics and Automation (ICRA), pages 13972–13978,
+2025. 2

@@ -1,0 +1,687 @@
+Title: Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction
+
+URL Source: https://arxiv.org/pdf/2612.08286v1
+
+Published Time: Tue, 08 Dec 2026 01:20:52 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+# Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction 
+
+# Lorenzo De Rebotti 1 Emanuele Giacomini 1 Luca Di Giammarino 1
+
+# Martin R. Oswald 2 Giorgio Grisetti 11Sapienza University of Rome, Italy 2University of St. Gallen, Switzerland 
+
+https://github.com/rvp-group/tgam-gs        
+
+> GGGS
+> F-score ↑0.81
+> G. Wrapping
+> F-score ↑0.75
+> Ours
+> F-score ↑0.88
+> τ / 22τ
+> distance to GT
+> High-Parallax Neighbor Selection
+> Edge-Aware Patch Weighting
+> RGB Images
+
+Figure 1. Ignatius: 3DGS rendering (left) and extracted mesh (right). Our multi-view loss pairs a reference camera (black) with neighbors that form a wide triangulation angle (orange) instead of the nearest ones (gray), and its bilateral NCC ignores the pixels of a patch across an edge (blue). Circles: GGGS [43], G. Wrapping [8], and ours, colored by distance to the ground-truth scan ( τ : F-score threshold). 
+
+# Abstract 
+
+The most accurate surface reconstruction methods built on 3D Gaussian Splatting use the multi-view loss of Multi-View Stereo (MVS). However, they select neighbor views by cam-era pose alone and compare small, unweighted patches. The depth is thus poorly constrained along camera paths, where adjacent views have a short baseline, and on tex-tureless surfaces. Classical MVS addresses these problems with view selection and weighted windows, but not for a ge-ometry that evolves during training. We propose to adapt both to the evolving Gaussian geometry. First, once the ge-ometry has formed, we select the neighbor views that to-gether triangulate most of the rendered depth at a wide an-gle. Second, we compare patches with a wide bilateral win-dow, which gathers faint texture without crossing intensity edges while the geometry forms, and then narrows to re-cover curved detail. With one set of parameters for every dataset, we reconstruct the most accurate surfaces among the compared methods without monocular priors on object, outdoor, and indoor scenes. On textureless rooms, a method with a monocular prior leads, and our loss improves it. 
+
+# 1. Introduction 
+
+In 3D Gaussian Splatting (3DGS) [15], many configurations of the Gaussians reproduce the same training images, so the Gaussians need not lie on the surface of the scene. Sur-face reconstruction methods built on 3DGS thus add ge-ometric regularization [13, 41–43]. The most accurate of them use the multi-view loss of Multi-View Stereo (MVS), which PGSR [4] brought to 3DGS. This loss compares patches of each view with their projection into neighbor views through the rendered surface, using the Normalized Cross-Correlation (NCC). Later methods [8, 42, 43] reuse this loss as PGSR for-mulated it, along with its two limitations. First, the loss compares each reference view with neighbor views, which PGSR ranks by camera distance and viewing angle alone. On scenes captured along a path, this ranking selects the ad-jacent cameras, whose short baseline constrains the depth poorly. How well two views constrain the depth of a point depends on the triangulation angle their rays form at that point. Second, the NCC compares small, unweighted patches. On the textureless walls, floors, and ceilings of in-door scenes, such a patch cannot tell a correct depth from a 1arXiv:2612.08286v1 [cs.CV] 4 Dec 2026 wrong one, and the loss leaves these regions unconstrained. In this work, we address both limitations without adding monocular priors. For the first, we re-rank the neighbor views during training by the triangulation angle they form at the rendered surface. We pick them greedily, so that to-gether they cover the reference image. For the second, we widen the window and weight its pixels by their color sim-ilarity to its center. On a textureless wall, the wide window gathers the faint intensity variation that a narrow one sees as constant. The weights drop the pixels across an inten-sity edge, which often lie on another surface. A wide win-dow also spans curved surfaces that a plane does not fit, so we narrow it once the geometry has formed. We build our method on the rasterizer of GGGS [43], but our loss can re-place the multi-view loss of any Gaussian surface method that renders depth and normals. Added to RaDe-GS [42] and to GeoSVR [18], which already uses a monocular depth prior, it makes their surfaces more accurate as well. To sum-marize, our contributions are: • we select the neighbor views of the multi-view loss on the rendered depth, by their triangulation angle and their coverage of the reference image, • we use a wide, bilaterally weighted NCC window while the geometry forms and a narrow one afterwards, with a color term tuned for textureless surfaces, and • we show that, with a single set of parameters, our method reconstructs the best surfaces among the compared meth-ods without monocular priors on DTU [14], Tanks and Temples (TnT) [17], and ScanNet++ [37], trains in about the time of GGGS, and renders on par with it on Mip-NeRF 360 [1]. 
+
+# 2. Related Work 
+
+We first review novel view synthesis and surface reconstruc-tion with radiance fields and 3DGS, and then the multi-view regularization that our method changes. 
+
+Novel View Synthesis. Neural Radiance Fields (NeRF) [21] synthesize novel views by ray marching a neural field, and later work extends them to unbounded scenes [1] and speeds them up [23, 30]. 3DGS [15] instead rasterizes anisotropic 3D Gaussians and renders in real time, and its successors address aliasing [40], organize the primitives [20, 27], or ray-march them [2]. These methods optimize a photometric loss alone, so their geometry stays underconstrained and their surfaces are noisy. 
+
+Surface Reconstruction. Neural implicit methods [24, 31, 34, 35] constrain the geometry by coupling volume render-ing with a signed distance or occupancy field, and recover fine detail with hash-grid encodings [19]. Most of them, however, optimize each scene for hours, even with faster training [32] or a baked mesh for rendering [36]. In con-trast, surface methods built on 3DGS keep its speed and change how the Gaussians carry the surface. Some reshape the primitive. SuGaR [9] aligns the Gaussians with the sur-face and 2DGS [13] replaces them with 2D surfels, both at a cost in rendering quality. GSDF [39] couples them with a neural signed distance function (SDF). Others rede-fine the depth they render. GOF [41] and SOF [25] extract the level set of an opacity field, RaDe-GS [42] rasterizes a planar depth per Gaussian, and GGGS [43] and Gaussian Wrapping [8] build on the stochastic-solid view of Objects as Volumes [22]. A third group improves the mesh extrac-tion, with Delaunay meshes in the loop [10], kernel regres-sion [29], or per-primitive confidences [26]. The most accu-rate of these methods also add a multi-view loss [8, 42, 43]. 
+
+Multi-View Regularization. The multi-view loss of Gaus-sian surface methods comes from MVS, which recovers depth by matching patches across calibrated views and re-lies on two principles. First, it selects the source views of a reference image, the counterpart of our neighbor views, by the triangulation angle they form at shared scene points, on sparse Structure from Motion (SfM) points [7, 33] or per pixel during matching [28]. Second, it weights the pixels of a large matching window by their color similar-ity and distance to the center [3, 38], as in the bilateral NCC of COLMAP [28]. PGSR [4] brought the multi-view consistency of MVS into 3DGS. It warps patches between views with the homography induced by the rendered plane, and combines an NCC photometric term with a forward-backward geometric term. Later methods reuse this loss with the pose-based neighbor ranking and the small un-weighted patches of PGSR, which follow neither principle. Other methods constrain textureless regions with monoc-ular priors. GeoSVR [18] constrains sparse voxels with monocular depth, and MeshSplatting [12] optimizes a con-nected mesh of opaque triangles with monocular depth and normal priors. Both depend on a pretrained network. We instead adapt the multi-view loss to the evolving geometry. 
+
+# 3. Method 
+
+Our core idea is to adapt the view selection and the weighted windows of MVS to the evolving geometry of 3DGS. In Sec. 3.3, we select the neighbor views by their triangulation angle on the rendered depth, and in Sec. 3.4, we narrow a color-weighted window once the geometry has formed. We first review 3DGS, its depth rasterization, and the multi-view loss we build on. 
+
+3.1. 3DGS Depth Rasterization 
+
+3DGS [15] models the scene as a set of anisotropic 3D Gaussians Gi, each with a center, a covariance, an opacity 
+
+αi, and a view-dependent color ci in spherical harmonics. To render pixel u, the rasterizer projects each Gaussian to a 2D Gaussian G′
+
+> i
+
+, sorts the M Gaussians covering u by 2depth, and alpha-blends them front to back: 
+
+ˆC(u) = 
+
+> M
+
+X
+
+> i=1
+
+wi ci, wi = αiG′
+
+> i
+
+(u)
+
+> i−1
+
+Y
+
+> j=1
+
+ 1 − αj G′ 
+
+> j
+
+(u).
+
+(1) During optimization, adaptive density control, or densifica-tion, clones, splits, and prunes the Gaussians. To constrain the geometry, we add a multi-view loss built on that of PGSR [4]. This loss requires a depth map whose surface depends on the Gaussians, not on the view. Alpha-blending the depths of the Gaussians with the weights of Eq. (1) does not give such a depth map, because each weight depends on the Gaussians sorted in front of it in each view. We thus build on the rasterizer of GGGS [43], which mod-els each Gaussian i as a stochastic solid [22] with vacancy 
+
+vi(x) = p1 − αiGi(x), the probability that x lies outside it. GGGS computes the transmittance at depth t on the ray of pixel u as 
+
+T (t) = Y
+
+> i
+
+Ti(t), Ti(t) = 
+
+(
+
+vi(t), t ≤ t∗ 
+
+> i
+
+,vi(t∗ 
+
+> i
+
+)2/v i(t), t > t ∗ 
+
+> i
+
+,
+
+(2) where vi(t) is the vacancy at depth t and t∗ 
+
+> i
+
+is the depth at which Gi peaks along the ray. The rasterizer searches for the median depth D(u) = min {t : T (t) ≤ 0.5} near an initial depth. Pixels where it finds none have no depth. Where no Gaussian along the ray peaks in front of t, Eq. (2) reduces the transmittance to the product of the vacancies, a field defined in 3D. Where this holds at the median depth, the surface lies on the 0.5 level set of this field, which is the same in every view. 
+
+3.2. Multi-View Loss 
+
+PGSR [4] requires the rendered depth to agree with a neigh-bor view, in geometry and in appearance, through two loss terms. A geometric term Lgc penalizes the forward-backward reprojection error between the two depth maps and down-weights the pixels where this error is large. Aphotometric term Lpc warps an image patch of the reference view into the neighbor view through the plane of the ren-dered surface and compares the two patches with the NCC. At each iteration, we pair a reference view with index 
+
+r and a neighbor view with index n, drawn at random from the neighbor set N (r) of Sec. 3.3. Let Kr , Kn be the intrin-sic matrices of the two views, (Wrn , trn ) the rotation and translation from the reference camera frame to the neighbor one, and Dr , D n the depth maps of Sec. 3.1 rendered in the two views. Pixel u of the reference view back-projects to 
+
+xr = Dr (u) K−1 
+
+> r
+
+[u, 1] ⊤.For the geometric term Lgc , we project xr into the neigh-bor view at un, back-project un with the neighbor depth, and project the resulting point back into the reference view at u′. The forward-backward reprojection error ϕ measures in pixels how far the two depth maps disagree: 
+
+un = π Kn(Wrn xr + trn ),
+
+u′ = π
+
+
+
+Kr W⊤
+
+> rn
+
+ Dn(un) K−1 
+
+> n
+
+[un, 1] ⊤ − trn 
+
+
+
+,ϕ(u) = ∥u − u′∥2,
+
+(3) where π is the perspective division. To discount occluded pixels, we weight ϕ by γ:
+
+Lgc = 1
+
+|U g|
+
+X
+
+> u∈U g
+
+γ(u) ϕ(u), γ(u) = exp   − ϕ(u),
+
+(4) where Ug holds the pixels with a depth in both views and 
+
+ϕ < 1 px. We stop the gradient through γ.For the photometric term Lpc , we render the normal 
+
+ˆNr (u) in the reference camera frame by alpha-blending the normals of the Gaussians with the weights of Eq. (1) [42]. The plane through xr with this normal induces the homog-raphy 
+
+Hrn (u) = Kn
+
+
+
+Wrn + trn ˆNr (u)⊤
+
+ˆNr (u)⊤xr
+
+
+
+K−1 
+
+> r
+
+. (5) Let sk be the samples of a square window centered at u.The patch Pr (u) holds the values of the reference image at 
+
+sk, and its warp Pn(Hrn u) holds the values of the neighbor image at π(Hrn (u)[ sk, 1] ⊤):
+
+Lpc = 1
+
+|U p|
+
+X
+
+> u∈U p
+
+γ(u)
+
+
+
+1 − NCC 2 Pr (u), Pn(Hrn u)
+
+,
+
+(6) where Up is the set of pixels of Ug whose patches pass vari-ance [43] and NCC thresholds. The neighbor view limits how well both terms constrain the depth, and the patch limits Lpc . We address the first limit in Sec. 3.3 and the second in Sec. 3.4. 
+
+3.3. Multi-View Neighbor Selection 
+
+The multi-view loss constrains the depth of a reference view through its neighbor views, and each neighbor constrains it only as much as its parallax allows. MVS methods [7, 28] face the same problem when they choose the source views of a reference image, and rank them by the triangulation an-gle that the two views form at the scene points they share. Previous work [4, 8, 42, 43] ranks the neighbors of the multi-view loss by camera pose alone and does not mea-sure this angle. We rank them by the triangulation angle instead, measured on the rendered depth, and choose them so that together they cover the reference image. 
+
+Pose Ranking. Let or , on be the centers of the reference view and of a training view with index n, and ∠(·, ·) the angle between two vectors. The two views lie at the distance 3Reference Neighbor 1 Neighbor 2 Neighbor 3 Cumulative ¯q                   
+
+> Pose ranking
+> Q= 39 Q= 33 Q= 70 1% covered
+> Ours
+> Q= 11 .6kQ= 30 .1kQ= 57 .3k70% covered
+> Figure 2. Neighbor view selection. The first three neighbors of a reference view under the pose ranking of PGSR (top) and ours (bottom), with their triangulation scores Qand the cumulative coverage ¯qthat our greedy selection maximizes (right), colored by the covering neighbor, with its mean over the image as the percentage covered. The pose ranking picks adjacent frames, which triangulate the facade at about 1◦. Ours picks wider-baseline views, which cover most of the reference at a larger angle.
+
+drn = ∥or −on∥, and their optical axes form the angle βrn .Given the thresholds βmax , δmin , and δmax , the pose test of PGSR admits the candidates 
+
+C(r) = n : βrn < β max , δ min < d rn < δ max . (7) PGSR sorts these candidates by drn , then by βrn , and keeps the first K as N (r), with K the number of neighbors per view. The pose ranking thus favors the closest views, which give the least parallax. On scenes captured along a path, these are the adjacent frames. For such a neighbor, a large error in Dr (u) moves the projection un of Eq. (3) by less than a pixel, and both loss terms barely penalize it. 
+
+Triangulation Score. We score a candidate by the depth precision it gives where Lpc is active. For fixed pixel noise and distances to the cameras, a first-order analysis [11] gives a depth precision that grows with the squared sine of the triangulation angle. MVS methods evaluate this angle on sparse SfM points [7], which are scarce on textureless surfaces, or per pixel inside their depth search [28], whereas the loss needs one neighbor set per view. The rendered depth instead gives the angle at every pixel the loss uses. We keep the pose test, which excludes oblique views, where the homography warp degrades. Candidate n ∈ C (r)
+
+sees the back-projected point xr of Sec. 3.2, with the cam-era centers in the reference camera frame, under the trian-gulation angle 
+
+θn(u) = ∠ or − xr , on − xr
+
+, (8) and we score the pair over Up(r, n ), the set Up of Sec. 3.2 computed for this pair: 
+
+Q(r, n ) = X
+
+> u∈U p(r,n )
+
+sin 2 θn(u). (9) With Q, we favor a neighbor that sees many pixels at a wide angle, as in Fig. 2. A neighbor that sees another part of the scene, or whose depth disagrees with the reference, scores zero on those pixels, since they fall outside Up(r, n ).
+
+Coverage Selection. Keeping the K candidates with the highest Q often selects views that cover the same region of the reference image, such as a strip of floor, and leaves the rest of it without a neighbor. We instead pick the neighbors that, together, triangulate as much of the reference image as possible. Goesele et al . [7] grow the set of source views greedily, with an angle weight that saturates at a maximum angle, on the shared SfM points. We grow ours on every pixel of the rendered depth. So that a covered pixel stops rewarding ever wider views, we saturate the score at θsat :
+
+qn(u) = 
+
+
+
+min 
+
+
+
+1, sin 2 θn(u)sin 2 θsat 
+
+
+
+, u ∈ U p(r, n ),
+
+0, otherwise .
+
+(10) Let ¯q(u) be the best value of pixel u over the views selected so far. Starting from an empty N (r) and ¯q = 0 , we add the candidate that most increases the sum of ¯q:
+
+n∗ = argmax  
+
+> n∈C (r)\N (r)
+
+X
+
+> u
+
+qn(u) − ¯q(u)
+
+> +
+
+, (11) where [·]+ clamps negative values to zero. We add n∗ to 
+
+N (r) and repeat until N (r) holds K views or no candidate remains. We select the neighbors on the depth that the loss opti-mizes. A wide-baseline candidate turns a depth error into a larger ϕ than an adjacent frame does, so a wrong depth would drop its pixels from Up(r, n ). We thus keep the pose ranking while densification reshapes the geometry, and then run this selection once, to replace the N (r) of PGSR. By then, our neighbors accept nearly as many pixels as the ad-jacent frames, at much wider angles, as the supplementary shows. 
+
+3.4. Bilateral NCC 
+
+The photometric term Lpc constrains the depth where its NCC window has enough texture to distinguish the correct warp from a wrong one, and where the surface it covers lies 4Pr              
+
+> Hrn no texture
+> Pr
+> Hrn off the plane
+> Pr
+> Hrn dropped
+> κk
+> (a) Narrow (PGSR) (b) Wide (c) Bilateral (ours)
+> Figure 3. Bilateral NCC window. Pris a reference patch around a pixel, and Hrn is the homography that the plane rendered at that pixel induces toward a neighbor view n(dashed outline). (a) A narrow window on a textureless surface gives the NCC too little signal. (b) A wide window gathers the faint intensity variation of the surface but also reaches the background behind an edge, off the plane of Hrn . (c) Our bilateral weights keep the samples close in intensity to the center and drop the background.
+
+on the plane of Hrn . Previous work [4, 8, 42, 43] compares narrow, unweighted windows. On a textureless wall, such a window has too little texture, as in Fig. 3. A wide window gathers the faint intensity variation of the wall, but across depth edges and on curved surfaces it spans geometry that the plane of Hrn does not fit. To drop the samples across intensity edges, we weight each sample of the window by its similarity to the center pixel in intensity and position, with a bilateral filter [28, 38]. To fit curved surfaces, we narrow the window once densification ends. We compute the weights on the reference image alone, since weights on the warped patch would depend on the depth being optimized. Let Ir be the grayscale reference image in [0 , 1] , and sk, k = 1 , . . . , ℓ 2, the samples of the 
+
+ℓ × ℓ window of the patch Pr (u) of Sec. 3.2. Sample k
+
+receives the weight 
+
+κk = exp 
+
+
+
+−
+
+ Ir (sk) − Ir (u)2
+
+2σ2c
+
+− ∥sk − u∥2
+
+2σ2s
+
+
+
+, (12) where σc and σs set how fast the weight decays with the intensity difference and with the distance, measured in ref-erence pixels. We apply the same κk to both patches. We replace the NCC in Lpc with the weighted NCC 
+
+NCC κ =
+
+P 
+
+> k
+
+κk(ak − ¯a)( bk − ¯b)
+
+qP 
+
+> k
+
+κk(ak − ¯a)2 P 
+
+> k
+
+κk(bk − ¯b)2
+
+,
+
+¯a =
+
+P 
+
+> k
+
+κkak
+
+P 
+
+> k
+
+κk
+
+, ¯b =
+
+P 
+
+> k
+
+κkbk
+
+P 
+
+> k
+
+κk
+
+,
+
+(13) where ak and bk are the k-th values of Pr (u) and 
+
+Pn(Hrn u). The variance test of Lpc uses the weighted variances of the two patches. So that the weights cut the window even at faint intensity edges, we set σc to a few gray levels, far below its value in COLMAP [28], yet above the intensity variation of a wall. On a wall, intensities vary less than σc, and the window keeps most of its support. At an intensity edge or on texture, the samples that differ from the center lose their weight, so the weights keep the wide support mostly on textureless surfaces. The variance test then removes almost only nearly constant patches, with details in the supplementary. Intensity edges mark many depth edges, but a curved sur-face of uniform intensity still breaks the plane assumption over a wide window. The bilateral weights keep most of it. We thus use a wide bilateral window only while the geome-try forms and textureless surfaces need support. To recover fine detail, we switch to a narrow window once densifica-tion ends, at the same iteration as the neighbor selection, and keep the weights, which still drop the samples across edges and raise the F-score on TnT (Tab. 6). 
+
+3.5. Training Loss 
+
+Besides the multi-view terms, we optimize the photometric loss Lc of PGSR [4], an L1 and an SSIM loss with a per-image exposure correction. To align the rendered normals with the normals of the depth map D of Sec. 3.1, we add the depth-normal loss Ldn of 2DGS [13]. The total loss is 
+
+L = Lc + λdn Ldn + λpc Lpc + λgc Lgc , (14) where λdn , λpc , and λgc are hyperparameters that control the influence of the three regularization terms. 
+
+# 4. Experiments 
+
+On object, outdoor, and indoor scenes, we reconstruct the most accurate surfaces among the compared methods with-out monocular priors and render on par with the other sur-face reconstruction baselines. 
+
+Datasets and Baselines. We evaluate surface reconstruc-tion with the official protocol of each benchmark: the Chamfer distance in millimeters on the 15 object scans of DTU [14], the F-score on six large scenes of TnT [17], and the F-score at 5 cm against the laser scan on six textureless indoor scenes of ScanNet++ [37]. For novel view synthe-sis, we report PSNR, SSIM, and LPIPS on the nine scenes of Mip-NeRF 360 [1] with its standard split. We compare with the Gaussian surface reconstruction methods of Sec. 2: PGSR [4], GGGS [43], Gaussian Wrapping [8], RaDe-GS [42], and CoMe [26]. For novel view synthesis, we add 3DGS [15], Mip-Splatting [40], and RayGaussX [2], which do not regularize the geometry. GeoSVR [18] relies on a monocular depth prior, so we list it separately and do not rank it. We run MeshSplatting [12] without its monocular priors on the surface reconstruction benchmarks, and with them on Mip-NeRF 360, where we list it with GeoSVR. On ScanNet++, we run every method ourselves. The supplementary details each baseline. 
+
+Implementation Details. We train each scene for 30k it-erations on one NVIDIA RTX 4080 SUPER with the set-5Method 24 37 40 55 63 65 69 83 97 105 106 110 114 118 122 Mean                                                                                                                                     
+
+> Explicit
+> PGSR [4] 0.34 0.54 0.44 0.37 0.78 0.57 0.49 1.06 0.63 0.59 0.47 0.50 0.30 0.37 0.34 0.52 RaDe-GS [42] 0.37 0.50 0.28 0.31 0.78 0.48 0.46 1.05 0.64 0.52 0.33 0.57 0.31 0.33 0.34 0.48 CoMe [26] 0.43 0.70 0.34 0.39 0.92 0.70 0.67 1.03 1.19 0.50 0.49 1.05 0.47 0.41 0.40 0.65 GGGS [43] 0.37 0.50 0.27 0.31 0.81 0.43 0.42 1.05 0.64 0.52 0.32 0.58 0.30 0.31 0.33 0.48 Gaussian Wrapping [8] 0.40 0.51 0.27 0.32 0.81 0.46 0.45 1.04 0.65 0.52 0.33 0.59 0.32 0.33 0.34 0.49 MeshSplatting [12] 0.80 0.74 0.75 0.62 0.95 1.02 0.86 1.11 1.16 0.60 0.70 0.93 0.65 0.66 0.64 0.81
+> Ours 0.37 0.48 0.27 0.30 0.80 0.41 0.40 1.02 0.62 0.50 0.30 0.57 0.29 0.31 0.32 0.46
+> Depth prior
+> GeoSVR [18] 0.32 0.51 0.30 0.33 0.71 0.48 0.42 1.03 0.62 0.56 0.33 0.46 0.30 0.34 0.32 0.47
+> Table 1. Surface reconstruction on DTU. Chamfer distance in mm ( ↓), with the first , second , and third best results.
+
+Method Barn Caterpillar Courthouse Ignatius Meetingroom Truck Mean 
+
+Explicit 
+
+PGSR [4] 0.66 0.44 0.20 0.81 0.33 0.66 0.52 RaDe-GS [42] 0.69 0.41 0.18 0.80 0.40 0.62 0.52 CoMe [26] 0.53 0.47 0.33 0.78 0.37 0.63 0.52 GGGS [43] 0.70 0.56 0.38 0.81 0.42 0.70 0.60 Gaussian Wrapping [8] 0.65 0.50 0.35 0.75 0.39 0.61 0.54 MeshSplatting [12] 0.35 0.28 0.22 0.51 0.20 0.48 0.34 
+
+Ours 0.74 0.59 0.45 0.88 0.48 0.71 0.64 
+
+Depth prior 
+
+GeoSVR [18] 0.68 0.49 0.34 0.83 0.37 0.66 0.56     
+
+> Table 2. Surface reconstruction on TnT. F-score ( ↑), with the first , second , and third best results.
+
+tings of GGGS. We start the multi-view loss at iteration 7k. We keep K = 8 neighbors per reference view, with the pose ranking of PGSR until densification ends at iteration 15k and our selection with θsat = 10 ◦ afterwards. The bi-lateral window has ℓ = 11 samples per side at one-pixel spacing until 15k and ℓ = 7 at half-pixel spacing, covering 
+
+3.5×3.5 pixels, afterwards, with σc = 0 .015 and σs = 5 px. We extract meshes by TSDF fusion [5] on DTU and Scan-Net++ and by marching tetrahedra [41, 43] on TnT. We re-port the mean of three seeds, whose means differ by at most 0.002 mm on DTU, 0.002 on TnT, and 0.016 on ScanNet++. 
+
+4.1. Comparison 
+
+As Tabs. 1 to 3 and Fig. 4 show, we reconstruct the best surfaces on all three datasets among the compared meth-ods without monocular priors. On TnT, we also outperform GeoSVR, which uses a monocular depth prior. On DTU, we match the number it reports. Our margin over GGGS on DTU is small, as a robot arm moves the camera around tex-tured objects [14] and the closest views already triangulate well. TnT films large scenes along handheld paths, where the closest views give little parallax. Wider-baseline neigh-bors give a clear gain there, as Tab. 5 shows. On the tex-tureless rooms of ScanNet++, the wide window lets us im-prove on GGGS in every scene. GeoSVR, with its monoc-ular depth prior, scores higher. As Tab. 3 shows, we train on ScanNet++, neighbor selection included, in the time of GGGS and in half that of PGSR, with every method timed on the same RTX 4080 SUPER. The selection takes under 3 min per scene, except on Courthouse, whose cameras are so dense that the pose test admits about three times as many candidates per view as on Barn, so it takes 16 min, with de-tails in the supplementary. 
+
+Novel View Synthesis. As Tab. 4 shows, our loss con-strains the geometry at little cost in rendering quality. We render slightly below GGGS and on par with 3DGS and Mip-Splatting, which do not regularize the geometry. We reach a higher PSNR than PGSR. RayGaussX, built for ren-dering only, stays ahead. With Spherical Voronoi color [6], we render better indoors, as the supplementary shows. 
+
+4.2. Ablation 
+
+We ablate the neighbor selection and the NCC window sep-arately. GGGS, row 1 of Tab. 5, keeps the pose ranking and the narrow, unweighted window, and thus uses neither of our contributions. Row 2 replaces its window with ours, and row 2 of Tab. 6 replaces its neighbors with ours. On the textureless rooms of ScanNet++, the window brings most of the gain, and on the handheld paths of TnT, the selection brings more of it than the window. Row 3 scores the can-didates on the shared SfM points, as in the view selection of MVSNet [33]. On TnT, this direct transfer of MVS view 6Method 5a269ba6fe 08bbbdcc3d 39f36da05b dc263dfbf0 ef18cf0708 fb564c935d Mean Time 
+
+Explicit 
+
+PGSR [4] 0.713 0.773 0.647 0.789 0.462 0.726 0.685 33.4 m RaDe-GS [42] 0.757 0.785 0.689 0.801 0.648 0.778 0.743 11.9 m CoMe [26] 0.689 0.756 0.670 0.744 0.561 0.691 0.685 30.3 m GGGS [43] 0.719 0.752 0.664 0.777 0.650 0.696 0.710 16.2 m Gaussian Wrapping [8] 0.725 0.722 0.693 0.755 0.593 0.745 0.705 22.7 m MeshSplatting [12] 0.628 0.688 0.621 0.663 0.466 0.686 0.625 23.4 m 
+
+Ours 0.784 0.828 0.724 0.843 0.699 0.799 0.780 16.8 m 
+
+Depth prior 
+
+GeoSVR [18] 0.848 0.787 0.776 0.758 0.817 0.837 0.804 47.1 m           
+
+> Table 3. Surface reconstruction on ScanNet++. F-score at 5 cm ( ↑) and training and meshing time per scene, with the first ,second , and third best results.
+> ScanNet++ 39f36da05b Image PGSR GGGS G. Wrapping Ours ScanNet++ 08bbbdcc3d Courthouse (TnT) Barn (TnT) Garden (Mip-NeRF 360)
+> Figure 4. Qualitative results. Mesh normals in the regions boxed in the top row. On the textureless walls and ceilings of ScanNet++, our meshes stay flat where the baselines bulge or ripple. On TnT, they keep the Courthouse capital and the Barn boards.
+
+selection improves on the pose ranking. Row 4 keeps the eight candidates with the highest Q at 15k and raises the F-score further. Our coverage selection in row 5 gives the highest F-score. Rows 4 and 5 differ from row 2 only in the neighbors after 15k, so their gains on TnT show that the rendered depth is accurate enough by then to choose them. On ScanNet++, rows 2 to 5 lie within the seed spread, so we keep the coverage selection, with a single set of parameters for every dataset. In Tab. 6, row 2 uses our selection with the narrow, un-weighted window of GGGS throughout training. Row 3 widens it to 11 × 11 until 15k, which raises the F-score on 7Indoor Outdoor Method PSNR ↑ SSIM ↑ LPIPS ↓ PSNR ↑ SSIM ↑ LPIPS ↓                                                            
+
+> Novel view synthesis
+> 3DGS [15] 30.96 0.924 0.187 24.67 0.728 0.240 Mip-Splatting [40] 30.90 0.921 0.194 24.65 0.729 0.245 RayGaussX [2] 32.43 0.943 0.146 25.24 0.761 0.167
+> Surface reconstruction
+> PGSR [4] 30.36 0.934 0.147 24.76 0.752 0.203 RaDe-GS [42] 30.74 0.928 0.165 25.17 0.764 0.199 GGGS [43] 31.02 0.934 0.154 25.09 0.760 0.196
+> Gaussian Wrapping [8] 30.53 0.930 0.162 25.02 0.761 0.207
+> Ours 30.85 0.932 0.155 25.03 0.757 0.201
+> Depth prior
+> GeoSVR [18] 30.46 0.921 0.172 24.83 0.738 0.218 MeshSplatting [12] 27.56 0.863 0.267 22.45 0.620 0.346
+
+Table 4. Novel view synthesis on Mip-NeRF 360. We rank the first two groups separately, the novel view synthesis methods as 
+
+first , second , and third , and the surface reconstruction meth-ods as first , second , and third . 
+
+ScanNet++ TnT Neighbors F↑ F↑
+
+GGGS [43] 0.710 0.60 Pose ranking 0.778 0.612 SfM points 0.777 0.626 Top 8 by Q 0.783 0.633 Ours (greedy) 0.780 0.642 
+
+Table 5. Ablation of the neighbor selection. Mean over the six scenes of each dataset and three seeds. GGGS, as in Tabs. 2 and 3, keeps the pose ranking and the narrow, unweighted window throughout. The other rows use our bilateral window. The last two rows re-rank when densification ends. 
+
+NCC window F-score ↑
+
+7k–15k 15k–30k ScanNet++ TnT GGGS [43] 0.710 0.60 
+
+4×4 4×4 0.751 0.624 
+
+11 ×11 4×4 0.770 0.619 
+
+11 ×11 bil. 11 ×11 bil. 0.786 0.618 
+
+11 ×11 bil. 4×4 0.782 0.634 
+
+11 ×11 bil. 4×4 bil. 0.780 0.642 
+
+Table 6. Ablation of the NCC window. Mean over the six scenes of each dataset and three seeds. Our full method is last. GGGS, as in Tabs. 2 and 3, keeps the pose ranking and the narrow, un-weighted window throughout. The other rows use our neighbor selection. Window sizes in pixels, rounded. bil.: bilateral weights. 
+
+ScanNet++ but not on TnT. Our full method, in the last row, adds the bilateral weights, which gain 0.023 on TnT and less than the seed spread on ScanNet++. Row 5 keeps the weights only before 15k and loses on TnT, so the weights also help the narrow window. Row 4 keeps the wide bilat-Method Prec. ↑ Rec. ↑ F-score ↑
+
+Ours 0.786 0.774 0.780 GeoSVR [18] 0.802 0.807 0.804 GeoSVR + our loss 0.816 0.829 0.822 
+
+Table 7. Our multi-view loss on GeoSVR. Mean over the six ScanNet++ scenes and three seeds. 
+
+eral window to the end. It scores highest on ScanNet++, 0.006 above our full method and within the seed spread, but on TnT it falls below even row 2. Narrowing at 15k gains as much on TnT as the weights and costs little on ScanNet++, the best compromise between the two datasets. Our loss applies to any method that renders depth and normals, so we add it to GeoSVR, replacing its neighbor se-lection and NCC term. On ScanNet++, it raises GeoSVR’s precision, recall, and F-score, most of all the recall (Tab. 7). Our design choices hold beyond the settings of the tables. Selecting once does not lock in the errors of the depth at 15k. A second selection at 22k barely changes the F-score, and neighbors chosen on the final model cover little more of the image. Nor do the results hinge on the exact parameters. The selection scores alike for saturation angles from 5◦ to 
+
+20 ◦, and a 15 × 15 window gains less than the seed spread on ScanNet++. Added to RaDe-GS, our loss and schedule raise its F-score to 0.778 on ScanNet++ and 0.56 on TnT. The supplementary details these experiments, the choice of 
+
+σc, and the scoring on SfM points of row 3 in Tab. 5. 
+
+# 5. Conclusion 
+
+We have presented a multi-view loss for 3DGS surface re-construction that selects the neighbor views by their trian-gulation angle on the rendered depth, weights the pixels of each patch bilaterally, and narrows the window once the ge-ometry has formed. Among the compared methods without monocular priors, we reconstruct the most accurate surfaces on object, outdoor, and indoor scenes, in about the train-ing time of GGGS on most scenes. We obtain these results with a single set of parameters on every dataset, without tuning per scene. Our ablations suggest that, once densifi-cation ends, the rendered depth is accurate enough to choose the neighbor views that constrain it. On textureless rooms, GeoSVR, which uses a monocular depth prior, still recon-structs more accurate surfaces, and our loss makes them more accurate as well. Learning σc, the window size, and the switch to the narrow window per scene, without manual tuning, is a natural next step. 
+
+Acknowledgments. This work was partially supported by the Italian Space Agency (ASI) under the framework of the PEGASUS Agreement/Contract No. 2025-5-I.0. 8References 
+
+[1] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P. Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded Anti-Aliased Neural Radiance Fields. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) ,pages 5460–5469, 2022. 2, 5 [2] Hugo Blanc, Jean-Emmanuel Deschaud, and Alexis Paljic. RayGaussX: Accelerating Gaussian-Based Ray Marching for Real-Time and High-Quality Novel View Synthesis. In 
+
+Proc. of the IEEE Intl. Conf. on Computer Vision (ICCV) ,pages 27575–27584, 2025. 2, 5, 8 [3] Michael Bleyer, Christoph Rhemann, and Carsten Rother. PatchMatch Stereo - Stereo Matching with Slanted Support Windows. In Proc. of the British Machine Vision Conference (BMVC) , pages 14.1–14.11, 2011. 2 [4] Danpeng Chen, Hai Li, Weicai Ye, Yifan Wang, Weijian Xie, Shangjin Zhai, Nan Wang, Haomin Liu, Hujun Bao, and Guofeng Zhang. PGSR: Planar-Based Gaussian Splatting for Efficient and High-Fidelity Surface Reconstruction. IEEE Trans. on Visualization and Computer Graphics (TVCG) , 31 (9):6100–6111, 2025. 1, 2, 3, 5, 6, 7, 8, 11 [5] Brian Curless and Marc Levoy. A volumetric method for building complex models from range images. In Proc. of the ACM SIGGRAPH Conf. on Computer Graphics and Interac-tive Techniques , pages 303–312, 1996. 6, 11 [6] Francesco Di Sario, Daniel Rebain, Dor Verbin, Marco Grangetto, and Andrea Tagliasacchi. Spherical Voronoi: Directional Appearance as a Differentiable Partition of the Sphere. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 22529–22538, 2026. 6, 15 [7] Michael Goesele, Noah Snavely, Brian Curless, Hugues Hoppe, and Steven M. Seitz. Multi-View Stereo for Commu-nity Photo Collections. In Proc. of the IEEE Intl. Conf. on Computer Vision (ICCV) , pages 1–8, 2007. 2, 3, 4 [8] Diego Gomez, Antoine Gu´ edon, Nissim Maruani, Bingchen Gong, and Maks Ovsjanikov. From Blobs to Spokes: High-Fidelity Surface Reconstruction via Oriented Gaussians. In 
+
+Proc. of the Europ. Conf. on Computer Vision (ECCV) , pages 54–72, 2026. 1, 2, 3, 5, 6, 7, 8, 11 [9] Antoine Gu´ edon and Vincent Lepetit. SuGaR: Surface-Aligned Gaussian Splatting for Efficient 3D Mesh Recon-struction and High-Quality Mesh Rendering. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 5354–5363, 2024. 2 [10] Antoine Gu´ edon, Diego Gomez, Nissim Maruani, Bingchen Gong, George Drettakis, and Maks Ovsjanikov. MILo: Mesh-In-the-Loop Gaussian Splatting for Detailed and Ef-ficient Surface Reconstruction. ACM Trans. on Graphics (TOG) , 44(6):223:1–223:15, 2025. 2 [11] Richard Hartley and Andrew Zisserman. Multiple View Ge-ometry in Computer Vision . Cambridge University Press, 2nd edition, 2004. 4 [12] Jan Held, Sanghyun Son, Renaud Vandeghen, Daniel Re-bain, Matheus Gadelha, Yi Zhou, Anthony Cioppa, Ming C. Lin, Marc Van Droogenbroeck, and Andrea Tagliasac-chi. MeshSplatting: Differentiable Rendering with Opaque Meshes. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 7320–7329, 2026. 2, 5, 6, 7, 8, 11 [13] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and Shenghua Gao. 2D Gaussian Splatting for Geometrically Ac-curate Radiance Fields. In Proc. of the ACM SIGGRAPH Conf. on Computer Graphics and Interactive Techniques ,pages 1–11, 2024. 1, 2, 5, 11 [14] Rasmus Jensen, Anders Dahl, George Vogiatzis, Engin Tola, and Henrik Aanæs. Large Scale Multi-view Stereopsis Eval-uation. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 406–413, 2014. 2, 5, 6 [15] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkuehler, and George Drettakis. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM Trans. on Graphics (TOG) ,42(4):139:1–139:14, 2023. 1, 2, 5, 8 [16] Diederik P. Kingma and Jimmy Ba. Adam: A Method for Stochastic Optimization. In Proc. of the Intl. Conf. on Learn-ing Representations (ICLR) , 2015. 11 [17] Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen Koltun. Tanks and temples: Benchmarking large-scale scene reconstruction. ACM Trans. on Graphics (TOG) , 36(4):78:1– 78:13, 2017. 2, 5 [18] Jiahe Li, Jiawei Zhang, Youmin Zhang, Xiao Bai, Jin Zheng, Xiaohan Yu, and Lin Gu. GeoSVR: Taming Sparse Vox-els for Geometrically Accurate Surface Reconstruction. In 
+
+Proc. of the Conf. on Neural Information Processing Systems (NeurIPS) , pages 120459–120487, 2025. 2, 5, 6, 7, 8, 11 [19] Zhaoshuo Li, Thomas M¨ uller, Alex Evans, Russell H. Tay-lor, Mathias Unberath, Ming-Yu Liu, and Chen-Hsuan Lin. Neuralangelo: High-Fidelity Neural Surface Reconstruction. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 8456–8465, 2023. 2 [20] Tao Lu, Mulin Yu, Linning Xu, Yuanbo Xiangli, Limin Wang, Dahua Lin, and Bo Dai. Scaffold-GS: Structured 3D Gaussians for View-Adaptive Rendering. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 20654–20664, 2024. 2 [21] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis. In Proc. of the Europ. Conf. on Computer Vision (ECCV) , pages 405–421, 2020. 2 [22] Bailey Miller, Hanyu Chen, Alice Lai, and Ioannis Gkioulekas. Objects as Volumes: A Stochastic Geometry View of Opaque Solids. In Proc. of the IEEE Conf. on Com-puter Vision and Pattern Recognition (CVPR) , pages 87–97, 2024. 2, 3 [23] Thomas M¨ uller, Alex Evans, Christoph Schied, and Alexan-der Keller. Instant neural graphics primitives with a multires-olution hash encoding. ACM Trans. on Graphics (TOG) , 41 (4):102:1–102:15, 2022. 2 [24] Michael Oechsle, Songyou Peng, and Andreas Geiger. UNISURF: Unifying Neural Implicit Surfaces and Radiance Fields for Multi-View Reconstruction. In Proc. of the IEEE Intl. Conf. on Computer Vision (ICCV) , pages 5569–5579, 2021. 2 
+
+9[25] Lukas Radl, Felix Windisch, Thomas Deixelberger, Jozef Hladky, Michael Steiner, Dieter Schmalstieg, and Markus Steinberger. SOF: Sorted Opacity Fields for Fast Unbounded Surface Reconstruction. In Proc. of the ACM SIGGRAPH Asia Conf. , pages 1–11, 2025. 2 [26] Lukas Radl, Felix Windisch, Andreas Kurz, Thomas K¨ ohler, Michael Steiner, and Markus Steinberger. Confidence-Based Mesh Extraction from 3D Gaussians. In Proc. of the Eu-rop. Conf. on Computer Vision (ECCV) , pages 307–325, 2026. 2, 5, 6, 7, 11 [27] Kerui Ren, Lihan Jiang, Tao Lu, Mulin Yu, Linning Xu, Zhangkai Ni, and Bo Dai. Octree-GS: Towards Consistent Real-time Rendering with LOD-Structured 3D Gaussians. 
+
+IEEE Trans. on Pattern Analysis and Machine Intelligence (TPAMI) , pages 1–15, 2025. 2 [28] Johannes L. Sch¨ onberger, Enliang Zheng, Jan-Michael Frahm, and Marc Pollefeys. Pixelwise View Selection for Unstructured Multi-View Stereo. In Proc. of the Eu-rop. Conf. on Computer Vision (ECCV) , pages 501–518, 2016. 2, 3, 4, 5, 13 [29] Gaochao Song, Chong Cheng, and Hao Wang. GVKF: Gaus-sian Voxel Kernel Functions for Highly Efficient Surface Re-construction in Open Scenes. In Proc. of the Conf. on Neural Information Processing Systems (NeurIPS) , pages 104792– 104815, 2024. 2 [30] Cheng Sun, Jaesung Choe, Charles Loop, Wei-Chiu Ma, and Yu-Chiang Frank Wang. Sparse Voxels Rasterization: Real-time High-fidelity Radiance Field Rendering. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 16187–16196, 2025. 2 [31] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku Komura, and Wenping Wang. NeuS: Learning Neural Im-plicit Surfaces by Volume Rendering for Multi-view Recon-struction. In Proc. of the Conf. on Neural Information Pro-cessing Systems (NeurIPS) , pages 27171–27183, 2021. 2 [32] Yiming Wang, Qin Han, Marc Habermann, Kostas Dani-ilidis, Christian Theobalt, and Lingjie Liu. NeuS2: Fast Learning of Neural Implicit Surfaces for Multi-view Recon-struction. In Proc. of the IEEE Intl. Conf. on Computer Vi-sion (ICCV) , pages 3272–3283, 2023. 2 [33] Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long Quan. MVSNet: Depth Inference for Unstructured Multi-view Stereo. In Proc. of the Europ. Conf. on Computer Vision (ECCV) , pages 785–801, 2018. 2, 6, 12 [34] Lior Yariv, Yoni Kasten, Dror Moran, Meirav Galun, Matan Atzmon, Ronen Basri, and Yaron Lipman. Multiview neu-ral surface reconstruction by disentangling geometry and ap-pearance. In Proc. of the Conf. on Neural Information Pro-cessing Systems (NeurIPS) , pages 2492–2502, 2020. 2 [35] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lipman. Vol-ume Rendering of Neural Implicit Surfaces. In Proc. of the Conf. on Neural Information Processing Systems (NeurIPS) ,pages 4805–4815, 2021. 2 [36] Lior Yariv, Peter Hedman, Christian Reiser, Dor Verbin, Pratul P. Srinivasan, Richard Szeliski, Jonathan T. Barron, and Ben Mildenhall. BakedSDF: Meshing Neural SDFs for Real-Time View Synthesis. In Proc. of the ACM SIGGRAPH Conf. on Computer Graphics and Interactive Techniques ,pages 1–9, 2023. 2 [37] Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner, and Angela Dai. ScanNet++: A High-Fidelity Dataset of 3D Indoor Scenes. In Proc. of the IEEE Intl. Conf. on Computer Vision (ICCV) , pages 12–22, 2023. 2, 5 [38] Kuk-Jin Yoon and In So Kweon. Adaptive support-weight approach for correspondence search. IEEE Trans. on Pattern Analysis and Machine Intelligence (TPAMI) , 28(4):650–656, 2006. 2, 5 [39] Mulin Yu, Tao Lu, Linning Xu, Lihan Jiang, Yuanbo Xiangli, and Bo Dai. GSDF: 3DGS Meets SDF for Improved Neu-ral Rendering and Reconstruction. In Proc. of the Conf. on Neural Information Processing Systems (NeurIPS) , pages 129507–129530, 2024. 2 [40] Zehao Yu, Anpei Chen, Binbin Huang, Torsten Sattler, and Andreas Geiger. Mip-Splatting: Alias-Free 3D Gaussian Splatting. In Proc. of the IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) , pages 19447–19456, 2024. 2, 5, 8 [41] Zehao Yu, Torsten Sattler, and Andreas Geiger. Gaussian Opacity Fields: Efficient Adaptive Surface Reconstruction in Unbounded Scenes. ACM Trans. on Graphics (TOG) , 43 (6):271:1–271:13, 2024. 1, 2, 6 [42] Baowen Zhang, Chuan Fang, Rakesh Shrestha, Yixun Liang, Xiao-Xiao Long, and Ping Tan. RaDe-GS: Rasterizing Depth in Gaussian Splatting. ACM Trans. on Graphics (TOG) , 45(2):19:1–19:14, 2026. 1, 2, 3, 5, 6, 7, 8, 11, 13, 14, 15 [43] Baowen Zhang, Chenxing Jiang, Heng Li, Shaojie Shen, and Ping Tan. Geometry-Grounded Gaussian Splatting. arXiv preprint arXiv:2601.17835 , 2026. 1, 2, 3, 5, 6, 7, 8, 11, 13 
+
+10 Triangulation-Guided and Adaptive Matching for 3DGS Surface Reconstruction 
+
+# Supplementary Material 
+
+# A. Photometric and Depth-Normal Losses 
+
+To compare the rendered image ˆC with the input image C,we combine an L1 and an SSIM loss in Lc. As in PGSR [4], we correct the exposure of each rendered image with per-image parameters a, b , which absorb the lighting changes between the input images: 
+
+Lc = (1 −λssim ) ea ˆC+b−C 1+λssim 
+
+ 1−SSIM( ˆC, C).
+
+(15) To align the rendered normals with the shape of the depth map, we penalize the cosine distance between the two in 
+
+Ldn :
+
+Ldn = 1
+
+|U| 
+
+X
+
+> u∈U
+
+ 1 − ˆN(u)⊤ ˜N(u), (16) where U is the set of pixels with a depth, ˆN is the rendered normal map of Sec. 3.2 of the main paper, and ˜N is the normal map that we compute by finite differences from the depth map D of Sec. 3.1. 
+
+# B. Implementation Details 
+
+Apart from the neighbor selection and the NCC window, we keep the official settings of GGGS [43], including its learn-ing rates of 0.0013 and 0.00011 for the base color and the higher degrees of the spherical harmonics. We train with Adam [16], with λssim = 0 .2, λdn = 0 .05 , λpc = 0 .6,and λgc = 0 .02 . We start the depth-normal loss at iteration 7k, together with the multi-view loss. We use the per-image exposure correction of Lc on the three surface reconstruc-tion benchmarks, but not on Mip-NeRF 360, since the test views of novel view synthesis have no exposure parameters. We report the mean of three seeds, whose means differ by at most 0.002 mm on DTU, 0.002 on TnT, 0.016 on Scan-Net++, and 0.05 dB in PSNR, 0.0005 in SSIM, and 0.0006 in LPIPS on Mip-NeRF 360. We keep the pose test of PGSR [4] with its default values on all datasets, βmax = 30 ◦, δmin = 0.01 , and 
+
+δmax = 1 .5 in scene units. As the triangulation score re-wards wide angles, the angle limit also bounds the base-line of the selected neighbors, and keeps the selection from reaching oblique views, where the homography warp de-grades. In the coverage selection, ties go to the candidate that comes first in the pose ranking. We run the neigh-bor selection and switch to the narrow NCC window when densification ends, at iteration 15k. As in PGSR, we drop the patches with 1 − NCC 2 ≥ 0.9 from Lpc . To add our loss to GeoSVR [18], we replace its neighbor selection and NCC term with ours, keep its geometric term and monocu-lar depth prior, and scale our schedule to its 20k iterations. On DTU, we fuse the rendered depth maps into a mesh with a voxel of 2 mm and a maximum depth of 8, and keep its largest connected component, as in 2DGS [13]. We do not cull the mesh with the object masks. To score a mesh, we align it to the ground truth with the similarity that maps our camera centers to those of DTU, and run the official evaluation, which keeps only the points inside the observa-tion mask of each scan. 
+
+# C. Baselines 
+
+On DTU, TnT, and Mip-NeRF 360, we take the numbers of the baselines from their papers, with two exceptions. We run MeshSplatting [12] ourselves on all datasets. We also run Gaussian Wrapping [8] on Mip-NeRF 360, and report the mean of three seeds at the image resolution of our method. On DTU, RaDe-GS [42] and GGGS [43] ex-tract and evaluate their meshes exactly as we do (Sec. B). PGSR [4] also keeps the largest connected component with-out culling the mesh with the object masks, but fuses the depth only up to 5 instead of 8 and uses its own evaluation script. CoMe [26] keeps the whole fused mesh and culls it with dilated object masks before its own evaluation. Gaus-sian Wrapping has not released its protocol for DTU. On TnT, GGGS meshes the scene with marching tetrahedra, as we do. On ScanNet++, we run the official code of every method on the six scenes of CoMe [26], and report the mean of seeds 0, 42, and 1, with the default seed of GeoSVR in place of 0. All methods train at half resolution on the same DSLR images and hold out the test frames. We score them with the same F-score at 5 cm against the laser scan. As only CoMe [26] and GeoSVR [18] have settings for indoor scenes, we train PGSR [4], RaDe-GS [42], GGGS [43], and Gaussian Wrapping [8] with the settings their authors use on TnT, and CoMe and GeoSVR with their settings for ScanNet++. We extract the mesh of each method with its own extraction. PGSR and RaDe-GS fuse the depth into a TSDF [5] limited to the bounding box of the scan, with a voxel of 1/2048 of its largest side, as we do. GGGS and GeoSVR also fuse their depth into a TSDF, with their own settings. CoMe extracts its mesh with marching tetrahe-dra, and Gaussian Wrapping with its own pivot-based ex-traction. MeshSplatting outputs a mesh directly. Our numbers on ScanNet++ are higher than those that CoMe [26] reports on the same six scenes, for CoMe and the baselines it shares with us, because we align the initial-ization with the cameras. The SfM points that come with ScanNet++ lie in a different frame from the camera poses, 11 which differs by a swap of the x and y axes and a sign flip of z. The ScanNet++ reader of CoMe uses the points un-changed, so the initial Gaussians are misaligned with the views. We map the points into the frame of the cameras for every method. We report MeshSplatting without its monocular normal and depth priors on the three surface reconstruction bench-marks, so that it competes on equal terms with the other ranked methods, none of which uses a prior. In our runs, the depth prior raises its scores only on ScanNet++. On Mip-NeRF 360, we follow the protocol of its authors, with both priors. On ScanNet++, we train it with its default hy-perparameters, which give a higher F-score without priors than its preset for indoor scenes. We time it on the same GPU as our method. 
+
+# D. Neighbor Selection on SfM Points 
+
+For row 3 of Tab. 5 of the main paper, we score the can-didates on the sparse SfM points instead of the rendered depth. Let Pr be the set of SfM points that view r ob-serves, taken from the whole reconstruction without filter-ing. The reference view r and a candidate n share the points in Pr ∩ P n, and see each such point p under the triangula-tion angle 
+
+θn(p) = ∠ or − p, on − p. (17) As in the view selection of MVSNet [33], we weight each angle with a Gaussian centered at θ0, here with a single width σθ , and drop the angles below θmin :
+
+w(θ) = 
+
+
+
+exp 
+
+
+
+− (θ − θ0)2
+
+2σ2
+
+> θ
+
+
+
+, θ ≥ θmin ,
+
+0, otherwise ,
+
+(18) with θ0 = 5 ◦, σθ = 10 ◦, and θmin = 1 ◦. We score candi-date n by the weighted fraction of the reference points that it triangulates: 
+
+S(r, n ) = 1
+
+|P r |
+
+X 
+
+> p∈P r∩P n
+
+w θn(p). (19) As in our selection, we restrict the candidates to C(r) with the pose test of Eq. (7) of the main paper. We rank them by 
+
+S, break ties by the distance drn , and keep the first K = 8 .We drop the candidates with S = 0 , so a view can keep fewer than K neighbors. On TnT, a view keeps 7.6 to 8 neighbors on average, depending on the scene. We run this selection once, when we load the scene, and use its neigh-bors from iteration 7k to 30k, without the re-ranking at 15k. 
+
+# E. Coverage of the Selected Neighbors 
+
+We run the coverage selection once, when densification ends, because the rendered depth is by then accurate enough for wide-baseline candidates. We score a candidate only on Up(r, n ), whose pixels pass the forward-backward test 
+
+ϕ < 1 px at iteration 15k. A candidate at a wide angle turns a depth error into a larger pixel shift than an adjacent frame does. A depth that is still wrong at 15k would thus exclude the wide-baseline candidates and leave the selection with the adjacent frames. To test this, Tab. 8 reports, at iteration 15k on ScanNet++ and TnT, the fraction of reference pix-els that lie in Up(r, n ) for at least one selected neighbor, for the pose ranking of PGSR and for our selection. It also re-ports how much more sin 2 θ our selection gathers than the pose ranking, summed over these pixels and over the eight neighbors. On ScanNet++, this fraction is 67 to 76% with our neighbors, at most 2 percentage points below the pose ranking, at 1.5 to 3.9 times the summed sin 2 θ. On TnT, it is 72 to 89%, 2 to 6 percentage points below the pose ranking, at 2.4 to 8.7 times the summed sin 2 θ. The wide-baseline views thus pass the test on nearly as many pixels as the adjacent frames, so the depth is accurate enough once densification ends. Selecting once does not lock in the errors of the depth at 15k, although a pixel outside every Up(r, n ) does not count in the selection. To test this, we run the selection again on the final model of each TnT scene, and again at iteration 22k during training. The neighbors selected at 15k and at 30k largely agree. Of the reference views, 89% keep their first neighbor, and 58% keep all eight. Courthouse changes the most, since its many candidates leave many near ties in the greedy selection, but 81% of its views still keep their first neighbor. At 15k, 19% of the pixels of a reference view lie outside Up(r, n ) for all its neighbors. At 30k, the same neighbors accept 20.3% of these pixels, and the neighbors selected on the final model accept 21.3%. A selection on the final model would thus recover only 0.2% of the image, so the pixels left out at 15k are not left out because of the neighbors chosen then. A second selection at 22k raises the F-score on TnT by only 0.002 on average, and on only 9 of the 18 scene-seed pairs. 
+
+# F. Cost of the Neighbor Selection 
+
+The neighbor selection takes a small share of the training time on all scenes but Courthouse. To select at iteration 15k, we render the depth of every training view once and score each of its candidates in C(r) with the NCC over the whole image. The cost of the selection thus grows with the number of scored pairs, at about 8 ms each on top of a fixed overhead of under a minute. Table 9 gives its wall-clock time and the time per iteration of each training stage, with each run alone on one RTX 4080 SUPER. The selection takes 4.8% of the training time on ScanNet++ and 8.4% on five of the six TnT scenes. The times of Tab. 3 of the main paper also include the mesh extraction, about 2.4 min per scene. 12 Scene Pose ranking Ours Score ratio 08bbbdcc3d 0.678 0.667 1.5 39f36da05b 0.760 0.745 3.9 5a269ba6fe 0.768 0.758 2.3 dc263dfbf0 0.708 0.691 1.8 ef18cf0708 0.717 0.704 2.6 fb564c935d 0.775 0.753 2.8 Mean 0.734 0.720 2.5 Ignatius 0.853 0.828 2.9 Truck 0.909 0.887 3.3 Barn 0.807 0.787 2.7 Caterpillar 0.855 0.808 3.0 Meetingroom 0.863 0.824 2.4 Courthouse 0.773 0.718 8.7 Mean 0.843 0.809 3.8                                 
+
+> Table 8. Pixels accepted by the selected neighbors at 15k. Frac-tion of reference pixels in Up(r, n )for at least one of the K= 8
+> neighbors, averaged over the training views of each ScanNet++ and TnT scene. Score ratio: sin 2θsummed over these pixels and the eight neighbors, for our selection over the pose ranking.
+> ms per iteration Scenes Views Selection 0–7k 7k–15k 15k–30k Total ScanNet++ 149–345 23 s–1.6 m 8.7 31.7 32.3 14.4 m TnT, 5 scenes 251–410 1.4–2.9 m 13.2 48.3 51.9 23.3 m Courthouse 1106 16.4 m 8.1 26.1 29.6 28.7 m
+> Table 9. Training cost per stage. Mean over three seeds, with each run alone on one RTX 4080 SUPER. Selection: wall-clock time of the neighbor selection at 15k in the runs of the main paper, range over the scenes. Total: whole training, selection included. TnT, 5 scenes: all but Courthouse.
+
+Courthouse is an outlier, since its 1106 views cover about the same extent as the other TnT scenes. C(r) thus holds 107 candidates per view on average, against 16 to 34 on the other scenes, and the selection scores 118k pairs, 8.5 times as many as on Barn. At the same cost per pair as on the other scenes, it takes 16 min, 57% of the training. The gain on Courthouse justifies this time. There, the re-ranking at 15k raises the F-score in each of the three seeds, on aver-age by 0.060 over the pose ranking and by 0.034 over the SfM points. On the other five scenes, these gains average 0.024 and 0.012. Keeping only the nearest candidates in 
+
+C(r) would shorten the selection but drop the wide baselines it picks, since 55% of the neighbors selected on Courthouse lie beyond the 32 nearest candidates. 
+
+# G. Support of the Bilateral Window 
+
+We set σc to a few gray levels, so that the weights follow the texture. COLMAP [28] uses σc = 0 .2, a fifth of the intensity range. A sample that differs from the center by 0.1 then keeps a color weight of 0.88, and the filter stays close to its spatial term. With our σc, the intensities of a texture-less wall vary by much less than σc around the center, so the color term stays close to one and the window keeps the support of its spatial term. On a textured or shaded surface, the samples whose color departs from the center lose their weight, and the support shrinks to the region around u that shares its color (Fig. 3 of the main paper). The wide window thus keeps nearly its whole support on uniform surfaces and a small one on texture (Fig. 5). To measure the support, we compute the effective number of samples (P 
+
+> k
+
+κk)2/ P 
+
+> k
+
+κ2 
+
+> k
+
+of each window, as a fraction of its ℓ2 samples. We sample 1.2 million pixels of the train-ing images of each dataset, and split them by the intensity gradient at the center, below or above 0.01. With the spa-tial term alone, a flat patch keeps 95% of the samples of the wide window. On the low-gradient pixels, the wide window keeps a median of 92% of its samples on ScanNet++ and 84% on TnT. On the other pixels, it keeps 40% and 28%. The weights barely change which patches the variance test of Lpc removes, which are almost only nearly constant patches. The small σc bounds the weighted variance of a patch, since a sample that differs from the center by d con-tributes κkd2 ≤ 2σ2c /e to it. Over the sampled pixels, the weighted variance per sample of the wide window has a median of 0.21 σ2c on ScanNet++ and 0.52 σ2c on TnT, and never exceeds 3.5 σ2c . The variance test keeps the patches whose weighted variance per sample exceeds 1.0 × 10 −7,the threshold of RaDe-GS [42] and GGGS [43] divided by their 49 samples. As this threshold lies three orders of mag-nitude below σ2c , the weights change the fraction of patches that pass it by at most 0.1 percentage points. With the wide window, 98.8% of the pixels pass on ScanNet++ and 96.8% on TnT, and almost all the patches that fail span at most two gray levels, such as a white wall or the sky. 
+
+# H. Parameters of the Multi-View Loss 
+
+Our results do not rest on the chosen values of the parame-ters of the multi-view loss. Every setting in Tabs. 10 and 11 still outperforms the strongest baseline, RaDe-GS on Scan-Net++ and GGGS on TnT. To show this, we vary one pa-rameter of our full method at a time, with three seeds per value. On ScanNet++, we vary the color scale σc of the bilateral weights and the size of the window before itera-tion 15k, and keep the narrow window after 15k (Tab. 10). On TnT, we vary the saturation angle θsat of the coverage selection, and compare the greedy selection with the eight candidates of highest Q (Tab. 11). For each seed, the other 13 Reference (a) Wall κk (b) Carpet κk (c) Coat stand κk              
+
+> abckeeps 91% keeps 70% keeps 23%
+> Figure 5. Bilateral weights on ScanNet++. We show the weights κkof the 11 ×11 window (dashed) at a wall (a), a carpet (b), and a coat-stand pixel (c), with the effective fraction of samples they keep. On the wall, κkkeeps nearly the whole window, so the NCC gathers the faint shading. On the coat stand, it keeps the pole and drops the wall behind it, which the plane of Hrn does not fit.
+
+TnT runs of a scene resume from a checkpoint of our full method at 15k, so they differ from it only in the neighbors selected at 15k and in the training after it. Over the three seeds, the F-score of our full method on ScanNet++ differs by up to 0.016, which gives the scale of the variation be-tween runs. The value of σc we use gives the highest precision, recall, and F-score. A narrower σc cuts the window on the faint intensity variations of a textureless wall, and a wider one approaches the spatial term alone (Sec. G). Densification needs a window of about 11 × 11 , and a wider one gives no consistent gain. Shrinking the window during densification lowers both precision and recall. The 
+
+15 × 15 window scores 0.006 higher in F-score than the 
+
+11 × 11 one, which is less than the spread between seeds, and it does not outperform the 11 × 11 window on one of the three seeds. On TnT, the selection does not depend on the exact choice of θsat , as long as the score saturates. Without sat-uration, sin 2 θ gives the lowest F-score of the five settings. A pixel then keeps gaining score from ever wider views, so the greedy step can prefer a wider view of pixels it already covers over a view of uncovered ones. All saturation angles from 5◦ to 20 ◦ are on par. The eight candidates of highest 
+
+Q give a lower F-score than the greedy selection on five of the six scenes. These are the TnT results of rows 4 and 5 of Tab. 5 of the main paper. 
+
+# I. Our Loss on Other Methods 
+
+Our loss applies to any method that renders depth and nor-mals, so we also add it to RaDe-GS [42], as we add it to GeoSVR in the main paper. We train RaDe-GS with its ras-terizer and our losses, neighbor selection, and schedule, and extract the meshes as for our method. Our loss raises the F-score of RaDe-GS on both datasets (Tab. 12). The gain on TnT does not come from the mesh ex-traction. There, we mesh with the marching tetrahedra of GGGS, whereas RaDe-GS fuses its depth into a TSDF lim-ited to a box around the evaluated region. With this bounded fusion, RaDe-GS with our loss scores about the same on av-erage, 0.566 against 0.562 for seed 0, still above the 0.52 of Prec. ↑ Rec. ↑ F-score ↑
+
+σc
+
+0.005 0.784 0.760 0.771 0.015 (ours) 0.786 0.774 0.780 
+
+0.05 0.776 0.772 0.774 0.2 0.771 0.767 0.768 Window, 7k–15k 
+
+4×4 0.760 0.740 0.750 
+
+7×7 0.777 0.760 0.768 
+
+11 ×11 (ours) 0.786 0.774 0.780 
+
+15 ×15 0.791 0.781 0.786       
+
+> Table 10. Parameters of the bilateral NCC window. Mean over the six ScanNet++ scenes and three seeds. Window sizes in pixels. All windows use bilateral weights and switch to 4×4at 15k.
+
+Prec. ↑ Rec. ↑ F-score ↑
+
+θsat , greedy none 0.642 0.640 0.637 
+
+5◦ 0.650 0.646 0.643 
+
+10 ◦ (ours) 0.648 0.645 0.642 
+
+15 ◦ 0.650 0.648 0.644 
+
+20 ◦ 0.647 0.645 0.642 Selection Top 8 by Q 0.640 0.637 0.633 Ours (greedy) 0.648 0.645 0.642        
+
+> Table 11. Parameters of the neighbor selection. Mean over the six TnT scenes and three seeds. For each seed, the other runs resume from our full method at 15k. None: qn= sin 2θnwithout saturation.
+
+RaDe-GS. Figure 6 shows where our loss improves GeoSVR in Tab. 7 of the main paper. We pick crops where GeoSVR with our loss has a lower normal error than both GeoSVR and our method, so that the gain there comes from neither the voxel representation nor our loss alone. 14 Image Ours GeoSVR GeoSVR + our loss   
+
+> Figure 6. Our loss on GeoSVR. Mesh normals of textureless ScanNet++ walls, in the regions boxed on the left. Our method and GeoSVR leave holes there, and GeoSVR with our loss fills most of them.
+
+Method TnT ScanNet++ RaDe-GS [42] 0.52 0.743 RaDe-GS + our loss 0.56 0.778   
+
+> Table 12. Our loss on RaDe-GS. F-score, mean over the six scenes of each dataset. RaDe-GS as in Tabs. 2 and 3 of the main paper, and RaDe-GS with our loss over three seeds.
+
+# J. Spherical Voronoi Color 
+
+Our loss also works with a different color formulation. To show this, we replace the spherical harmonics of de-gree 3 that our method keeps from GGGS with Spherical Voronoi [6], with eight sites per Gaussian and the learn-ing rates of its release, and keep the rest of our full method (Tab. 13). On the outdoor scenes of Mip-NeRF 360, we also stop the training at 20k iterations, as its authors recommend. Spherical Voronoi renders better indoors, but trains longer, so we keep spherical harmonics. It raises the PSNR by 1.3 dB on the indoor Mip-NeRF 360 scenes and by 0.10 dB on the outdoor ones, where its SSIM and LPIPS are worse. With the same number of Gaussians, it trains 20 to 50% longer. Scenes Metric SH (ours) Sph. Voronoi Indoor PSNR ↑ 30.85 32.19 
+
+SSIM ↑ 0.932 0.937 
+
+LPIPS ↓ 0.155 0.150 
+
+Outdoor PSNR ↑ 25.03 25.13 
+
+SSIM ↑ 0.757 0.753 LPIPS ↓ 0.201 0.208   
+
+> Table 13. Spherical harmonics against Spherical Voronoi. Re-sults on Mip-NeRF 360 with Spherical Voronoi [6] in place of spherical harmonics, and the rest of our full method unchanged. Means over seeds 0, 42, and 1. Spherical Voronoi trains for 30k iterations indoors and 20k outdoors.
+
+# K. Qualitative Results 
+
+As in Fig. 4 of the main paper, we show the normals of the extracted meshes, rendered from a camera of the dataset. Figure 7 shows the whole meshes of the six TnT scenes from a wide view, background included. Figure 8 adds close-ups on two other ScanNet++ scenes and on the in-door Mip-NeRF 360 scene Bonsai. We pick the ScanNet++ crops on textureless walls, where our normal error against the laser scan is lower than that of the baselines by the largest margin. As Mip-NeRF 360 has no ground-truth ge-ometry, we pick its crop by eye. 15 Image Barn Caterpillar Courthouse Ignatius Meetingroom Truck GGGS G. Wrapping Ours 
+
+Figure 7. Whole TnT meshes. Mesh normals of the full scenes, background included, from one wide training view each. All methods recover the main structures, and the trees and the sky in the background are noisy for all of them. 
+
+16 Image 5a269ba6fe dc263dfbf0 dc263dfbf0 Bonsai GGGS G. Wrapping Ours 
+
+Figure 8. More close-ups. Mesh normals in the regions boxed in the left column, on ScanNet++ (rows 1–3) and Mip-NeRF 360 (row 4). Our meshes stay flat on walls, ceilings, and furniture where GGGS and Gaussian Wrapping bulge, break into facets, or leave holes. 
+
+17

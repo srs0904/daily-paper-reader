@@ -1,0 +1,406 @@
+Title: ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders
+
+URL Source: https://arxiv.org/pdf/2612.09748v1
+
+Published Time: Tue, 08 Dec 2026 03:54:10 GMT
+
+Number of Pages: 13
+
+Markdown Content:
+# ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders 
+
+## Minh-Quan Viet Bui 1 Pablo Garrido 2 Juan Luis Gonzalez 2* Munchurl Kim 1* 1KAIST 2Move78 Rendering condition Repaired target views      
+
+> Frame 1 Frame 2 View-shift Frame 1 Frame 2 View-shift
+> Target ground truth
+> GSFixer
+> Image replication
+> ArtiFixer
+> Image replication
+> ViPFixer (ours)
+> Follows changed viewpoint
+
+Figure 1. Image replication at a view shift. Three consecutive frames from one benchmark sequence, with a view shift at the third frame. Ground truth is shown for reference only. Given an arbitrary sequence of target viewpoints, GSFixer [45] and ArtiFixer [7] replicate the view from before the transition. In contrast, ViPFixer produces high-quality and 3D-consistent generated results. 
+
+## Abstract 
+
+Video diffusion models are a leading tool for fixing 3D scene renderings, thus turning a damaged render into a clean, temporally coherent video along a camera path. We show that the very temporal prior that ensures these fixers’ coher-ence also renders them unreliable as 3D generators. At an abrupt viewpoint change (a view shift), (i) the video VAE compresses pre- and post-transition frames into a single shared latent and (ii) the 3D RoPE associates the previous latent frame with the closest reference, biasing the model toward image replication. To address these issues, we intro-duce ViPFixer. Equipped with view-adaptive VAE coding 
+
+and View-Shift-RoPE (VSRoPE) , ViPFixer encodes every camera group on its own and learns a view-dependent tem-poral positional encoding for camera-aware self-attention. Furthermore, our design choices allow ViPFixer to inject reference photos directly into its self-attention as Anchored Photographic Memory (APM) . By keeping the photographic evidence anchored in the cache, APM also stabilizes causal generation over long horizons. Unlike fixer methods that rely on smoothness bias, ViPFixer avoids image replication of the previous view in rendered regions and boosts PSNR by 0.90 dB along with markedly sharper perceived quality 
+
+> *Co-corresponding authors.
+
+for transition frames on our view-shift benchmark. At a lower inference cost, ViPFixer yields state-of-the-art results on standard Nerfbusters and DL3DV datasets. ViPFixer paves the way for reliable video-based 3DGS repair across discontinuous trajectories and long camera rollouts. 
+
+## 1. Introduction 
+
+3D Gaussian Splatting (3DGS) [13] enables efficient scene reconstruction and novel view synthesis (NVS), with ex-tensions to sparse-view reconstruction [5, 6], dynamic scenes [4, 14, 24, 26, 36], and feed-forward reconstruc-tion [3, 25]. Despite this progress, under-observed or oc-cluded regions remain prone to floaters, holes, and distorted appearance when rendered from novel viewpoints [20, 40]. To repair these defects, image-based methods such as Di-fix3D+ [40] and GSFix3D [39] condition the image diffusion models on degraded renders and use their generative priors to recover clean images. However, independent per-view repair does not jointly model how the outputs should agree along a camera trajectory. Video-based methods address this limitation by jointly repairing chunks of rendered views, leveraging the cross-frame context of video models to im-prove consistency [20, 32, 42, 45]. Within this line of work, ArtiFixer [7] builds on Wan2.1-14B [33], utilizing opacity 1arXiv:2612.09748v1 [cs.CV] 6 Dec 2026 0 24 48 mean absolute di ff erence (0–255)                    
+
+> x̂xoff ̂xon
+> Repair change
+> |̂ xoff −x|
+> Cross-attn. eff ect
+> |̂ xon −̂ xoff |Figure 2. Effects of reference-image cross-attention. xis the initial render. ˆxon and ˆxoff are the ArtiFixer’s outputs with and without reference-image cross-attention, respectively. We observe only minor differences between ˆxoff and ˆxon (rightmost heatmap). On the other hand, ˆxoff still recovers most of the image degradation even without cross-attention.
+
+mixing and camera-ray conditioning to improve generation quality and produce realistic renderings from raw degraded 3DGS outputs. It further distills the model into an efficient autoregressive generator that carries context across succes-sive chunks, extending video-based 3DGS repair to efficient long-horizon camera paths. However, the temporal continuity that helps these video-based 3DGS-fixer models improve performance can also disagree with the camera trajectories they are asked to fol-low. At an abrupt view shift, neighboring frames no longer exhibit smooth viewpoint changes, yet the video model may keep generating replicated content from the previous views. Fig. 1 shows this image replication bias in GSFixer [45] and ArtiFixer [7] despite receiving strong rendering condi-tions from the 3D primitives. Two inherited architectural components expose this mismatch: (i) First, temporal VAE compression packs pre- and post-transition frames into a shared latent frame, mixing discontinuous observations from different viewpoints into the same latent representation; (ii) Second, the temporal axis of 3D rotary position embedding (3D RoPE) [30, 33] assigns consecutive positions regard-less of viewpoint changes, showing that attention receives identical temporal spacing for both a smooth step and an abrupt view shift. This distinction matters because a user-specified repair trajectory can request views in a new order or revisit a region over a long horizon. As such, adjacent frames in the requested sequence need not be continuous in viewpoint like standard videos. Furthermore, 3DGS en-hancers can benefit from anchoring the repaired content to observed scene regions. Although input photographs pro-vide this evidence, our diagnostics in Fig. 2 reveal that the reference image cross-attention commonly adopted in the literature [7, 45] has little effect on render-covered content, leaving this crucial source of scene information unexploited. To address these drawbacks, we present ViPFixer , which is robust under both flexible camera trajectories and stan-dard smooth camera trajectories. ViPFixer designs a View-Aware Latent Representation with view-adaptive VAE coding 
+
+and View-Shift-RoPE (VSRoPE) to reduce the conflict be-tween the video model’s temporal priors and 3D consistency. View-adaptive VAE coding adapts group-wise VAE process-ing [35] to encode each continuous group of target renders in-dependently. Although separating the groups resolves latent mixing, their latent frames would still receive consecutive temporal positions. To overcome this, we propose VSRoPE ,which replaces latent-frame indices on the temporal axis with camera-dependent coordinates, i.e., learnable gaps for view shifts, while unit steps retain the original spacing within each continuous camera group. We adapt the model to this representation via a rank-64 LoRA [11], following the Arti-Fixer’s distillation framework [7]. To strengthen reference conditioning, we propose Anchored Photographic Mem-ory (APM) to replace the reference cross-attention with a persistent prefix of photo-derived self-attention keys and values (KV) cache, granting every generated chunk direct ac-cess to the input photos. To evaluate VSRoPE’s and APM’s capabilities, we introduce a new benchmark, Flexible Target Camera Trajectory Rollouts , covering abrupt view shifts and long-horizon revisits (Sec. 4.1). On this benchmark, ViP-Fixer achieves the best reported ground-truth image-quality scores and revisit PSNR and LPIPS, reducing transition-frame LPIPS by 27.7% relative to ArtiFixer (Tab. 1). Al-though designed for flexible trajectories, ViPFixer also im-proves PSNR and perceptual quality on continuous trajec-tories (Tab. 2). We achieve these gains within the same model budget as the baseline [7], while APM eliminates recurring reference cross-attention computations. Unlike prior methods that enforce reference anchoring via cross-attention, ViPFixer minimizes architectural modifications, allowing LoRA adaptation to focus on 3D consistency while preserving the pretrained video prior. Consequently, refer-ence anchoring emerges naturally at inference time. Our contributions are summarized as follows: • We first identify latent mixing and camera-agnostic tem-poral positions as two architectural mismatches at view shifts in video-based 3DGS fixers. • We present a new View-Aware Latent Representation that adapts view-adaptive VAE coding and includes VSRoPE to make view shifts explicit to the diffusion transformer. • We introduce APM to strengthen the reference-view conditioning through photo-derived self-attention KV caches, enabling reliable generations in observed regions. • We construct the first benchmark suite for Flexible Target Camera Trajectory Rollouts, evaluating performance on abrupt view shifts and long-horizon revisits .• Unlike the most recent state-of-the-art baseline, ViPFixer achieves PSNR gains of 0.90 dB at view-shift transitions, of 1.32 dB on the unseen Nerfbusters [38] dataset, and of 0.68 dB on the sparse reconstruction DL3DV [19] dataset. 22. Related Work 
+
+Sparse-view reconstruction for novel view synthesis. 
+
+Neural radiance fields [23] and 3D Gaussian splatting [13, 41] render high-fidelity images near observed viewpoints, but the rendering quality degrades rapidly away from the input views under sparse capture due to the underconstrained geometry. To alleviate this ambiguity, prior methods pro-pose to enforce geometric regularization using depth and surface-normal estimates, such as SparseNeRF [34] distills local depth rankings, DNGaussian [17] regularizes Gaus-sians with monocular depth, and DN-Splatter [31] integrates both depth and normal cues. More recently, visual geometry models have powered feed-forward 3DGS predictors that infer Gaussian primitives in a single forward pass. Depth-Splat [43] combines multi-view cost volumes with monocu-lar depth features, whereas SPFSplat [12] and EcoSplat [25] leverage MASt3R [15] backbones for pose-free reconstruc-tion respectively. AirSplat [3] adapts Depth Anything 3 [18] through pose alignment and opacity refinement to estimate the 3D Gaussians from a diverse number of input views. De-spite demonstrating the importance of geometric priors for sparse-view synthesis, reconstruction-only approaches still struggle to recover unobserved content or regions hidden by occlusions. 
+
+Generative repair for novel view synthesis. Generative priors complement reconstruction by repairing degraded ren-ders and synthesizing plausible content in unobserved re-gions. Early works address rendering artifacts in distinct ways. For instance, Nerfbusters [38] removes floaters with a local 3D diffusion prior, GANeRF [29] introduces adversar-ial reconstruction and image refinement, and NeRFLiX [47] restores views by aggregating neighboring reference images. More recently, Difix3D+ [40] is the first to use a fine-tuned single-step image diffusion model to jointly process the de-graded render and a reference view. GSFix3D [39] extends this pipeline and employs a diffusion model conditioned on both mesh and Gaussian renders. To improve quality and cross-view coherence, video-based methods leverage the temporal priors of video dif-fusion models. 3DGS-Enhancer [20] restores degraded ren-dered sequences using a spatiotemporal denoising U-Net adapted from Stable Video Diffusion [1]. While GenFu-sion [42] iteratively incorporates restored RGB-D video frames from the video model to progressively expand scene coverage. GEN3C [28] instead maintains a point-cloud 3D cache and conditions video generation on cache renders along the target path. To strengthen alignment with observed content, GSFixer [45] conditions a video model on geomet-ric and semantic reference features, and FixAnything [32] uses geometry-aware preference optimization to improve the multi-view consistency. Most recently, ArtiFixer [7] adapts a 14B Wan video model [33] into a few-step autoregressive fixer with opacity-aware conditioning and learned camera-ray embeddings, enabling state-of-the-art results of repairing degraded 3DGS renders over long-horizon sequences. Despite these advances, current video-based 3DGS-fixers largely assume continuous camera trajectories for the target views. Yet a practical 3D enhancer must also handle abrupt view shifts and long-horizon revisits. As illustrated in Fig. 1, inherited temporal smoothness priors can harm the camera condition of the 3D fixers, causing the replication of the preceding frame instead of adapting to an abrupt viewpoint change, resulting in unreliable 3D generation. Furthermore, our diagnostic study shows that the common design of in-jecting reference features through cross-attention [7, 45] has limited influence in generated results (Fig. 2). To over-come these limitations, ViPFixer pairs a view-aware latent representation with APM, improving artifact removal and scene-context alignment across both smooth and arbitrary camera trajectories. 
+
+## 3. Method 
+
+3.1. Video Diffusion for 3DGS Refinement 
+
+Given 3D Gaussians G [13, 41] reconstructed from input im-ages {Ij }Vctx  
+
+> j=1
+
+with camera poses {Mctx  
+
+> j
+
+}Vctx  
+
+> j=1
+
+and known in-trinsics, ViPFixer repairs the rendered target views {xi}Vtgt 
+
+> i=1
+
+at poses {Mtgt  
+
+> i
+
+}Vtgt  
+
+> i=1
+
+to produce {ˆxi}Vtgt 
+
+> i=1
+
+. We represent each camera by its camera-to-world extrinsic matrix M = [ R |
+
+o] ∈ R3×4, where R ∈ SO(3) denotes its rotation and 
+
+o ∈ R3 represents its center in world coordinates. We build ViPFixer upon ArtiFixer [7], an autoregressive adaptation of Wan [33]. Fig. 3 illustrates an overview of our ViPFixer. First, the frozen VAE encoder E maps each padded con-tinuous group of 4k + 1 rendered target frames xi into k + 1 
+
+latent frames za. Lowercase z denotes a single latent frame, while uppercase Z denotes a chunk of latent frames. We use a, b to index latent frames and n to index autoregressive chunks. Opacity mixing [7] yields zmix ,a , which we concate-nate along the temporal dimension into chunks Zmix ,n . Start-ing from Zmix ,n , we iteratively denoise the current chunk. At each denoising iteration, the diffusion transformer processes patch-embedded tokens through L blocks, and predicts a flow-matching velocity. The resulting repaired chunks ˜Zn
+
+are assembled and decoded into RGB frames ˆxi. Within each block’s self-attention, Wan’s 3D RoPE [30, 33] parti-tions query q and key k channels into temporal, height, and width bands, rotating each band by its corresponding coor-dinate. For query position p = ( a, h, w ) and key position 
+
+p′ = ( b, h ′, w ′), the combined block-diagonal rotation R3D 
+
+yields the attention logit as: 
+
+spp ′ = q⊤ 
+
+> p
+
+R3D (b − a, ∆h, ∆w)kp′ /pdh, (1) where spp ′ denotes the pre-softmax scalar attention score 3Render latents zmix, a Photo latents / KV Cached generated KV Repaired latent frames Camera M = [ R ∣ o] View-shift Frozen Trainable                        
+
+> Inputs
+> xi,Mtgt
+> i
+> group
+> g
+> group
+> g+ 1 view-shift
+> Photos Ij
+> Cameras Mctx
+> j
+> View-adaptive
+> VAE coding (Sec. 3.2)
+> δ>δmin Eq. (2)
+> a=fg,…
+> a=fg+ 1 ,…
+> (Ij)
+> One group per photo nearest one repeated
+> Autoregressive denoising
+> Photo pre fi xAPM (Sec. 3.3) Previous chunk n−1Chunk n
+> Zmix, n
+> τ(ℓ)
+> a
+> Eqs. (3) –(4) Text cross-attention only VSRoPE (Sec. 3.2) Repaired  ̃ Zn
+> Update KV
+> Output  ̂ xi
+> group g
+> group g+ 1 Group-wise decoding (Sec. 3.2)
+> 132
+
+Figure 3. Overview of ViPFixer. (1) View-adaptive VAE coding (Sec. 3.2) starts a new camera group where the view shift δ between adjacent target cameras exceeds δmin (Eq. (2)); the frozen E encodes each group separately, so no latent frame mixes the two views. (2) VSRoPE (Sec. 3.2) maps da to τ (ℓ) 
+
+> a
+
+(Eqs. (3) and (4)), giving unit steps within a group and a larger learned step at the view shift (orange double-headed arrow). (3) APM (Sec. 3.3) encodes the input photos as single-frame groups into a photo prefix whose self-attention keys and values are kept for the whole rollout. Each chunk Zmix ,n is iteratively denoised while attending to the photo prefix, chunk n−1, and itself; reference cross-attention is removed. Repaired chunks ˜Zn are decoded per group into ˆxi.
+
+between the query at p and the key at p′, dh is the attention-head dimension, ∆h = h′ − h, and ∆w = w′ − w.
+
+Reference cross-attention. Existing works [7, 45] use a subset of evenly spaced context images selected from the full set {Ij }Vctx 
+
+> j=1
+
+, encode them independently using E, and feed them into the diffusion transformer as cross-attention references, analogous to the text conditioning branch. 
+
+Design considerations of ViPFixer. Temporal VAE com-pression and standard 3D RoPE are designed for videos with smooth viewpoint changes. As diagnosed and illustrated in Fig. 1, these temporal smoothness priors can conflict with the camera control conditioning, and override it in the later lay-ers of the DiT, yielding unreliable generations. As shown in Fig. 3, ViPFixer adopts a view-adaptive VAE coding strategy to prevent latent mixing across camera discontinuities, and introduces View-Shift-RoPE (VSRoPE) to adjust temporal attention spacing based on view shifts. Together, these mod-ules bridge the mismatch between the model’s temporal con-tinuity prior and the target camera trajectory under diverse view changes, while preserving the baseline’s high-quality performance on standard, smooth trajectories (Sec. 3.2). To further improve generation fidelity, we strengthen ref-erence conditioning via Anchored Photographic Memory (APM) . Prior works [7, 20, 45] inject the reference images into the cross-attention route which is commonly used for global context [33]. From our analysis (Fig. 2, Tab. 3), the cross-attention route is found to be ineffective for reference images, yielding weak enhancement to generative models. Hence, in APM, we inject input photographs directly into the autoregressive key-value (KV) cache, providing persis-tent access to the scene context (Sec. 3.3). Our view-aware latent representation enables APM to be introduced at in-ference time without additional training and with minimal architectural modification. Specifically, LoRA adapts the backbone to view-shifted sequences, while APM integrates reference photographs and target views within the DiT’s vi-sual self-attention stream, retaining cross-attention solely for text-based semantic conditioning. Prior studies show that modality imbalance and asymmetric cross-modal in-teractions can weaken the cross-attention conditioning in diffusion transformers [22, 27]. These findings motivate our design to dedicate cross-attention exclusively to text alignment while processing reference photographs within visual self-attention. Equipped with view-adaptive VAE cod-ing and VSRoPE, ViPFixer can effectively accommodate reference photographs as additional visual context across viewpoint discontinuities, allowing reference anchoring to emerge naturally without requiring a separate LoRA tuning for the cross-attention layers. 
+
+3.2. View-Aware Latent Representation 
+
+View-adaptive VAE coding. Wan’s causal VAE maps the first frame to one latent and each subsequent block of four new frames to another [33]. Across a view shift between two adjacent cameras in {Mtgt  
+
+> i
+
+}, a single latent frame can mix discontinuous observations. Thus, we adapt group-wise VAE processing [35] to encode the sequence {xi}, initiating a new group whenever the view shift δ(Mtgt 
+
+> i−1
+
+, Mtgt  
+
+> i
+
+) exceeds 4Current tokens / KV Repaired latents Generated KV Photo tokens / KV Chunk 0 Previous Zmix, n      
+
+> Output Reference KV Cross-attention
+> (a) ArtiFixer KV cache
+> Photo pre fi xPrevious Zmix, n
+> Output
+> (Ij)→photo KV Read via self-attention
+> (b) ViPFixer: APM KV cache
+> Causal DiT Causal DiT
+
+Figure 4. Reference-view anchoring through cross-attention or APM. (a) ArtiFixer retains its first generated chunk (chunk 0)and the previous chunk n − 1, while reading the independently encoded photos E(Ij ) through reference cross-attention. (b) In con-trast, APM retains E(Ij ) in the photo prefix alongside the previous chunk n − 1 to denoise the current chunk. 
+
+a threshold δmin . Inspired by the multi-view baseline angle in [44] and keyframe selection in [8], we quantify the view shift between two cameras Mu and Mv using the magnitude of their relative transformation, combining both rotation and translation in degrees as: 
+
+δ(Mu, Mv , D u, D v ) = pλ θ 2 + (1 − λ) ϕ2,θ = (180 /π ) arccos  (tr[ R⊤ 
+
+> u
+
+Rv ] − 1) /2,ϕ = (360 /π ) arctan  ∥ov − ou∥2/(Dv + Du),
+
+(2) where λ ∈ [0 , 1] balances rotation and translation, θ denotes the relative rotation angle, and ϕ represents the parallax angle subtended by the baseline between the two cameras at the average scene depth (Dv + Du)/2. Du is the median depth value obtained by rasterizing the depth map of G onto 
+
+Mu. The encoder E independently maps each camera group 
+
+g into a corresponding group of latent frames, whose first index is denoted by fg . We index groups from g = 0 , with 
+
+f0 = 0 . After repair, the decoder D decodes each latent group independently. 
+
+View-Shift-RoPE (VSRoPE). Group-wise encoding pre-vents cross-boundary mixing, but adjacent latent frames still maintain a temporal distance of b − a = 1 in Eq. (1), regard-less of any viewpoint change. VSRoPE instead modifies the temporal axis of 3D RoPE. We first measure the view shift 
+
+da between consecutive latent frames as: 
+
+da =
+
+(
+
+δ  ¯Ma−1, ¯Ma, ¯Da−1, ¯Da
+
+, a = fg , g ≥ 1,
+
+0, otherwise ,
+
+(3) where ¯Ma is the averaged camera pose corresponding to the frame poses of the latent frame at a. ¯Da is the average of the median depth values of each frame within the same latent frame. da increases with both the rotation and translation shifts. Within transformer block ℓ, we accumulate these changes into temporal positions as: 
+
+τ (ℓ)0 = 0 , τ (ℓ) 
+
+> a
+
+= τ (ℓ) 
+
+> a−1
+
++ 1 + J tanh  |β(ℓ)|da/J , (4) where β(ℓ) is a learnable scalar and J bounds the magnitude of the additional step. The learned coordinates preserve unit steps within a camera group while generally increasing separation at view shifts (Fig. 3). We modify the 3D RoPE by replacing b − a in Eq. (1) with τ (ℓ) 
+
+> b
+
+− τ (ℓ) 
+
+> a
+
+. Thus, view-adaptive VAE coding can determine which frames share a latent representation, whereas VSRoPE can adjust how those latents are positioned in attention. 
+
+3.3. Anchored Photographic Memory (APM) 
+
+Fig. 4 shows the structural comparison of our APM and the baseline’s autoregressive pipeline [7]. We disable the reference-image cross-attention branch of ArtiFixer and instead inject the input photos into the causal DiT’s KV cache, treating them as persistent memory. Each photo Ij
+
+is encoded independently as a single-frame group along-side its camera Mctx  
+
+> j
+
+, and the resulting reference latents are prepended to the rollout as a photo prefix . This prefix is processed once and remains cached throughout the entire rollout. Consequently, every generated chunk attends to the photo prefix alongside the previous chunk and its own to-kens. Finally, we add a constant bias γ to the photo-key attention logits spp ′ in Eq. (1) before softmax normalization, increasing their attention weight. 
+
+3.4. Training Strategy 
+
+ViPFixer is trained on top of the released ArtiFixer check-point, whose weights remain frozen, following ArtiFixer’s data preparation and third distillation stage. Rather than up-dating the full model, we train rank-64 LoRA adapters [11] jointly with β(ℓ) of VSRoPE (Eq. (4)). Implementation details are provided in the supplementary material .
+
+## 4. Experiments 
+
+We first evaluate ViPFixer under camera trajectories involv-ing view shifts and long-horizon revisits (Sec. 4.1) on the DL3DV dataset [19]. Then, we follow ArtiFixer’s estab-lished artifact-removal and sparse-view completion protocols (Sec. 4.2) on DL3DV and the unseen Nerfbusters [38]. Fol-lowing [7], all baselines are evaluated using their standard protocols, and their outputs are subsequently resized to a common resolution of 540 × 960 on DL3DV and 960 × 540 
+
+or 960 ×720 on Nerfbusters for computing metrics. For a fair comparison, inference latency is measured across all base-lines at the same image resolution over identical 53-frame sequences. Finally, the ablation study validate view-adaptive VAE coding, VSRoPE, and APM (Sec. 4.3). 5Table 1. Flexible Target Camera Trajectory Rollouts. The results consist of average metrics for both view-shift and long-horizon revisits benchmarks. First-visit agreement is omitted for deterministic per-image methods (3DGUT and Difix). Bold marks the best reported score in each column.                                                                                                                                                      
+
+> View-shift Long-horizon revisits Time All frames Transition frames Ground truth First visit Method (s) ↓PSNR ↑SSIM ↑LPIPS ↓FID ↓PSNR ↑SSIM ↑LPIPS ↓FID ↓PSNR ↑SSIM ↑LPIPS ↓FID ↓PSNR ↑SSIM ↑LPIPS ↓
+> 3DGUT (CVPR’25) [41] –13.80 0.472 0.503 145.68 14.79 0.504 0.473 166.63 16.31 0.555 0.409 91.74 –––Difix (CVPR’25) [40] 0.37 14.26 0.472 0.395 51.27 15.16 0.498 0.369 70.45 16.65 0.558 0.329 22.94 –––3DGS-Enhancer (NeurIPS’24) [20] 3.5 14.02 0.488 0.522 116.48 14.76 0.509 0.501 147.43 16.59 0.575 0.428 59.31 21.18 0.758 0.251 GEN3C (CVPR’25) [28] 1.2 11.56 0.345 0.681 109.05 11.62 0.345 0.691 150.08 12.31 0.393 0.642 87.03 11.58 0.405 0.629 GSFixer (ICML’26) [45] 4.4 12.48 0.389 0.574 66.80 12.39 0.384 0.589 100.02 14.01 0.450 0.492 27.41 13.18 0.431 0.525 FixAnything (ECCV’26) [32] 0.78 13.95 0.448 0.527 61.27 13.93 0.447 0.543 89.93 16.01 0.525 0.422 24.94 15.76 0.549 0.445 ArtiFixer (SIGGRAPH’26) [7] 0.32 17.73 0.580 0.337 33.40 18.03 0.583 0.350 52.76 19.77 0.645 0.252 13.00 21.45 0.721 0.203
+> ViPFixer (Ours) 0.46 18.35 0.587 0.278 29.30 18.93 0.616 0.253 45.68 20.59 0.664 0.211 10.65 23.50 0.757 0.145
+
+4.1. Flexible Target Camera Trajectory Rollouts 
+
+We test two aspects of camera-path flexibility: adaptation to abrupt viewpoint changes and consistency when revisiting views for long-horizon inference. 
+
+4.1.1. View Shifts Protocols. The view-shift benchmark rearranges held-out target views to construct two camera trajectories for each of the 26 DL3DV scenes, resulting in 52 test sequences. Each sequence contains one to five view shifts, with rel-ative camera rotation angles ranging from 10 .0◦ to 180 ◦
+
+and translation parallax angles from 6◦ to 90 ◦, yielding 153 view shifts in total. We define the first frame after each view shift as a transition frame . We evaluate all frames and transition frames separately to assess overall repair qual-ity following abrupt viewpoint changes. We compare our approach against the image-based Difix model [40] and the video-based methods, including 3DGS-Enhancer [20], GEN3C [28], GSFixer [45], FixAnything [32], and Arti-Fixer [7]. For evaluation metrics, we adopt full-image PSNR, SSIM [37], LPIPS [46], and FID [10]. 
+
+Results. Tab. 1 shows the quantitative performance on our Flexible Target Camera Trajectory Rollouts benchmark. At the frame transitions, ViPFixer raises PSNR from 18.03 to 18.93 dB and reduces LPIPS from 0.350 to 0.253 compared to the baseline ArtiFixer [7], while the FID decreases from 52.76 to 45.68. The PSNR gain across all frames is 0.62 dB, and the perceptual metric LPIPS improves by 17.5%. These gains demonstrate our robustness and superiority in abrupt view-shift generation, emphasizing the improvements in 3D consistency. Fig. 5’s first two examples further illustrate how these improvements manifest in the repaired images. ViPFixer recovers cleaner "furniture" and "building facades", aligning with the ground truth geometry. These comparisons also distinguish plausible appearance from true fidelity to the requested view: some outputs from existing baselines appear cleaner than the render but alter the scene layout or retain distorted details. In these examples, ViPFixer improves both structure and appearance, which is consistent with the PSNR and LPIPS gains reported in Tab. 1. 
+
+4.1.2. Long-Horizon Revisits Protocols. In this experiment, we construct a trajectory rollout exceeding 500 frames for each of the 28 DL3DV scenes. The trajectory consists of 25 warm-up frames, fol-lowed by multiple segments of continuous target views, which are then randomly shuffled and revisited. Note that the same segment is revisited only after at least 85 frames. Warm-up views are never revisited to isolate the first-chunk cache effect of ArtiFixer from the evaluation. We compare the generated results against both the ground truth and their first-visit generation to verify 3D consistency across long-horizon rollouts. 
+
+Results. As also shown in Tab. 1, ViPFixer achieves higher revisit PSNR and lower revisit LPIPS than the other evalu-ated methods. FixAnything [32], GSFixer [45], and 3DGS-Enhancer [20] process independent windows in our evalu-ation, whereas GEN3C[28] follows its released multiview continuation procedure, conditioning each window on the previous final frame and a fixed photo-derived 3D cache. De-spite achieving strong revisit performance, 3DGS-Enhancer performs poorly on ground-truth evaluation, demonstrating that the baseline can be consistent yet unreliable. Compared directly against the ArtiFixer baseline, our ViPFixer raises PSNR from 19.77 to 20.59 dB, reduces LPIPS from 0.252 to 0.211, and decreases FID from 13.00 to 10.65 against the ground truth, thanks to the improved reference-image injec-tion. Its outputs at re-visited camera positions also exhibit closer agreement: PSNR against the long-time visited views rises from 21.45 to 23.50 dB, while LPIPS falls from 0.203 to 0.145. Together with the view-shift results, these metrics support the effectiveness of ViPFixer under flexible camera trajectories. 
+
+4.2. Continuous Target Camera Trajectory Rollouts 
+
+Protocols. We follow ArtiFixer’s evaluation protocols for artifact removal on Nerfbusters and DL3DV, and for sparse-view completion on DL3DV. Sparse-view completion uses 6PSNR: 15.92 / LPIPS: 0.49 
+
+Initial render PSNR: 16.70 / LPIPS: 0.37 
+
+Di fi x PSNR: 12.85 / LPIPS: 0.57 
+
+GEN3C PSNR: 13.90 / LPIPS: 0.49 
+
+FixAnything PSNR: 12.98 / LPIPS: 0.59 
+
+ArtiFixer PSNR: 20.41 / LPIPS: 0.21 
+
+ViPFixer Ground truth                
+
+> PSNR: 14.11 / LPIPS: 0.73 PSNR: 15.69 / LPIPS: 0.38 PSNR: 14.79 / LPIPS: 0.59 PSNR: 14.77 / LPIPS: 0.57 PSNR: 17.03 / LPIPS: 0.49 PSNR: 20.47 / LPIPS: 0.25
+> PSNR: 16.10 / LPIPS: 0.52 PSNR: 16.96 / LPIPS: 0.37 PSNR: 10.63 / LPIPS: 0.79 PSNR: 15.73 / LPIPS: 0.60 PSNR: 19.52 / LPIPS: 0.45 PSNR: 19.89 / LPIPS: 0.23
+> PSNR: 14.40 / LPIPS: 0.49 PSNR: 14.52 / LPIPS: 0.41 PSNR: 11.09 / LPIPS: 0.75 PSNR: 13.38 / LPIPS: 0.62 PSNR: 16.49 / LPIPS: 0.49 PSNR: 17.35 / LPIPS: 0.29
+
+Figure 5. Qualitative results. ViPFixer removes rendering artifacts while better preserving scene structure and detail. Overlaid PSNR and LPIPS are full-frame scores for the displayed output. The first two examples illustrate the unreliable 3D geometry generations of prior works. The last two examples show ViPFixer’s capability of preserving the detailed texture, resulting in better perceptual scores. Table 2. Continuous Target Camera Trajectory Rollouts. We follow the exact protocols for artifact removal and sparse-view completion on DL3DV and Nerfbusters from [7]. – denotes unreported values omitted as they require per-scene optimization of the 3D Gaussians. 
+
+Artifact removal Sparse-view completion Time Nerfbusters [38] DL3DV [19] DL3DV Method (s) ↓ mPSNR ↑ mSSIM ↑ mLPIPS ↓ FID ↓ mPSNR ↑ mSSIM ↑ mLPIPS ↓ FID ↓ PSNR ↑ SSIM ↑ LPIPS ↓ FID ↓
+
+3DGUT (CVPR’25) [41] – 17.76 0.665 0.327 107.50 16.76 0.596 0.366 95.49 16.12 0.537 0.445 92.94 Difix3D (Nerfacto) (CVPR’25) [40] – 18.08 0.653 0.328 63.77 17.80 0.596 0.327 50.79 14.16 0.453 0.545 74.59 Difix3D (3DGS) (CVPR’25) [40] – 18.14 0.682 0.287 51.34 17.80 0.598 0.314 50.45 16.60 0.599 0.405 52.70 3DGS-Enhancer (NeurIPS’24) [20] 3.5 17.76 0.656 0.380 99.13 16.67 0.599 0.386 78.09 16.52 0.565 0.437 60.99 GEN3C (CVPR’25) [28] 1.2 13.63 0.550 0.520 104.84 13.39 0.471 0.524 76.68 15.50 0.491 0.476 68.36 GSFixer (ICML’26) [45] 4.4 15.65 0.575 0.435 73.32 14.97 0.529 0.405 45.01 15.82 0.516 0.434 24.24 FixAnything (ECCV’26) [32] 0.78 16.36 0.595 0.388 60.77 15.97 0.560 0.383 39.40 17.42 0.567 0.389 20.23 ArtiFixer (SIGGRAPH’26) [7] 0.32 19.83 0.701 0.254 37.78 19.73 0.672 0.231 20.85 19.75 0.643 0.303 12.22 
+
+ViPFixer (Ours) 0.30 21.15 0.706 0.214 28.22 20.03 0.669 0.215 18.36 20.43 0.656 0.287 10.67 
+
+full-image PSNR, SSIM [37], LPIPS [46] and FID [10]. Artifact removal uses the released visibility masks to com-pute mPSNR, mSSIM, and mLPIPS, analogous to the co-visibility-masked evaluation used in [2, 9]. We reuse the sparse-view completion results from the official ArtiFixer and rerun the missing benchmark for GEN3C, GSFixer, Fix-Anything, and 3DGS-Enhancer. 
+
+Results. Tab. 2 shows that although designed for flexi-ble camera trajectories, ViPFixer also improves repair per-formance on established continuous-path benchmarks. It achieves the best PSNR, LPIPS, and FID among the listed methods across all three benchmarks. Notably, ViPFixer strongly improves performance on the unseen Nerfbusters dataset, yielding over a 1.3 dB improvement in PSNR and a nearly 10-point decrease in FID. These results demonstrate that our model, equipped with view-aware latent represen-tations and reference-image grounding via anchored photo-graphic memory, also benefits conventional reconstruction repair. Furthermore, on smooth trajectories without adaptive group creation, ViPFixer has faster inference latency, thanks to removing the cross-attention route. 
+
+4.3. Ablation Study 
+
+Protocols. Tab. 3 ablates the image encoding (codec), la-tent frame’s positional embedding (position), KV memory, and reference cross-attention (Ref.cross-attn). The metrics follow the artifact-removal protocol of Tab. 2, while the view-shift columns follow the transition-frame protocol of Tab. 1 on the DL3DV dataset. Variants (d), (e), (f), (g), and (h) are trained using the same protocol and utilize ArtiFixer’s KV cache with reference cross-attention enabled. Our fi-nal model, variant (i), equipped with APM, is a training-free modification of variant (h), which illustrates that our view-aware latent representation also facilitates the use of reference images within APM. In this ablation study, we examine the effectiveness of each component, including view-adaptive VAE coding, VSRoPE, and APM. We also disable the reference-image cross-attention to analyze its impact on quantitative performance. Finally, we discuss the use of input photo memory in the recent FixAnything [32] 734° away 13.6 dB 11.9 dB 19.8 dB 13.2 dB 22.2 dB          
+
+> 31° away 14.1 dB 10.1 dB 17.7 dB 13.0 dB 20.4 dB
+> Nearest photo FixAnything
+> (no photo)
+> FixAnything ArtiFixer ArtiFixer
+> + APM
+> ViPFixer Ground truth
+
+Figure 6. Reference photo anchoring can degrade target-view fidelity. When the reference photo is far from the target view, FixAnything’s clean-photo conditioning alters the target layout, whereas directly adding APM to ArtiFixer introduces structural and brightness artifacts. Table 3. Ablation Study. Artifact removal follows the protocol of Tab. 2; view-shift follows the transition-frame protocol of Tab. 1.                                                                                                                             
+
+> Artifact removal View-shift Variant Codec Position KV Mem Ref. cross-attn. mPSNR ↑mSSIM ↑mLPIPS ↓FID ↓PSNR ↑SSIM ↑LPIPS ↓FID ↓
+> (a) native 3D RoPE ArtiFixer ✓19.73 0.672 0.231 20.85 18.03 0.583 0.350 52.76 (b) native 3D RoPE ArtiFixer ×19.77 0.670 0.241 19.36 18.04 0.581 0.339 52.57 (c) native 3D RoPE APM ✓19.73 0.668 0.234 19.00 18.12 0.580 0.327 50.19 (d) VA none ArtiFixer ✓16.51 0.616 0.369 72.46 14.79 0.549 0.427 113.09 (e) VA 3D RoPE ArtiFixer ✓17.68 0.609 0.325 43.96 17.59 0.566 0.366 71.47 (f) VA ReRoPE ArtiFixer ✓18.55 0.660 0.259 27.21 18.23 0.598 0.299 51.12 (g) native VSRoPE ArtiFixer ✓19.61 0.661 0.228 18.47 18.15 0.576 0.307 47.54 (h) VA VSRoPE ArtiFixer ✓19.61 0.661 0.228 18.51 18.50 0.593 0.270 46.34 (i) Ours VA VSRoPE APM ×20.03 0.669 0.215 18.36 18.93 0.616 0.253 45.68
+
+and ArtiFixer [7] models. 
+
+View-Aware Latent Representation. We isolate the ef-fect of VSRoPE by comparing variants (d), (e), (f), and (h). Models without a temporal position code (d) or with stan-dard 3D RoPE (e) underperform both ReRoPE [16] (f) and VSRoPE (h). Against ReRoPE (variant (f)), VSRoPE sub-stantially improves mPSNR from 18.55 to 19.61 dB on the standard artifact-removal benchmark and PSNR from 18.23 to 18.50 dB at transitions. This shows that VSRoPE not only handles view shifts better but also preserves strong results on smooth trajectories. Variant (e) shows that view-adaptive VAE coding alone degrades performance relative to variant (a); however, when combined with our VSRoPE, it provides complementary gains under view shifts (variants (g) and (h)). Overall, our model without APM (h) outperforms the base-line [7] (a) across every metric on the view-shift benchmark and slightly improves LPIPS on smooth trajectories with only a minor structural performance trade-off, demonstrat-ing the effectiveness of our view-aware latent representation. 
+
+Anchored Photographic Memory. A comparison be-tween variants (i) and (h) illustrates the contribution of APM, which improves variant (h)’s performance across all metrics and enables our framework to outperform the baseline Ar-tiFixer on the original smooth-trajectory benchmark. As shown in the last two examples of Fig. 5, APM helps ViP-Fixer reconstruct detailed textures, displaying sharper scene structures without implausible hallucinations, which trans-lates into lower LPIPS scores. Variant (b) supports our hy-pothesis on modality imbalance and asymmetric cross-modal interactions, showing that simply disabling reference-image cross-attention slightly improves baseline scores on several metrics. However, directly adding APM to ArtiFixer (variant (c) and Fig. 6) does not consistently improve performance, as the baseline cannot accommodate discontinuities in the self-attention KV-cache readout (Fig. 6). We observe a simi-lar limitation in FixAnything [32], which also concatenates reference frames into self-attention for scene context, but assumes temporal continuity between input and target views. Fig. 6 shows that when the nearest reference image is distant from the target view, photo concatenation in FixAnything degrades results (FixAnything vs. FixAnything without pho-tos). Overall, these findings confirm that APM provides effective scene-context anchoring and is naturally enabled by our view-aware latent representation. 
+
+## 5. Conclusion 
+
+Prior video-based 3DGS fixers inherit the temporal smooth-ness prior of pretrained video diffusion models, which breaks down when evaluation trajectories or sparse reference views violate continuous camera motion. Moreover, they lack ef-fective visual anchoring to the input images, consequently underperforming across both standard smooth trajectories and our diagnostic view-shift benchmark. In contrast, ViP-Fixer reconciles video priors with 3D view discontinuities and strengthens scene-context anchoring, achieving state-of-the-art repair across both smooth and abrupt camera paths. 8Our three core designs,view-adaptive VAE coding, VSRoPE, and APM, equip the video-based 3DGS fixers to handle view shifts at the latent, positional-token, and to improve visual anchoring via KV-cache, respectively. Together, they dras-tically reduce frame replication across transitions while an-choring long-horizon rendering to reference imagery, paving the way for robust, trajectory-agnostic 3DGS repair. 
+
+## 6. Acknowledgement 
+
+This work was supported by Institute of Information & com-munications Technology Planning & Evaluation (IITP) grant funded by the Korean Government [Ministry of Science and ICT (Information and Communications Technology)] (Project Number: RS-2022-00144444, Project Title: Deep Learning Based Visual Representational Learning and Rendering of Static and Dynamic Scenes) and IITP (AI Computing Support Project for R&D) grant funded by the Korea government(MSIT) (Project Number: RS-2026-25505492, Project Title: High-Performance Research AI Computing Infrastructure Support at the 2 PFLOPS Scale). 
+
+## References 
+
+[1] Andreas Blattmann, Tim Dockhorn, Sumith Kulal, Daniel Mendelevitch, Maciej Kilian, Dominik Lorenz, Yam Levi, Zion English, Vikram Voleti, Adam Letts, Varun Jampani, and Robin Rombach. Stable video diffusion: Scaling latent video diffusion models to large datasets, 2023. 3 [2] Minh-Quan Viet Bui, Jongmin Park, Jihyong Oh, and Munchurl Kim. Moblurf: Motion deblurring neural radi-ance fields for blurry monocular video. IEEE Transactions on Pattern Analysis and Machine Intelligence , 2025. 7 [3] Minh-Quan Viet Bui, Jaeho Moon, and Munchurl Kim. Air-splat: Alignment and rating for robust feed-forward 3d gaus-sian splatting. In ECCV , 2026. 1, 3 [4] Minh-Quan Viet Bui, Jongmin Park, Juan Luis Gonzalez Bello, Jaeho Moon, Jihyong Oh, and Munchurl Kim. Mobgs: Motion deblurring dynamic 3d gaussian splatting for blurry monocular video. In AAAI , 2026. 1 [5] David Charatan, Sizhe Li, Andrea Tagliasacchi, and Vincent Sitzmann. pixelsplat: 3d gaussian splats from image pairs for scalable generalizable 3d reconstruction. In CVPR , 2024. 1 [6] Yuedong Chen, Haofei Xu, Chuanxia Zheng, Bohan Zhuang, Marc Pollefeys, Andreas Geiger, Tat-Jen Cham, and Jianfei Cai. Mvsplat: Efficient 3d gaussian splatting from sparse multi-view images. In ECCV , 2024. 1 [7] Riccardo de Lutio, Tobias Fischer, Yen-Yu Chang, Yuxuan Zhang, Jay Zhangjie Wu, Xuanchi Ren, Tianchang Shen, Katarina Tothova, Zan Gojcic, and Haithem Turki. Arti-fixer: Enhancing and extending 3d reconstruction with auto-regressive diffusion models. In SIGGRAPH , 2026. 1, 2, 3, 4, 5, 6, 7, 8 [8] Jakob Engel, Thomas Schöps, and Daniel Cremers. Lsd-slam: Large-scale direct monocular slam. In ECCV , 2014. 5 [9] Hang Gao, Ruilong Li, Shubham Tulsiani, Bryan Russell, and Angjoo Kanazawa. Monocular dynamic view synthesis: A reality check. In NeurIPS , 2022. 7 [10] Martin Heusel, Hubert Ramsauer, Thomas Unterthiner, Bern-hard Nessler, and Sepp Hochreiter. Gans trained by a two time-scale update rule converge to a local nash equilibrium. In NeurIPS , 2017. 6, 7 [11] Edward J Hu, yelong shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. LoRA: Low-rank adaptation of large language models. In ICLR ,2022. 2, 5, 1 [12] Ranran Huang and Krystian Mikolajczyk. No pose at all: Self-supervised pose-free 3d gaussian splatting from sparse views. In ICCV , 2025. 3 [13] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkühler, and George Drettakis. 3d gaussian splatting for real-time radiance field rendering. ACM Transactions on Graphics , 2023. 1, 3 [14] Jiahui Lei, Yijia Weng, Adam Harley, Leonidas Guibas, and Kostas Daniilidis. Mosca: Dynamic gaussian fusion from casual videos via 4d motion scaffolds. In CVPR , 2025. 1 [15] Vincent Leroy, Yohann Cabon, and Jerome Revaud. Ground-ing image matching in 3d with mast3r. In ECCV , 2024. 3 [16] Chunyang Li, Yuanbo Yang, Jiahao Shao, Hongyu Zhou, Katja Schwarz, and Yiyi Liao. Rerope: Repurposing rope for relative camera control. In SIGGRAPH , 2026. 8 [17] Jiahe Li, Jiawei Zhang, Xiao Bai, Jin Zheng, Xin Ning, Jun Zhou, and Lin Gu. Dngaussian: Optimizing sparse-view 3d gaussian radiance fields with global-local depth normalization. In CVPR , 2024. 3 [18] Haotong Lin, Sili Chen, Jun Hao Liew, Donny Y. Chen, Zhenyu Li, Yang Zhao, Sida Peng, Hengkai Guo, Xiaowei Zhou, Guang Shi, Jiashi Feng, and Bingyi Kang. Depth any-thing 3: Recovering the visual space from any views. In ICLR ,2026. 3 [19] Lu Ling, Yichen Sheng, Zhi Tu, Wentian Zhao, Cheng Xin, Kun Wan, Lantao Yu, Qianyu Guo, Zixun Yu, Yawen Lu, et al. Dl3dv-10k: A large-scale scene dataset for deep learning-based 3d vision. In CVPR , 2024. 2, 5, 7, 1 [20] Xi Liu, Chaoyi Zhou, and Siyu Huang. 3dgs-enhancer: Enhancing unbounded 3d gaussian splatting with view-consistent 2d diffusion priors. In NeurIPS , 2024. 1, 3, 4, 6, 7 [21] Yifan Lu, Qi Wu, Jay Zhangjie Wu, Zian Wang, Huan Ling, Sanja Fidler, and Xuanchi Ren. Pid: Fast and high-resolution latent decoding with pixel diffusion. In NeurIPS , 2026. 3 [22] Zhengyao Lv, Tianlin Pan, Chenyang Si, Zhaoxi Chen, Wang-meng Zuo, Ziwei Liu, and Kwan-Yee K. Wong. Rethinking cross-modal interaction in multimodal diffusion transformers. In ICCV , 2025. 4 [23] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik, Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. Nerf: Representing scenes as neural radiance fields for view synthe-sis. In ECCV , 2020. 3 [24] Jongmin Park, Minh-Quan Viet Bui, Juan Luis Gonzalez Bello, Jaeho Moon, Jihyong Oh, and Munchurl Kim. Splinegs: Robust motion-adaptive spline for real-time dynamic 3d gaus-sians from monocular video. In CVPR , 2025. 1 
+
+9[25] Jongmin Park, Minh-Quan Viet Bui, Juan Luis Gonzalez Bello, Jaeho Moon, Jihyong Oh, and Munchurl Kim. Ecosplat: Efficiency-controllable feed-forward 3d gaussian splatting from multi-view images. In CVPR , 2026. 1, 3 [26] Jongmin Park, Jeonghwan Yun, Minh-Quan Viet Bui, and Munchurl Kim. Webspline: Structure-informed splines for real-time 3d gaussians from monocular videos. In NeurIPS ,2026. 1 [27] Ohad Rahamim, Dvir Samuel, Idan Schwartz, and Gal Chechik. All modalities are equal, but video is more equal: Closing the cross-attention gap in joint video generation, 2026. 4[28] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling, Yifan Lu, Merlin Nimier-David, Thomas Müller, Alexander Keller, Sanja Fidler, and Jun Gao. Gen3c: 3d-informed world-consistent video generation with precise camera control. In 
+
+CVPR , 2025. 3, 6, 7 [29] Barbara Roessle, Norman Müller, Lorenzo Porzi, Samuel Rota Bulò, Peter Kontschieder, and Matthias Nießner. Ganerf: Leveraging discriminators to optimize neural radiance fields. ACM Trans. Graph. , 2023. 3 [30] Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu. Roformer: Enhanced transformer with rotary position embedding. Neurocomput. , 2024. 2, 3 [31] Matias Turkulainen, Xuqian Ren, Iaroslav Melekhov, Otto Seiskari, Esa Rahtu, and Juho Kannala. Dn-splatter: Depth and normal priors for gaussian splatting and meshing. In 
+
+WACV , 2025. 3 [32] Khiem Vuong, Deva Ramanan, and Srinivasa Narasimhan. Fixanything: 3d-consistent rendering refinement via video generative priors. In ECCV , 2026. 1, 3, 6, 7, 8 [33] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao, Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianx-iao Yang, Jianyuan Zeng, Jiayu Wang, Jingfeng Zhang, Jin-gren Zhou, Jinkai Wang, Jixuan Chen, Kai Zhu, Kang Zhao, Keyu Yan, Lianghua Huang, Mengyang Feng, Ningyi Zhang, Pandeng Li, Pingyu Wu, Ruihang Chu, Ruili Feng, Shiwei Zhang, Siyang Sun, Tao Fang, Tianxing Wang, Tianyi Gui, Tingyu Weng, Tong Shen, Wei Lin, Wei Wang, Wei Wang, Wenmeng Zhou, Wente Wang, Wenting Shen, Wenyuan Yu, Xianzhong Shi, Xiaoming Huang, Xin Xu, Yan Kou, Yangyu Lv, Yifei Li, Yijing Liu, Yiming Wang, Yingya Zhang, Yi-tong Huang, Yong Li, You Wu, Yu Liu, Yulin Pan, Yun Zheng, Yuntao Hong, Yupeng Shi, Yutong Feng, Zeyinzi Jiang, Zhen Han, Zhi-Fan Wu, and Ziyu Liu. Wan: Open and advanced large-scale video generative models. arXiv preprint arXiv:2503.20314 , 2025. 1, 2, 3, 4 [34] Guangcong Wang, Zhaoxi Chen, Chen Change Loy, and Zi-wei Liu. Sparsenerf: Distilling depth ranking for few-shot novel view synthesis. In ICCV , 2023. 3 [35] Qinghe Wang, Xiaoyu Shi, Baolu Li, Weikang Bian, Quande Liu, Huchuan Lu, Xintao Wang, Pengfei Wan, Kun Gai, and Xu Jia. Multishotmaster: A controllable multi-shot video generation framework. In CVPR , 2026. 2, 4 [36] Qisen Wang, Yifan Zhao, and Jia Li. Worldtree: Towards 4d dynamic worlds from monocular video using tree-chains. In 
+
+ICLR , 2026. 1 [37] Zhou Wang, A.C. Bovik, H.R. Sheikh, and E.P. Simoncelli. Image quality assessment: from error visibility to structural similarity. IEEE Transactions on Image Processing , 2004. 6, 7[38] Frederik Warburg*, Ethan Weber*, Matthew Tancik, Alek-sander Hoły´ nski, and Angjoo Kanazawa. Nerfbusters: Re-moving ghostly artifacts from casually captured nerfs. In 
+
+ICCV , 2023. 2, 3, 5, 7 [39] Jiaxin Wei, Stefan Leutenegger, and Simon Schaefer. Gsfix3d: Diffusion-guided repair of novel views in gaussian splatting. In 3DV , 2026. 1, 3 [40] Jay Zhangjie Wu, Yuxuan Zhang, Haithem Turki, Xuanchi Ren, Jun Gao, Mike Zheng Shou, Sanja Fidler, Zan Gojcic, and Huan Ling. Difix3d+: Improving 3d reconstructions with single-step diffusion models. In CVPR , 2025. 1, 3, 6, 7 [41] Qi Wu, Janick Martinez Esturo, Ashkan Mirzaei, Nicolas Moenne-Loccoz, and Zan Gojcic. 3dgut: Enabling distorted cameras and secondary rays in gaussian splatting. In CVPR ,2025. 3, 6, 7 [42] Sibo Wu, Congrong Xu, Binbin Huang, Geiger Andreas, and Anpei Chen. Genfusion: Closing the loop between recon-struction and generation via videos. In CVPR , 2025. 1, 3 [43] Haofei Xu, Songyou Peng, Fangjinhua Wang, Hermann Blum, Daniel Barath, Andreas Geiger, and Marc Pollefeys. Depth-splat: Connecting gaussian splatting and depth. In CVPR ,2025. 3 [44] Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long Quan. Mvsnet: Depth inference for unstructured multi-view stereo. In ECCV , 2018. 5 [45] Xingyilang Yin, Qi Zhang, Jiahao Chang, Ying Feng, Qing-nan Fan, Xi Yang, Chi-Man Pun, Huaqi Zhang, and Xiaodong Cun. Gsfixer: Improving 3d gaussian splatting with reference-guided video diffusion priors. In ICML , 2026. 1, 2, 3, 4, 6, 7[46] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang. The unreasonable effectiveness of deep features as a perceptual metric. In CVPR , 2018. 6, 7 [47] Kun Zhou, Wenbo Li, Yi Wang, Tao Hu, Nianjuan Jiang, Xiaoguang Han, and Jiangbo Lu. Nerflix: High-quality neural view synthesis by learning a degradation-driven inter-viewpoint mixer. In CVPR , 2023. 3 
+
+10 ViPFixer: View-Aware Video Diffusion with Anchored Photographic Memory for Repairing 3D Gaussian Splatting Renders 
+
+# Supplementary Material 
+
+This supplementary document provides implementation details, additional evaluations, and interactive results that further support ViPFixer. Specifically, Sec. 7 describes the offline project page and application demo included in the supplementary archive, comparing ArtiFixer and ViPFixer on long trajectories with view shifts and revisits. Sec. 8 details the training data, optimization stages, loss functions, and compute budget, alongside the KV-cache sampler and VSRoPE hyperparameters. In Sec. 9, we compare ViPFixer against two ArtiFixer-based alternatives, fine-tuning Arti-Fixer directly and restarting it at every view shift, and show that restarting generates inconsistent content in empty re-gions across views. Sec. 10 evaluates Nerfbusters without visibility masks, reporting full-image, covered-pixel, empty-pixel, and per-scene metrics. Finally, Sec. 11 distills the outputs of ViPFixer into 3DGUT primitives and compares the resulting model against the published ArtiFixer3D. 
+
+## 7. Demo 
+
+The supplementary archive contains a self-contained project page, project_page/index.html , which opens of-fline in a web browser, and the clip app_demo.mp4 . It shows four long routes with revisits from DL3DV as syn-chronized videos of ArtiFixer and ViPFixer with a slider between them, together with the input render. The timeline marks every view shift and the revisit part, and the smooth part before the first revisit is shown four times faster. The page also plays app_demo.mp4 , a clip of a mock applica-tion in which a user draws camera paths on a top view of the reconstruction, and two windows show the repaired views of ArtiFixer and ViPFixer along each path. The clip pauses for 2 s where ArtiFixer replicates the previous view. 
+
+## 8. Training Details 
+
+We follow ArtiFixer’s distillation recipe [7]. Starting from the released checkpoint, we train rank-64 LoRA adapters [11] on the transformer alongside the 40 scalar parameters β(ℓ) of VSRoPE. Training clips consist of 53 frames rendered at held-out views of dense DL3DV [19] training reconstructions; roughly half are shuffled into two to nine segments, producing zero to nine view shifts, and all clips are encoded with view-adaptive VAE coding. The final loss L is formulated as 
+
+L = Lsup + λDMD LDMD + Lanchor + 0 .1 LGAN . (5) Here, Lsup combines latent-space velocity regression with image-space losses. The loss in image-space (over decoded predictions ˆxi) is composed of the covered-pixel mean L1 (weight 0.4465 ) and the spatial LPIPS (weight 0.61 ), where the latter sums its covered-pixel mean and half of its full-image mean. Both image losses compare ˆxi against ground truth at the same target index i, with coverage thresholded from Oi at 0.5. The regularization term Lanchor computes the mean squared error between the student’s and frozen ArtiFixer’s denoised latent estimates under identical noise on clips without view shifts, operating purely in latent space rather than RGB. Meanwhile, LDMD and LGAN operate on re-noised clean-latent estimates, with λDMD determined dynamically via gradient-norm balancing. Decoded image losses invert latent normalization prior to applying the VAE decoder D, keeping the latent and image domains strictly separated throughout Eq. (5). We use a learning rate of 5 ×
+
+10 −5 for the LoRA adapters and 10 −3 for β(ℓ). The training is conducted on 2 B200 GPUs, requiring approximately 50 GPU-hours in total within 2000 iterations. 
+
+KV Cache. As described in Sec. 3.1, the transformer pre-dicts the flow-matching velocity used by ArtiFixer’s sched-uler. We use Nchunk = 7 latent frames per chunk and a 21-latent attention window comprising seven chunk-0 la-tents in training (seven APM latents in inference), seven latents from the previous chunk, and seven from the current chunk. Within each chunk, retained past KV entries remain fixed while current-chunk entries are overwritten at every denoising call. 
+
+VSRoPE Implementation. We set the step bound in Eq. (4) to J = 2 , the rotation–translation weight in Eq. (2) to 
+
+λ = 0 .75 , and the view-shift threshold to δmin = 10 ◦; this threshold determines the camera groups of view-adaptive VAE coding and consequently the clamp in Eq. (3). 
+
+## 9. Additional Experimental Results 
+
+Fine-tuning ArtiFixer. We train rank-64 LoRA adapters on ArtiFixer while retaining its exact original architecture, including its native VAE coding and 3D RoPE, to isolate the effect of our training strategy and data. Tab. 4 shows that naively fine-tuning ArtiFixer actually degrades the orig-inal model’s performance. In particular, PSNR drops by 
+
+−0.23 dB over all frames and by −0.16 dB at transitions, while FID worsens from 33 .40 to 39 .28 over all frames and from 52 .76 to 59 .86 at transitions; LPIPS stays close to ArtiFixer ( 0.338 vs. 0.337 over all frames). At tran-sitions, ViPFixer outperforms this fine-tuned variant by 1All frames Transition frames Method PSNR ↑ LPIPS ↓ FID ↓ PSNR ↑ LPIPS ↓ FID ↓                                                                                    
+
+> ArtiFixer 17.73 0.337 33.40 18.03 0.350 52.76 ArtiFixer + restarting at every view shift 17.84 0.324 33.58 18.54 0.300 51.86 ArtiFixer + adapter trained on view-shift clips 17.50 0.338 39.28 17.88 0.343 59.86 ViPFixer 18.35 0.278 29.30 18.93 0.253 45.68
+> Table 4. Controls on the view-shift benchmark (protocol of Tab. 1). The adapter control keeps ArtiFixer’s native VAE coding and 3D RoPE. Paired differences against ArtiFixer in Sec. 9 use its run in our inference harness for the adapter control. All frames Transition frames Method Seed PSNR ↑LPIPS ↓FID ↓PSNR ↑LPIPS ↓FID ↓
+> ArtiFixer 017.73 0.329 33.34 18.04 0.340 52.49 ArtiFixer 117.72 0.328 33.10 18.04 0.340 52.49 ArtiFixer 217.70 0.329 33.13 18.01 0.341 52.33 ViPFixer 018.35 0.278 29.30 18.93 0.253 45.68 ViPFixer 118.36 0.278 29.21 18.95 0.253 45.82 ViPFixer 218.37 0.278 29.02 18.94 0.253 45.73 Table 5. Seed repeats on the view-shift benchmark. ArtiFixer is run in our inference harness, which matches its Tab. 1 row in PSNR (all-frame LPIPS 0.329 vs. 0.337). Method Error ↓
+> ArtiFixer 14.6 ArtiFixer + restarting at view shifts 24.4 ViPFixer 14.0
+> Table 6. Cross-view consistency in empty regions (314 view pairs, 25 clips). Mean absolute color difference (0–255) between two views from different camera groups at pixels matched by the ground-truth flow and empty in the render.
+
++1.05 dB. Together, these results highlight the importance of view-adaptive VAE coding, VSRoPE, and APM for high-performance, 3D-consistent novel view synthesis. 
+
+Restarting ArtiFixer at every view shift. Variant (e) of Tab. 3 shows that view-adaptive VAE coding alone, without VSRoPE, degrades ArtiFixer. A straightforward training-free alternative is to split the trajectory at every view shift and generate each continuous camera group as an independent clip with a fresh KV cache. However, restarting cannot lever-age the consistency of the video-based generation. Fig. 7 shows the cross-view inconsistency that the independent gen-eration of each camera group causes in empty regions of the render. As shown in the crops, the text on the wall and the object on the floor change significantly between two views of the same region, which per-frame metrics cannot capture. To quantify this inconsistency, we take pairs of frames from different camera groups (5–40 ◦ apart), match their pixels with the optical flow between the ground-truth frames, and average the absolute color difference of the outputs (0–255) over matched pixels that are empty in the render. Over 314 view pairs from 25 clips (Tab. 6), ArtiFixer with restarting reaches 24.4, compared with 14.6 for ArtiFixer and 14.0 for ViPFixer. This emphasizes the importance of autoregressive generation for consistent content in empty regions. More-over, the released ArtiFixer generates in blocks of 7 latent frames and pads every clip to whole blocks by repeating its last frame. Hence, with restarting at view shifts, the 205 camera groups of the 52 view-shift clips need 231 blocks instead of 104, and 43% of the generated latent frames are padding, resulting in about 2× slower inference than Arti-Fixer. From the per-block generation times of ArtiFixer, we estimate 0.66 s per frame for restarting, compared with 0.32 s for ArtiFixer and 0.46 s for ViPFixer (see Tab. 1). ViPFixer is thus more consistent, more accurate, and 1.4× faster than ArtiFixer with restarting. Its PSNR is 0.50 dB higher over all frames and 0.39 dB higher at transitions (see Tab. 4). 
+
+Seeds. Tab. 5 repeats the view-shift benchmark with more seeds. Neither method changes by more than 0.03 dB or 0.001 in LPIPS. The lead of ViPFixer over ArtiFixer is +0.62, +0.64, and +0.67 dB over all frames, and +0.89, +0.91, and +0.93 dB at transitions, for seeds 0, 1, and 2. 
+
+## 10. Nerfbusters 
+
+Tab. 7 scores Nerfbusters without masks, and separately on the pixels the render covers and those it leaves empty. The lead is the same without masks. ViPFixer outperforms the baseline in PSNR +0.37 dB, LPIPS −0.018, and FID 47.0 to 41.2. On covered pixels, ViPFixer is +0.37 dB with mLPIPS 
+
+−0.042; on empty pixels +0.56 dB. Tab. 8 further provides 2Figure 7. Cross-view inconsistency of restarting in empty regions. Views A and B belong to different camera groups of a view-shift clip and look at the same region, which the 3DGS render leaves empty (input render). ArtiFixer (restarted at every view shift) generates each group independently and fills this region differently in the two views (crops at the bottom right), whereas plain ArtiFixer and ViPFixer generate it consistently, showcasing that naively splitting the target trajectory at view-shift into independent inputs hinders the 3D-consistency. Full image, no masks Covered pixels Empty pixels Method PSNR ↑ LPIPS ↓ FID ↓ mPSNR ↑ mLPIPS ↓ PSNR emp ↑ LPIPS emp ↓
+
+3DGUT render 15.18 0.459 155.62 15.49 0.505 8.72 0.723 ArtiFixer 18.16 0.367 47.03 18.36 0.377 16.10 0.489 ViPFixer 18.53 0.349 41.17 18.73 0.334 16.67 0.458 
+
+Table 7. Nerfbusters without visibility masks. Full-image metrics are frame-weighted (ArtiFixer’s script); covered and empty pixels (render opacity ≥ 0.5 or below) are averaged per frame, then per scene, then over scenes. Scene aloe art car century flowers garbage picnic pikachu pipe plant roses table Frames 186 179 178 181 163 179 152 179 163 199 191 96 ArtiFixer 19.02 16.89 17.97 17.16 19.23 20.37 19.06 30.47 19.90 22.11 23.36 21.83 ViPFixer 19.54 16.95 18.39 17.44 19.23 21.04 18.99 30.45 20.00 23.78 23.43 22.70 Table 8. Nerfbusters per scene , PSNR with the visibility masks (paper metric). Nerfbusters DL3DV, artifact removal DL3DV, sparse-view completion Method mPSNR ↑ mLPIPS ↓ FID ↓ mPSNR ↑ mLPIPS ↓ FID ↓ PSNR ↑ LPIPS ↓ FID ↓
+
+ArtiFixer 19.83 0.254 37.78 19.73 0.231 20.85 19.75 0.303 12.22 ArtiFixer3D 20.24 0.267 39.67 20.14 0.256 24.27 19.92 0.306 16.28 ViPFixer 21.15 0.214 28.22 20.03 0.215 18.36 20.43 0.287 10.67 
+
+ViPFixer3D 21.56 0.222 31.86 20.42 0.220 21.13 20.91 0.277 14.22 Table 9. 3D-distilled variants following the protocols of Tab. 2. The ArtiFixer rows are the published results [7]; ViPFixer3D follows its released distillation recipe with the two changes described in Sec. 11. 
+
+the per-scene quantitative results. 
+
+## 11. 3D Distillation 
+
+ArtiFixer also reports a variant that distills its outputs into the reconstruction (ArtiFixer3D). We apply the released recipe to ViPFixer as conducting a new 3DGUT reconstruction is fitted for 30,000 steps on the training views and our out-puts. Tab. 9 compares it with the published ArtiFixer variant following the protocols of Tab. 2. ViPFixer3D has higher PSNR and lower LPIPS and FID than ArtiFixer3D on all three benchmarks. Relative to direct ViPFixer, the 3D step raises PSNR by +0.41, +0.39, and +0.48 dB on Nerfbusters, DL3DV artifact removal, and sparse-view DL3DV, respec-tively. However, they incur a higher FID. 
+
+## 12. Limitations 
+
+Like prior 3DGS fixers [7], ViPFixer targets static scenes and therefore cannot handle dynamic motion. Extending our framework to dynamic environments by incorporating time-aware embeddings and motion-tracking conditioning for 4D novel view synthesis is a promising direction for future work. Furthermore, the current output resolution is bounded by the base video diffusion backbone; adopting a Pixel Diffusion Decoder [21] with additional multi-scale 3D consistency constraints could enable consistent, alias-free, multi-resolution generation. 3
